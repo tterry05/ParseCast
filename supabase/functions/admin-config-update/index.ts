@@ -1,0 +1,131 @@
+import "jsr:@supabase/functions-js/edge-runtime.d.ts";
+
+import { clearConfigCache } from "../_shared/config.ts";
+import { requireAdminContext } from "../_shared/auth.ts";
+import { handleCors, json, problem } from "../_shared/http.ts";
+
+interface ConfigUpdateRequest {
+  key: string;
+  value: unknown;
+}
+
+function validateConfigInput(payload: ConfigUpdateRequest): string | null {
+  if (!payload.key || payload.key.trim().length === 0) {
+    return "key is required";
+  }
+
+  if (payload.value === undefined) {
+    return "value is required";
+  }
+
+  if (payload.key === "hard_daily_limit") {
+    const value = Number(payload.value);
+    if (!Number.isInteger(value) || value <= 0) {
+      return "hard_daily_limit must be a positive integer";
+    }
+  }
+
+  if (payload.key === "cache_precedence_mode") {
+    const allowed = [
+      "return_cached_any_voice",
+      "match_requested_voice",
+      "prefer_requested_voice_with_budget_guard",
+    ];
+    if (typeof payload.value !== "string" || !allowed.includes(payload.value)) {
+      return "cache_precedence_mode is invalid";
+    }
+  }
+
+  return null;
+}
+
+Deno.serve(async (request) => {
+  const corsResponse = handleCors(request);
+  if (corsResponse) {
+    return corsResponse;
+  }
+
+  const requestId = crypto.randomUUID();
+  if (request.method !== "POST") {
+    return problem({
+      type: "https://threadcast.app/problems/method-not-allowed",
+      title: "Method Not Allowed",
+      status: 405,
+      detail: "Use POST for this endpoint.",
+      instance: `urn:threadcast:req:${requestId}`,
+    });
+  }
+
+  const context = await requireAdminContext(request, requestId);
+  if (context instanceof Response) {
+    return context;
+  }
+
+  const payload = (await request.json()) as ConfigUpdateRequest;
+  const validationError = validateConfigInput(payload);
+  if (validationError) {
+    return problem({
+      type: "https://threadcast.app/problems/config-validation-failed",
+      title: "Config validation failed",
+      status: 400,
+      detail: validationError,
+      instance: `urn:threadcast:req:${requestId}`,
+    });
+  }
+
+  const key = payload.key.trim();
+  const { data: current } = await context.serviceClient
+    .from("remote_config")
+    .select("version")
+    .eq("key", key)
+    .limit(1)
+    .maybeSingle<{ version: number }>();
+
+  const nextVersion = (current?.version ?? 0) + 1;
+
+  const { error } = await context.serviceClient.from("remote_config").upsert(
+    {
+      key,
+      value: payload.value,
+      changed_by: context.userId,
+      version: nextVersion,
+      effective_at: new Date().toISOString(),
+    },
+    {
+      onConflict: "key",
+    }
+  );
+
+  if (error) {
+    return problem({
+      type: "https://threadcast.app/problems/config-update-failed",
+      title: "Config update failed",
+      status: 500,
+      detail: error.message,
+      instance: `urn:threadcast:req:${requestId}`,
+    });
+  }
+
+  await context.serviceClient.from("admin_audit_log").insert({
+    actor_user_id: context.userId,
+    action: "admin-config-update",
+    target: key,
+    details: {
+      version: nextVersion,
+    },
+  });
+
+  clearConfigCache();
+
+  return json(
+    {
+      success: true,
+      action: "admin-config-update",
+      updatedAt: new Date().toISOString(),
+    },
+    200,
+    {
+      "x-threadcast-request-id": requestId,
+    }
+  );
+});

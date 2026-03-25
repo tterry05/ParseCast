@@ -1,0 +1,46 @@
+import { DarkTheme, DefaultTheme, ThemeProvider } from "@react-navigation/native";
+import { Stack } from "expo-router";
+import * as SplashScreen from "expo-splash-screen";
+import { StatusBar } from "expo-status-bar";
+import "react-native-reanimated";
+import { SafeAreaProvider } from "react-native-safe-area-context";
+
+import { BootstrapGate } from "@/src/features/bootstrap/components/BootstrapGate";
+import { useColorScheme } from "@/src/hooks/useColorScheme";
+
+export { ErrorBoundary } from "expo-router";
+
+export const unstable_settings = {
+  initialRouteName: "(tabs)",
+};
+
+void SplashScreen.preventAutoHideAsync();
+
+export default function RootLayout() {
+  return <RootLayoutNav />;
+}
+
+function RootLayoutNav() {
+  const colorScheme = useColorScheme();
+
+  return (
+    <SafeAreaProvider>
+      <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
+        <BootstrapGate onReady={() => SplashScreen.hideAsync()}>
+          <Stack>
+            <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+            <Stack.Screen
+              name="player"
+              options={{
+                title: "Now Playing",
+                presentation: "modal",
+              }}
+            />
+            <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
+          </Stack>
+          <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
+        </BootstrapGate>
+      </ThemeProvider>
+    </SafeAreaProvider>
+  );
+}

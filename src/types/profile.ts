@@ -1,0 +1,21 @@
+export type UserRole = "user" | "admin" | "owner";
+export type PlanTier = "free" | "pro";
+
+export interface UsageQuota {
+  usedToday: number;
+  dailyLimit: number;
+  remaining: number;
+  resetAt: string | null;
+}
+
+export interface UserProfile {
+  id: string;
+  role: UserRole;
+  planTier: PlanTier;
+  dailyCount: number;
+  dailyLimit: number;
+  lastResetAt: string | null;
+  createdAt: string | null;
+  updatedAt: string | null;
+  quota: UsageQuota;
+}

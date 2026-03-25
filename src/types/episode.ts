@@ -1,0 +1,35 @@
+export type CacheStatus = "hit" | "miss";
+
+export type VoiceId = "Puck" | "Nova" | "Sage" | "Aoede" | "Charon" | "Kore" | (string & {});
+
+export interface Episode {
+  id: string;
+  redditUrl: string;
+  redditUrlHash: string;
+  subreddit: string;
+  title: string;
+  sourcePostId: string | null;
+  sourceAuthor: string | null;
+  audioUrl: string;
+  audioMimeType: string;
+  durationSeconds: number | null;
+  voiceId: VoiceId;
+  generationModel: string;
+  generationPromptVersion: string;
+  createdAt: string;
+}
+
+export interface EpisodeSummary {
+  id: string;
+  title: string;
+  subreddit: string;
+  audioUrl: string;
+  durationSeconds: number | null;
+  voiceId: VoiceId;
+  createdAt: string;
+}
+
+export interface SavedEpisode {
+  episode: Episode;
+  savedAt: string;
+}
