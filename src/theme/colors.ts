@@ -2,38 +2,53 @@ export interface AppPalette {
   background: string;
   surface: string;
   surfaceElevated: string;
+  surfaceContrast: string;
   border: string;
   textPrimary: string;
   textSecondary: string;
   textMuted: string;
   accent: string;
   accentMuted: string;
+  tabBarBackground: string;
+  tabBarBorder: string;
+  success: string;
+  warning: string;
   danger: string;
 }
 
 export const colors: { light: AppPalette; dark: AppPalette } = {
   light: {
-    background: "#F5F7FB",
-    surface: "#FFFFFF",
-    surfaceElevated: "#F9FAFC",
-    border: "#DCE3EE",
-    textPrimary: "#0E1320",
-    textSecondary: "#3D4A5F",
-    textMuted: "#68758A",
-    accent: "#2D72FF",
-    accentMuted: "#EAF1FF",
-    danger: "#C62828",
+    background: "#FFFFFF",
+    surface: "#F7F7F7",
+    surfaceElevated: "#FFFFFF",
+    surfaceContrast: "#121212",
+    border: "#EBEBEB",
+    textPrimary: "#121212",
+    textSecondary: "#535353",
+    textMuted: "#B3B3B3",
+    accent: "#1ED760",
+    accentMuted: "#E4F7EC",
+    tabBarBackground: "#FAFAFA",
+    tabBarBorder: "#EAEAEA",
+    success: "#1ED760",
+    warning: "#F08C2E",
+    danger: "#D83A49",
   },
   dark: {
-    background: "#0C0F15",
-    surface: "#141A24",
-    surfaceElevated: "#1A2330",
-    border: "#2B3444",
-    textPrimary: "#F2F5FA",
-    textSecondary: "#BCC6D8",
-    textMuted: "#8E9BB2",
-    accent: "#6B9BFF",
-    accentMuted: "#162239",
-    danger: "#FF7B7B",
+    background: "#121212",
+    surface: "#181818",
+    surfaceElevated: "#282828",
+    surfaceContrast: "#FFFFFF",
+    border: "#282828",
+    textPrimary: "#FFFFFF",
+    textSecondary: "#B3B3B3",
+    textMuted: "#777777",
+    accent: "#1ED760",
+    accentMuted: "#173825",
+    tabBarBackground: "#000000",
+    tabBarBorder: "#121212",
+    success: "#1DB954",
+    warning: "#F7AA45",
+    danger: "#FF6C7A",
   },
 };

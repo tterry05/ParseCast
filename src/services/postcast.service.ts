@@ -43,33 +43,98 @@ function mapProblem(status: number, title: string, detail: string, type: string)
   };
 }
 
+function extractProblemDetail(payload: unknown): string | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const candidate = payload as Record<string, unknown>;
+  const directKeys = ["detail", "message", "error", "msg"];
+
+  for (const key of directKeys) {
+    const value = candidate[key];
+    if (typeof value === "string" && value.trim().length > 0) {
+      return value.trim();
+    }
+  }
+
+  const errors = candidate.errors;
+  if (Array.isArray(errors)) {
+    for (const item of errors) {
+      if (typeof item === "string" && item.trim().length > 0) {
+        return item.trim();
+      }
+
+      if (item && typeof item === "object") {
+        const nested = item as Record<string, unknown>;
+        const nestedMessage = nested.message;
+        if (typeof nestedMessage === "string" && nestedMessage.trim().length > 0) {
+          return nestedMessage.trim();
+        }
+      }
+    }
+  }
+
+  return null;
+}
+
 async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
   if (error && typeof error === "object" && "context" in error) {
     const context = (error as { context?: unknown }).context;
     if (context instanceof Response) {
+      const responseStatus = context.status || 500;
+      const responseTitle = context.statusText && context.statusText.trim().length > 0 ? context.statusText : "Request failed";
+
       try {
         const parsed = (await context.clone().json()) as unknown;
         if (isProblemDetails(parsed)) {
           return parsed;
         }
+
+        const extractedDetail = extractProblemDetail(parsed);
+        if (extractedDetail) {
+          return mapProblem(
+            responseStatus,
+            responseTitle,
+            extractedDetail,
+            "https://postcast.app/problems/function-request-failed"
+          );
+        }
       } catch (parseError) {
+        let textBody = "";
+        try {
+          textBody = (await context.clone().text()).trim();
+        } catch {
+          textBody = "";
+        }
+
         const detail =
           parseError instanceof Error
             ? parseError.message
             : "The response body could not be parsed as JSON.";
+
+        if (textBody.length > 0) {
+          return mapProblem(
+            responseStatus,
+            responseTitle,
+            textBody.slice(0, 300),
+            "https://postcast.app/problems/function-request-failed"
+          );
+        }
+
         return mapProblem(
-          context.status || 500,
-          "Generate request failed",
+          responseStatus,
+          responseTitle,
           `The edge function returned a non-JSON error response. ${detail}`,
-          "https://postcast.app/problems/generation-request-failed"
+          "https://postcast.app/problems/function-request-failed"
         );
       }
 
       return mapProblem(
-        context.status || 500,
-        "Generate request failed",
-        "The edge function returned an invalid problem payload.",
-        "https://postcast.app/problems/generation-request-failed"
+        responseStatus,
+        responseTitle,
+        "The edge function returned an unexpected error payload.",
+        "https://postcast.app/problems/function-request-failed"
       );
     }
   }
@@ -79,7 +144,7 @@ async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
       ? (error as { message: string }).message
       : "The edge function invocation failed.";
 
-  return mapProblem(500, "Generate request failed", message, "https://postcast.app/problems/generation-request-failed");
+  return mapProblem(500, "Function request failed", message, "https://postcast.app/problems/function-request-failed");
 }
 
 export function mapEpisodeRow(row: EpisodeRow): Episode {
@@ -340,6 +405,14 @@ export interface IProfileService {
   refreshProfile(userId: string): Promise<UserProfile>;
 }
 
+function isAnonymousProviderDisabled(message: string): boolean {
+  const normalizedMessage = message.toLowerCase();
+  return (
+    normalizedMessage.includes("anonymous sign-ins are disabled") ||
+    normalizedMessage.includes("anonymous provider is disabled")
+  );
+}
+
 export class ProfileService implements IProfileService {
   async bootstrapAnonymousProfile(): Promise<UserProfile> {
     const { data: authData, error: authError } = await supabase.auth.getUser();
@@ -347,7 +420,14 @@ export class ProfileService implements IProfileService {
     if (authError || !authData.user) {
       const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously();
       if (signInError || !signInData.user) {
-        throw new Error(signInError?.message ?? "Unable to initialize anonymous session.");
+        const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
+        if (isAnonymousProviderDisabled(signInErrorMessage)) {
+          throw new Error(
+            "Supabase anonymous sign-ins are disabled. Enable them in Supabase Dashboard > Authentication > Providers > Anonymous, then restart Expo."
+          );
+        }
+
+        throw new Error(signInErrorMessage);
       }
       return this.ensureProfile(signInData.user.id);
     }

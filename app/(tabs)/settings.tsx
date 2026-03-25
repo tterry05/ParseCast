@@ -11,7 +11,7 @@ import {
   RevenueCatService,
 } from "@/src/services/monetization";
 import { useUserStore } from "@/src/store";
-import { colors, createAppUiStyles, type AppPalette } from "@/src/theme";
+import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 
 interface SettingRow {
   label: string;
@@ -40,6 +40,7 @@ export default function SettingsScreen() {
   const revenueCatReady = hasRevenueCatKey(platform);
   const adMobReady = hasAdMobAppId();
   const [refreshError, setRefreshError] = useState<string | null>(null);
+  const quotaRatio = profile ? Math.min(1, profile.quota.usedToday / Math.max(profile.quota.dailyLimit, 1)) : 0;
 
   const planRows: SettingRow[] = [
     { label: "Current Tier", value: monetization.planTier.toUpperCase() },
@@ -89,11 +90,13 @@ export default function SettingsScreen() {
     >
       <View style={ui.heroCard}>
         <Text style={ui.heroTitle} selectable>
-          Settings
+          Sound & Membership
         </Text>
-        <Text style={ui.heroSubtitle}>
-          Configure voices, plan preferences, and monetization behavior.
-        </Text>
+        <Text style={ui.heroSubtitle}>Tune narration style and keep tabs on your plan limits.</Text>
+        <View style={styles.heroMetaRow}>
+          <Text style={styles.heroChip}>{monetization.planTier.toUpperCase()}</Text>
+          <Text style={styles.heroChip}>Entitlement: {monetization.entitlements.proAccess}</Text>
+        </View>
       </View>
 
       <View style={ui.card}>
@@ -109,12 +112,11 @@ export default function SettingsScreen() {
               style={[styles.voiceOption, isSelected ? styles.voiceOptionSelected : null]}
             >
               <View style={styles.voiceHeader}>
-                <Text style={[styles.voiceLabel, isSelected ? styles.voiceLabelSelected : null]}>
-                  {voice.label}
-                </Text>
+                <Text style={[styles.voiceLabel, isSelected ? styles.voiceLabelSelected : null]}>{voice.label}</Text>
                 {voice.isPremium ? <Text style={styles.premiumChip}>PRO</Text> : null}
               </View>
               <Text style={styles.voiceDescription}>{voice.description}</Text>
+              {isSelected ? <Text style={styles.selectedBadge}>Selected</Text> : null}
             </Pressable>
           );
         })}
@@ -128,6 +130,11 @@ export default function SettingsScreen() {
             <Text style={styles.settingValue}>{row.value}</Text>
           </View>
         ))}
+        {profile ? (
+          <View style={styles.quotaTrack}>
+            <View style={[styles.quotaFill, { width: `${quotaRatio * 100}%` }]} />
+          </View>
+        ) : null}
         <Pressable
           style={ui.primaryButton}
           onPress={() => void handleRefreshEntitlements()}
@@ -139,52 +146,63 @@ export default function SettingsScreen() {
       </View>
 
       <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Ad Settings</Text>
+        <Text style={ui.sectionTitle}>Ads & Runtime</Text>
         {adRows.map((row) => (
           <View key={row.label} style={styles.settingRow}>
             <Text style={styles.settingLabel}>{row.label}</Text>
             <Text style={styles.settingValue}>{row.value}</Text>
           </View>
         ))}
-      </View>
-
-      <View style={ui.placeholderCard}>
-        <View style={ui.placeholderHeader}>
-          <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={ui.placeholderTitle}>Runtime Status</Text>
+        <View style={styles.runtimeBlock}>
+          <View style={styles.runtimeRow}>
+            <ActivityIndicator size="small" color={palette.accent} />
+            <Text style={styles.runtimeText}>
+              Entitlement: {monetization.entitlements.proAccess} • Voice: {selectedVoice}
+            </Text>
+          </View>
+          <Text style={styles.runtimeText}>AdMob runtime: {adMobReady ? "configured" : "testing mode"}</Text>
         </View>
-        <Text style={ui.bodyText} selectable>
-          Current entitlement: {monetization.entitlements.proAccess}. Voice selected: {selectedVoice}.
-        </Text>
-        <Text style={ui.bodyText} selectable>
-          AdMob runtime: {adMobReady ? "configured" : "missing (testing mode)."}
-        </Text>
       </View>
 
-      <View style={ui.errorCard}>
-        <Text style={ui.sectionTitle}>Recovery Guidance</Text>
-        <Text style={ui.errorText} selectable>
-          If refresh fails, verify RevenueCat keys and platform app IDs, then retry entitlement sync.
-        </Text>
-        {refreshError ? (
+      {refreshError ? (
+        <View style={ui.errorCard}>
+          <Text style={ui.sectionTitle}>Recovery Guidance</Text>
+          <Text style={ui.errorText} selectable>
+            If refresh fails, verify RevenueCat keys and platform app IDs, then retry entitlement sync.
+          </Text>
           <Text style={ui.errorText} selectable>
             Last entitlement sync error: {refreshError}
           </Text>
-        ) : null}
-      </View>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
+    heroMetaRow: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: spacing.md,
+    },
+    heroChip: {
+      backgroundColor: palette.accentMuted,
+      borderRadius: 999,
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
+      overflow: "hidden",
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
     voiceOption: {
       backgroundColor: palette.surfaceElevated,
       borderColor: palette.border,
-      borderRadius: 12,
+      borderRadius: 18,
       borderWidth: 1,
-      marginBottom: 10,
-      padding: 12,
+      marginBottom: spacing.sm,
+      padding: spacing.md,
     },
     voiceOptionSelected: {
       borderColor: palette.accent,
@@ -193,46 +211,83 @@ const createStyles = (palette: AppPalette) =>
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginBottom: 4,
+      marginBottom: spacing.xxs,
     },
     voiceLabel: {
       color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: "700",
+      fontSize: 21,
+      fontWeight: "800",
     },
     voiceLabelSelected: {
       color: palette.accent,
     },
     voiceDescription: {
       color: palette.textSecondary,
-      fontSize: 13,
-      lineHeight: 18,
+      fontSize: 16,
+      lineHeight: 23,
     },
     premiumChip: {
       backgroundColor: palette.accentMuted,
       borderRadius: 999,
       color: palette.accent,
-      fontSize: 11,
+      fontSize: 12,
       fontWeight: "700",
       overflow: "hidden",
-      paddingHorizontal: 8,
-      paddingVertical: 3,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xxs,
+    },
+    selectedBadge: {
+      color: palette.accent,
+      fontSize: 13,
+      fontWeight: "700",
+      marginTop: spacing.xs,
+      textTransform: "uppercase",
     },
     settingRow: {
       borderBottomColor: palette.border,
       borderBottomWidth: 1,
-      marginBottom: 10,
-      paddingBottom: 10,
+      marginBottom: spacing.sm,
+      paddingBottom: spacing.sm,
     },
     settingLabel: {
       color: palette.textMuted,
-      fontSize: 12,
-      marginBottom: 3,
+      fontSize: 13,
+      marginBottom: spacing.xxs,
       textTransform: "uppercase",
     },
     settingValue: {
       color: palette.textPrimary,
-      fontSize: 14,
+      fontSize: 17,
       fontWeight: "600",
+    },
+    quotaTrack: {
+      backgroundColor: palette.surfaceElevated,
+      borderRadius: 999,
+      height: 10,
+      marginBottom: spacing.md,
+      marginTop: spacing.sm,
+      overflow: "hidden",
+      width: "100%",
+    },
+    quotaFill: {
+      backgroundColor: palette.accent,
+      height: "100%",
+    },
+    runtimeBlock: {
+      backgroundColor: palette.accentMuted,
+      borderRadius: 14,
+      marginTop: spacing.sm,
+      padding: spacing.md,
+    },
+    runtimeRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginBottom: spacing.xs,
+    },
+    runtimeText: {
+      color: palette.textSecondary,
+      fontSize: 15,
+      lineHeight: 21,
     },
   });

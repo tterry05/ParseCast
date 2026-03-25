@@ -1,170 +1,212 @@
 import { useMemo } from "react";
 import { Image } from "expo-image";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { router } from "expo-router";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useAudioStore } from "@/src/store";
-import { colors, createAppUiStyles, type AppPalette } from "@/src/theme";
+import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
+
+const SCREEN_WIDTH = Dimensions.get("window").width;
 
 export default function PlayerScreen() {
+  const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
+  
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
-  const errorMessage = useAudioStore((state) => state.errorMessage);
   const { isReady, isPlaying, loading, togglePlayback, seekBy } = usePlayer();
 
   const duration = progress.durationMillis > 0 ? Math.round(progress.durationMillis / 1000) : episode?.durationSeconds ?? 0;
   const position = Math.round(progress.positionMillis / 1000);
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
 
+  const formatTime = (seconds: number) => {
+    const m = Math.floor(seconds / 60);
+    const s = seconds % 60;
+    return `${m}:${s < 10 ? "0" : ""}${s}`;
+  };
+
   return (
-    <ScrollView
-      style={ui.screen}
-      contentContainerStyle={ui.contentContainer}
-      contentInsetAdjustmentBehavior="automatic"
-    >
-      <View style={styles.playerCard}>
-        <View style={styles.artworkPlaceholder}>
-          <Image source="sf:mic.fill" style={styles.heroSymbol} tintColor={palette.accent} />
-        </View>
-        <Text style={styles.episodeTitle} selectable>
-          {episode?.title ?? "No episode loaded"}
-        </Text>
-        <Text style={styles.episodeSubtitle} selectable>
-          {episode?.subreddit ?? "r/subreddit"} • {position}s / {duration}s
-        </Text>
-
-        <View style={styles.progressTrack}>
-          <View style={[styles.progressFill, { width: `${progressRatio * 100}%` }]} />
-        </View>
-
-        <View style={styles.controlRow}>
-          <Pressable style={styles.controlButton} accessibilityRole="button" onPress={() => void seekBy(-15000)}>
-            <Image source="sf:gobackward.15" style={styles.controlIcon} tintColor={palette.textPrimary} />
-          </Pressable>
-          <Pressable style={styles.playButton} accessibilityRole="button" onPress={() => void togglePlayback()}>
-            <Image
-              source={isPlaying ? "sf:pause.fill" : "sf:play.fill"}
-              style={styles.playIcon}
-              tintColor="#FFFFFF"
-            />
-          </Pressable>
-          <Pressable style={styles.controlButton} accessibilityRole="button" onPress={() => void seekBy(15000)}>
-            <Image source="sf:goforward.15" style={styles.controlIcon} tintColor={palette.textPrimary} />
-          </Pressable>
-        </View>
+    <View style={[ui.screen, { paddingTop: insets.top }]}>
+      {/* Header */}
+      <View style={styles.header}>
+        <Pressable onPress={() => router.back()} style={styles.headerButton}>
+          <Text style={{ fontSize: 24, color: palette.textPrimary }}>⌄</Text>
+        </Pressable>
+        <Text style={styles.headerTitle}>NOW PLAYING</Text>
+        <View style={styles.headerButton} /> 
       </View>
 
-      <View style={ui.placeholderCard}>
-        <View style={ui.placeholderHeader}>
-          <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={ui.placeholderTitle}>Playback State</Text>
+      <ScrollView contentContainerStyle={styles.scrollContent}>
+        {/* Artwork */}
+        <View style={styles.artworkContainer}>
+          <Image 
+            source={require("@/assets/images/icon.png")} 
+            style={styles.artwork} 
+          />
         </View>
-        <Text style={ui.bodyText} selectable>
-          {loading
-            ? "Loading audio stream..."
-            : isReady
-              ? isPlaying
-                ? "Playback is active."
-                : "Playback is paused."
-              : "No active episode selected."}
-        </Text>
-      </View>
 
-      <View style={ui.errorCard}>
-        <Text style={ui.sectionTitle}>Playback Errors</Text>
-        <Text style={ui.errorText} selectable>
-          {errorMessage ?? "No active playback errors."}
-        </Text>
-      </View>
-    </ScrollView>
+        {/* Title Info */}
+        <View style={styles.infoContainer}>
+          <Text style={styles.title} numberOfLines={2}>
+            {episode?.title ?? "No episode selected"}
+          </Text>
+          <Text style={styles.subtitle} numberOfLines={1}>
+            {episode?.subreddit ?? "PostCast"}
+          </Text>
+        </View>
+
+        {/* Progress */}
+        <View style={styles.progressContainer}>
+          <View style={styles.progressBarBg}>
+            <View style={[styles.progressBarFill, { width: `${progressRatio * 100}%` }]} />
+          </View>
+          <View style={styles.timeRow}>
+            <Text style={styles.timeText}>{formatTime(position)}</Text>
+            <Text style={styles.timeText}>{formatTime(duration)}</Text>
+          </View>
+        </View>
+
+        {/* Controls */}
+        <View style={styles.controlsContainer}>
+          <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl}>
+             <Text style={[styles.controlText, { color: palette.textPrimary }]}>-15</Text>
+          </Pressable>
+          
+          <Pressable 
+            onPress={() => togglePlayback()} 
+            style={styles.playButton}
+            disabled={loading}
+          >
+            {loading ? (
+              <ActivityIndicator color={palette.background} />
+            ) : (
+              <Text style={styles.playIcon}>{isPlaying ? "⏸" : "▶"}</Text>
+            )}
+          </Pressable>
+
+          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl}>
+            <Text style={[styles.controlText, { color: palette.textPrimary }]}>+15</Text>
+          </Pressable>
+        </View>
+      </ScrollView>
+    </View>
   );
 }
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    playerCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    artworkPlaceholder: {
-      alignItems: "center",
-      aspectRatio: 1,
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      justifyContent: "center",
-      marginBottom: 14,
-      width: "100%",
-    },
-    heroSymbol: {
-      height: 56,
-      width: 56,
-    },
-    episodeTitle: {
-      color: palette.textPrimary,
-      fontSize: 18,
-      fontWeight: "700",
-      marginBottom: 4,
-      textAlign: "center",
-    },
-    episodeSubtitle: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      marginBottom: 12,
-      textAlign: "center",
-    },
-    progressTrack: {
-      backgroundColor: palette.border,
-      borderRadius: 999,
-      height: 8,
-      marginBottom: 16,
-      overflow: "hidden",
-      width: "100%",
-    },
-    progressFill: {
-      backgroundColor: palette.accent,
-      height: "100%",
-      width: "35%",
-    },
-    controlRow: {
-      alignItems: "center",
+    header: {
       flexDirection: "row",
-      justifyContent: "space-around",
-    },
-    controlButton: {
       alignItems: "center",
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 28,
-      borderWidth: 1,
-      height: 56,
-      justifyContent: "center",
-      width: 56,
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.md,
+      height: 48,
     },
-    controlIcon: {
-      height: 30,
-      width: 30,
+    headerButton: {
+      width: 48,
+      height: 48,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    headerTitle: {
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 1,
+      color: palette.textSecondary,
+    },
+    scrollContent: {
+      flexGrow: 1,
+      paddingHorizontal: spacing.lg,
+      paddingBottom: spacing.xxxl,
+    },
+    artworkContainer: {
+      marginTop: spacing.xl,
+      alignItems: "center",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 8 },
+      shadowOpacity: 0.3,
+      shadowRadius: 12,
+      elevation: 10,
+    },
+    artwork: {
+      width: SCREEN_WIDTH - spacing.lg * 2,
+      height: SCREEN_WIDTH - spacing.lg * 2,
+      borderRadius: 12,
+      backgroundColor: palette.surfaceElevated,
+    },
+    infoContainer: {
+      marginTop: spacing.xl,
+      marginBottom: spacing.lg,
+    },
+    title: {
+      fontSize: 24,
+      fontWeight: "800",
+      color: palette.textPrimary,
+      marginBottom: 4,
+    },
+    subtitle: {
+      fontSize: 18,
+      color: palette.textSecondary,
+    },
+    progressContainer: {
+      marginBottom: spacing.xl,
+    },
+    progressBarBg: {
+      height: 4,
+      backgroundColor: palette.surfaceElevated,
+      borderRadius: 2,
+      marginBottom: 8,
+      width: "100%",
+    },
+    progressBarFill: {
+      height: 4,
+      backgroundColor: palette.accent,
+      borderRadius: 2,
+    },
+    timeRow: {
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    timeText: {
+      fontSize: 12,
+      color: palette.textMuted,
+      fontVariant: ["tabular-nums"],
+    },
+    controlsContainer: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
+      paddingHorizontal: spacing.xl,
+      width: "100%",
+    },
+    secondaryControl: {
+      width: 48,
+      height: 48,
+      alignItems: "center",
+      justifyContent: "center",
+    },
+    controlText: {
+      fontSize: 16,
+      fontWeight: "600",
     },
     playButton: {
+      width: 72,
+      height: 72,
+      borderRadius: 36,
+      backgroundColor: palette.textPrimary, // White play button
       alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 32,
-      height: 64,
       justifyContent: "center",
-      width: 64,
     },
     playIcon: {
-      height: 34,
-      width: 34,
+      fontSize: 28,
+      color: palette.background, // Dark icon
+      marginLeft: 2, 
     },
   });

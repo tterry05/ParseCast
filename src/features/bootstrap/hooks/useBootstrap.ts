@@ -4,6 +4,7 @@ import { ProfileService } from "@/src/services";
 import { useUserStore } from "@/src/store";
 
 const profileService = new ProfileService();
+const BOOTSTRAP_TIMEOUT_MS = 15000;
 
 export interface BootstrapState {
   isReady: boolean;
@@ -18,41 +19,35 @@ export function useBootstrap(): BootstrapState {
   const setUserSession = useUserStore((state) => state.setUserSession);
 
   useEffect(() => {
-    let active = true;
-
-    const bootstrap = async () => {
+    if (bootstrapStatus === "idle") {
       setBootstrapStatus("loading");
 
-      try {
-        const profile = await profileService.bootstrapAnonymousProfile();
+      let timeoutId: ReturnType<typeof setTimeout> | null = null;
+      const bootstrapTimeout = new Promise<never>((_, reject) => {
+        timeoutId = setTimeout(() => {
+          reject(new Error("Startup timed out while initializing your profile. Check network and Supabase config."));
+        }, BOOTSTRAP_TIMEOUT_MS);
+      });
 
-        if (!active) {
-          return;
-        }
-
-        setUserSession({
-          userId: profile.id,
-          isAnonymous: true,
-          profile,
+      void Promise.race([profileService.bootstrapAnonymousProfile(), bootstrapTimeout])
+        .then((profile) => {
+          setUserSession({
+            userId: profile.id,
+            isAnonymous: true,
+            profile,
+          });
+          setBootstrapStatus("ready");
+        })
+        .catch((error: unknown) => {
+          const message = error instanceof Error ? error.message : "Failed to bootstrap app.";
+          setBootstrapStatus("error", message);
+        })
+        .finally(() => {
+          if (timeoutId !== null) {
+            clearTimeout(timeoutId);
+          }
         });
-        setBootstrapStatus("ready");
-      } catch (error) {
-        if (!active) {
-          return;
-        }
-
-        const message = error instanceof Error ? error.message : "Failed to bootstrap app.";
-        setBootstrapStatus("error", message);
-      }
-    };
-
-    if (bootstrapStatus === "idle") {
-      void bootstrap();
     }
-
-    return () => {
-      active = false;
-    };
   }, [bootstrapStatus, setBootstrapStatus, setUserSession]);
 
   return {

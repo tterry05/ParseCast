@@ -15,7 +15,7 @@ export default function TabLayout() {
 
   return (
     <NativeTabs
-      backgroundColor={palette.surface}
+      backgroundColor={palette.tabBarBackground}
       iconColor={{
         default: palette.textMuted,
         selected: palette.accent,
@@ -27,15 +27,17 @@ export default function TabLayout() {
         },
         selected: {
           color: palette.accent,
-          fontWeight: "700",
+          fontWeight: "800",
         },
       }}
       disableTransparentOnScrollEdge
       minimizeBehavior="onScrollDown"
+      blurEffect={colorScheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+      tintColor={palette.tabBarBorder}
     >
       <NativeTabs.Trigger name="index">
-        <NativeTabs.Trigger.Icon sf="link" md="link" />
-        <NativeTabs.Trigger.Label>Generate</NativeTabs.Trigger.Label>
+        <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
+        <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="library" role="bookmarks">
