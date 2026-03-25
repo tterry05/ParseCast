@@ -7,9 +7,7 @@
     "noFallthroughCasesInSwitch": true,
     "exactOptionalPropertyTypes": true,
     "paths": {
-      "@/*": [
-        "./*"
-      ]
+      "@/*": ["./*"]
     }
   },
   "include": [
@@ -25,9 +23,5 @@
     ".expo/types/**/*.ts",
     "expo-env.d.ts"
   ],
-  "exclude": [
-    "node_modules",
-    "_pkg_*",
-    "_template_tabs"
-  ]
+  "exclude": ["node_modules", "_pkg_*", "_template_tabs"]
 }
