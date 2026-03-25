@@ -4,13 +4,61 @@ import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-
 import { AdminService } from "@/src/services";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
-import { colors, type AppPalette } from "@/src/theme/colors";
+import { colors, createAppUiStyles, type AppPalette } from "@/src/theme";
 
 const adminService = new AdminService();
+
+interface GeminiModelOption {
+  id: string;
+  label: string;
+  rpm: number;
+  tpm: number;
+  rpd: number;
+}
+
+const recommendedModelPreset = {
+  textModel: "gemini-3.1-flash-lite",
+  ttsModel: "gemini-2.5-flash-preview-tts",
+};
+
+const textModelOptions: GeminiModelOption[] = [
+  { id: "gemini-3.1-flash-lite", label: "Gemini 3.1 Flash Lite", rpm: 15, tpm: 250_000, rpd: 500 },
+  { id: "gemini-2.5-flash-lite", label: "Gemini 2.5 Flash Lite", rpm: 10, tpm: 250_000, rpd: 20 },
+  { id: "gemini-3-flash", label: "Gemini 3 Flash", rpm: 5, tpm: 250_000, rpd: 20 },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", rpm: 5, tpm: 250_000, rpd: 20 },
+];
+
+const ttsModelOptions: GeminiModelOption[] = [
+  {
+    id: "gemini-2.5-flash-preview-tts",
+    label: "Gemini 2.5 Flash TTS (preview id)",
+    rpm: 3,
+    tpm: 10_000,
+    rpd: 10,
+  },
+  { id: "gemini-2.5-flash-tts", label: "Gemini 2.5 Flash TTS", rpm: 3, tpm: 10_000, rpd: 10 },
+];
+
+function formatRateLimit(value: number): string {
+  if (value >= 1_000_000) {
+    return `${Math.round(value / 1_000_000)}M`;
+  }
+
+  if (value >= 1_000) {
+    return `${Math.round(value / 1_000)}K`;
+  }
+
+  return `${value}`;
+}
+
+function toRateLabel(option: GeminiModelOption): string {
+  return `RPM ${option.rpm} | TPM ${formatRateLimit(option.tpm)} | RPD ${formatRateLimit(option.rpd)}`;
+}
 
 export default function AdminScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
+  const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
   const role = useUserStore((state) => state.profile?.role ?? "user");
   const isAdmin = role === "admin" || role === "owner";
@@ -18,6 +66,8 @@ export default function AdminScreen() {
   const [statusMessage, setStatusMessage] = useState("Ready.");
   const [configKey, setConfigKey] = useState("cache_precedence_mode");
   const [configValue, setConfigValue] = useState("\"return_cached_any_voice\"");
+  const [geminiTextModel, setGeminiTextModel] = useState(recommendedModelPreset.textModel);
+  const [geminiTtsModel, setGeminiTtsModel] = useState(recommendedModelPreset.ttsModel);
 
   const run = async (action: () => Promise<void>) => {
     try {
@@ -27,28 +77,122 @@ export default function AdminScreen() {
     }
   };
 
+  const updateRemoteConfig = async (key: string, value: unknown) => {
+    const result = await adminService.updateConfig({ key, value });
+    if (result.error) {
+      throw new Error(result.error.detail ?? result.error.title);
+    }
+
+    return result.data.updatedAt;
+  };
+
   if (!isAdmin) {
     return (
-      <View style={[styles.screen, styles.centered]}>
-        <Text style={styles.heroTitle}>Admin Access Required</Text>
-        <Text style={styles.bodyText}>This tab is visible only for admin/owner roles.</Text>
+      <View style={[ui.screen, styles.centered]}>
+        <Text style={styles.centerTitle}>Admin Access Required</Text>
+        <Text style={ui.bodyText}>This tab is visible only for admin/owner roles.</Text>
       </View>
     );
   }
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.contentContainer}>
-      <View style={styles.heroCard}>
+    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
+      <View style={ui.heroCard}>
         <Text style={styles.heroTitle}>Admin Control Plane</Text>
-        <Text style={styles.heroSubtitle}>
+        <Text style={ui.heroSubtitle}>
           Role: {role}. Owner-only actions require explicit owner role and backend audit enforcement.
         </Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Remote Config Update</Text>
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Gemini Model Controls</Text>
+        <Text style={ui.bodyText}>
+          Prefilled from current allowed-rate models. Recommended text model is Gemini 3.1 Flash Lite.
+        </Text>
+
+        <Text style={styles.subSectionTitle}>Text Model</Text>
         <TextInput
-          style={styles.input}
+          style={ui.input}
+          value={geminiTextModel}
+          onChangeText={setGeminiTextModel}
+          autoCapitalize="none"
+          placeholder="gemini text model id"
+          placeholderTextColor={palette.textMuted}
+        />
+        <View style={styles.optionList}>
+          {textModelOptions.map((option) => (
+            <Pressable
+              key={option.id}
+              style={[
+                styles.optionCard,
+                geminiTextModel === option.id ? styles.optionCardSelected : null,
+              ]}
+              onPress={() => setGeminiTextModel(option.id)}
+            >
+              <Text style={styles.optionTitle}>{option.label}</Text>
+              <Text style={styles.optionMeta}>{toRateLabel(option)}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <Text style={styles.subSectionTitle}>TTS Model</Text>
+        <TextInput
+          style={ui.input}
+          value={geminiTtsModel}
+          onChangeText={setGeminiTtsModel}
+          autoCapitalize="none"
+          placeholder="gemini tts model id"
+          placeholderTextColor={palette.textMuted}
+        />
+        <View style={styles.optionList}>
+          {ttsModelOptions.map((option) => (
+            <Pressable
+              key={option.id}
+              style={[
+                styles.optionCard,
+                geminiTtsModel === option.id ? styles.optionCardSelected : null,
+              ]}
+              onPress={() => setGeminiTtsModel(option.id)}
+            >
+              <Text style={styles.optionTitle}>{option.label}</Text>
+              <Text style={styles.optionMeta}>{toRateLabel(option)}</Text>
+            </Pressable>
+          ))}
+        </View>
+
+        <Pressable
+          style={ui.secondaryButton}
+          onPress={() =>
+            void run(async () => {
+              setGeminiTextModel(recommendedModelPreset.textModel);
+              setGeminiTtsModel(recommendedModelPreset.ttsModel);
+              await updateRemoteConfig("gemini_text_model", recommendedModelPreset.textModel);
+              const updatedAt = await updateRemoteConfig("gemini_tts_model", recommendedModelPreset.ttsModel);
+              setStatusMessage(`Recommended Gemini models applied at ${updatedAt}`);
+            })
+          }
+        >
+          <Text style={ui.secondaryButtonText}>Apply Recommended Model Pair</Text>
+        </Pressable>
+
+        <Pressable
+          style={ui.primaryButton}
+          onPress={() =>
+            void run(async () => {
+              await updateRemoteConfig("gemini_text_model", geminiTextModel.trim());
+              const updatedAt = await updateRemoteConfig("gemini_tts_model", geminiTtsModel.trim());
+              setStatusMessage(`Gemini model config updated at ${updatedAt}`);
+            })
+          }
+        >
+          <Text style={ui.primaryButtonText}>Save Gemini Models</Text>
+        </Pressable>
+      </View>
+
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Remote Config Update</Text>
+        <TextInput
+          style={ui.input}
           value={configKey}
           onChangeText={setConfigKey}
           autoCapitalize="none"
@@ -56,7 +200,7 @@ export default function AdminScreen() {
           placeholderTextColor={palette.textMuted}
         />
         <TextInput
-          style={styles.input}
+          style={ui.input}
           value={configValue}
           onChangeText={setConfigValue}
           autoCapitalize="none"
@@ -64,26 +208,23 @@ export default function AdminScreen() {
           placeholderTextColor={palette.textMuted}
         />
         <Pressable
-          style={styles.button}
+          style={ui.primaryButton}
           onPress={() =>
             void run(async () => {
               const parsedValue = JSON.parse(configValue) as unknown;
-              const result = await adminService.updateConfig({ key: configKey, value: parsedValue });
-              if (result.error) {
-                throw new Error(result.error.detail ?? result.error.title);
-              }
-              setStatusMessage(`Config updated at ${result.data.updatedAt}`);
+              const updatedAt = await updateRemoteConfig(configKey, parsedValue);
+              setStatusMessage(`Config updated at ${updatedAt}`);
             })
           }
         >
-          <Text style={styles.buttonText}>Update Config</Text>
+          <Text style={ui.primaryButtonText}>Update Config</Text>
         </Pressable>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Operations</Text>
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Operations</Text>
         <Pressable
-          style={styles.buttonSecondary}
+          style={ui.secondaryButton}
           onPress={() =>
             void run(async () => {
               const result = await adminService.runCurationNow({ dryRun: false });
@@ -94,10 +235,10 @@ export default function AdminScreen() {
             })
           }
         >
-          <Text style={styles.buttonSecondaryText}>Run Curation Now</Text>
+          <Text style={ui.secondaryButtonText}>Run Curation Now</Text>
         </Pressable>
         <Pressable
-          style={styles.buttonSecondary}
+          style={ui.secondaryButton}
           onPress={() =>
             void run(async () => {
               const result = await adminService.updateFeatureFlag({ key: "hot_stories_enabled", enabled: true });
@@ -108,7 +249,7 @@ export default function AdminScreen() {
             })
           }
         >
-          <Text style={styles.buttonSecondaryText}>Enable Hot Stories</Text>
+          <Text style={ui.secondaryButtonText}>Enable Hot Stories</Text>
         </Pressable>
         <Pressable
           style={[styles.buttonDanger, !isOwner ? styles.disabled : null]}
@@ -126,13 +267,13 @@ export default function AdminScreen() {
             })
           }
         >
-          <Text style={styles.buttonText}>Owner: Enable Kill Switch</Text>
+          <Text style={ui.primaryButtonText}>Owner: Enable Kill Switch</Text>
         </Pressable>
       </View>
 
       <View style={styles.statusCard}>
-        <Text style={styles.sectionTitle}>Status</Text>
-        <Text style={styles.bodyText}>{statusMessage}</Text>
+        <Text style={ui.sectionTitle}>Status</Text>
+        <Text style={ui.bodyText}>{statusMessage}</Text>
       </View>
     </ScrollView>
   );
@@ -140,26 +281,10 @@ export default function AdminScreen() {
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    screen: {
-      flex: 1,
-      backgroundColor: palette.background,
-    },
     centered: {
       alignItems: "center",
       justifyContent: "center",
       padding: 24,
-    },
-    contentContainer: {
-      padding: 16,
-      paddingBottom: 28,
-    },
-    heroCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
     },
     heroTitle: {
       color: palette.textPrimary,
@@ -167,20 +292,6 @@ const createStyles = (palette: AppPalette) =>
       fontWeight: "700",
       marginBottom: 8,
       textAlign: "center",
-    },
-    heroSubtitle: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-    },
-    card: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-      gap: 10,
     },
     statusCard: {
       backgroundColor: palette.accentMuted,
@@ -190,58 +301,52 @@ const createStyles = (palette: AppPalette) =>
       marginBottom: 12,
       padding: 16,
     },
-    sectionTitle: {
-      color: palette.textPrimary,
-      fontSize: 16,
-      fontWeight: "700",
-    },
-    input: {
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 10,
-      borderWidth: 1,
+    subSectionTitle: {
       color: palette.textPrimary,
       fontSize: 14,
-      minHeight: 42,
-      paddingHorizontal: 12,
-      paddingVertical: 8,
-    },
-    button: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      paddingVertical: 10,
-    },
-    buttonText: {
-      color: "#FFFFFF",
-      fontSize: 13,
       fontWeight: "700",
+      marginBottom: 6,
+      marginTop: 8,
     },
-    buttonSecondary: {
-      alignItems: "center",
+    optionList: {
+      marginBottom: 8,
+    },
+    optionCard: {
       backgroundColor: palette.surfaceElevated,
       borderColor: palette.border,
       borderRadius: 10,
       borderWidth: 1,
-      paddingVertical: 10,
+      marginBottom: 8,
+      padding: 10,
     },
-    buttonSecondaryText: {
+    optionCardSelected: {
+      borderColor: palette.accent,
+    },
+    optionTitle: {
       color: palette.textPrimary,
       fontSize: 13,
       fontWeight: "700",
+      marginBottom: 4,
+    },
+    optionMeta: {
+      color: palette.textSecondary,
+      fontSize: 12,
     },
     buttonDanger: {
       alignItems: "center",
       backgroundColor: palette.danger,
       borderRadius: 10,
+      marginTop: 8,
       paddingVertical: 10,
     },
     disabled: {
       opacity: 0.45,
     },
-    bodyText: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
+    centerTitle: {
+      color: palette.textPrimary,
+      fontSize: 24,
+      fontWeight: "700",
+      marginBottom: 8,
+      textAlign: "center",
     },
   });

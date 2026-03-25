@@ -108,7 +108,7 @@ export default function GenerateScreen() {
       keyboardShouldPersistTaps="handled"
     >
       <View style={ui.heroCard}>
-        <Text style={ui.heroTitle}>ThreadCast Generator</Text>
+        <Text style={ui.heroTitle}>PostCast Generator</Text>
         <Text style={ui.heroSubtitle}>
           Paste a Reddit post URL to create an AI-narrated podcast episode.
         </Text>

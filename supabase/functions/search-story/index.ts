@@ -21,11 +21,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -37,11 +37,11 @@ Deno.serve(async (request) => {
   const payload = (await request.json()) as SearchStoryRequest;
   if (!payload?.query || payload.query.trim().length < 3) {
     return problem({
-      type: "https://threadcast.app/problems/invalid-request",
+      type: "https://postcast.app/problems/invalid-request",
       title: "Invalid request",
       status: 400,
       detail: "query must be at least 3 characters.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -64,11 +64,11 @@ Deno.serve(async (request) => {
 
   if (error) {
     return problem({
-      type: "https://threadcast.app/problems/story-resolution-failed",
+      type: "https://postcast.app/problems/story-resolution-failed",
       title: "Story search failed",
       status: 500,
       detail: error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -84,7 +84,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

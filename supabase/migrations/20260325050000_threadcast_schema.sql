@@ -1,4 +1,4 @@
--- ThreadCast baseline + Part Two schema and policy model
+-- PostCast baseline + Part Two schema and policy model
 create extension if not exists pgcrypto;
 
 -- Core user profile and quota state

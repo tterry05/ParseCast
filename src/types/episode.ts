@@ -26,6 +26,7 @@ export interface EpisodeSummary {
   audioUrl: string;
   durationSeconds: number | null;
   voiceId: VoiceId;
+  generationModel: string;
   createdAt: string;
 }
 

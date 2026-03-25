@@ -2,6 +2,39 @@ import type { StateCreator } from "zustand";
 
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 
+const defaultMonetizationState = {
+  planTier: "free" as const,
+  entitlements: {
+    proAccess: "unknown" as const,
+  },
+  adPolicy: {
+    enabled: true,
+    showInterstitialOnGeneration: true,
+    interstitialFrequency: 3,
+    interstitialCounter: 0,
+  },
+  features: {
+    downloads: false,
+    playlists: false,
+    analytics: false,
+    premiumVoices: false,
+    unlimitedLibrary: false,
+    priorityQueue: false,
+    exportEpisodes: false,
+  },
+  libraryLimits: {
+    maxItems: 10,
+    currentCount: 0,
+    canAddMore: true,
+  },
+  downloadLimits: {
+    quotaBytes: 0,
+    usedBytes: 0,
+    remainingBytes: 0,
+    canDownload: false,
+  },
+};
+
 const defaultUserState = {
   userId: null,
   isAnonymous: true,
@@ -9,18 +42,7 @@ const defaultUserState = {
   bootstrapStatus: "idle" as const,
   bootstrapError: null,
   voicePreference: "Puck",
-  monetization: {
-    planTier: "free" as const,
-    entitlements: {
-      proAccess: "unknown" as const,
-    },
-    adPolicy: {
-      enabled: true,
-      showInterstitialOnGeneration: true,
-      interstitialFrequency: 3,
-      interstitialCounter: 0,
-    },
-  },
+  monetization: defaultMonetizationState,
 };
 
 export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) => ({

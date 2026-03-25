@@ -16,11 +16,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -41,21 +41,21 @@ Deno.serve(async (request) => {
 
   if (runningError) {
     return problem({
-      type: "https://threadcast.app/problems/curation-run-in-progress",
+      type: "https://postcast.app/problems/curation-run-in-progress",
       title: "Curation run check failed",
       status: 500,
       detail: runningError.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   if (running) {
     return problem({
-      type: "https://threadcast.app/problems/curation-run-in-progress",
+      type: "https://postcast.app/problems/curation-run-in-progress",
       title: "Curation run already in progress",
       status: 409,
       detail: "Wait for current run to finish before starting another.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -74,11 +74,11 @@ Deno.serve(async (request) => {
 
   if (insertError || !run) {
     return problem({
-      type: "https://threadcast.app/problems/curation-run-in-progress",
+      type: "https://postcast.app/problems/curation-run-in-progress",
       title: "Curation run create failed",
       status: 500,
       detail: insertError?.message ?? "Could not create curation run.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -99,7 +99,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

@@ -25,11 +25,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -41,11 +41,11 @@ Deno.serve(async (request) => {
   const payload = (await request.json()) as PublishRequest;
   if (!payload?.runId || payload.runId.trim().length === 0) {
     return problem({
-      type: "https://threadcast.app/problems/invalid-request",
+      type: "https://postcast.app/problems/invalid-request",
       title: "Invalid request",
       status: 400,
       detail: "runId is required.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -58,22 +58,22 @@ Deno.serve(async (request) => {
 
   if (candidateError) {
     return problem({
-      type: "https://threadcast.app/problems/curation-publish-failed",
+      type: "https://postcast.app/problems/curation-publish-failed",
       title: "Curation publish failed",
       status: 500,
       detail: candidateError.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   const picks = (candidates ?? []).slice(0, 5);
   if (picks.length !== 5) {
     return problem({
-      type: "https://threadcast.app/problems/curation-publish-failed",
+      type: "https://postcast.app/problems/curation-publish-failed",
       title: "Curation publish failed",
       status: 400,
       detail: "Exactly 5 candidates are required to publish weekly picks.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -96,11 +96,11 @@ Deno.serve(async (request) => {
 
   if (collectionError || !collection) {
     return problem({
-      type: "https://threadcast.app/problems/curation-publish-failed",
+      type: "https://postcast.app/problems/curation-publish-failed",
       title: "Curation publish failed",
       status: 500,
       detail: collectionError?.message ?? "Could not upsert weekly collection.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -124,11 +124,11 @@ Deno.serve(async (request) => {
 
   if (insertPickError) {
     return problem({
-      type: "https://threadcast.app/problems/curation-publish-failed",
+      type: "https://postcast.app/problems/curation-publish-failed",
       title: "Curation publish failed",
       status: 500,
       detail: insertPickError.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -155,7 +155,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

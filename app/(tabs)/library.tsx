@@ -4,12 +4,13 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 
 import { useLibrary } from "@/src/features/library";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { createInterstitialAd } from "@/src/services";
-import { colors, type AppPalette } from "@/src/theme/colors";
+import { createInterstitialAd } from "@/src/services/monetization";
+import { colors, createAppUiStyles, type AppPalette } from "@/src/theme";
 
 export default function LibraryScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
+  const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
   const { loading, episodes, errorMessage, refresh, removeEpisode } = useLibrary();
   const interstitialCounter = useMemo(() => episodes.length, [episodes.length]);
@@ -21,18 +22,18 @@ export default function LibraryScreen() {
   );
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.contentContainer}>
-      <View style={styles.heroCard}>
-        <Text style={styles.heroTitle}>Your Library</Text>
-        <Text style={styles.heroSubtitle}>
+    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
+      <View style={ui.heroCard}>
+        <Text style={ui.heroTitle}>Your Library</Text>
+        <Text style={ui.heroSubtitle}>
           Saved episodes and recently generated stories will show up here.
         </Text>
       </View>
 
-      <View style={styles.card}>
-        <Text style={styles.sectionTitle}>Saved Episodes</Text>
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Saved Episodes</Text>
         {episodes.length === 0 ? (
-          <Text style={styles.bodyText}>No saved episodes yet.</Text>
+          <Text style={ui.bodyText}>No saved episodes yet.</Text>
         ) : (
           episodes.map((episode) => (
             <View key={episode.id} style={styles.listRow}>
@@ -52,29 +53,34 @@ export default function LibraryScreen() {
         )}
       </View>
 
-      <View style={styles.placeholderCard}>
-        <View style={styles.placeholderHeader}>
+      <View style={ui.placeholderCard}>
+        <View style={ui.placeholderHeader}>
           <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={styles.placeholderTitle}>Sync Status</Text>
+          <Text style={ui.placeholderTitle}>Sync Status</Text>
         </View>
-        <Text style={styles.bodyText}>
+        <Text style={ui.bodyText}>
           {loading ? "Loading latest saved episodes..." : "Library is synced."}
         </Text>
         <Pressable
           onPress={() => {
-            const interstitial = createInterstitialAd();
-            interstitial.load();
+            try {
+              const interstitial = createInterstitialAd();
+              interstitial.load();
+            } catch (error) {
+              const message = error instanceof Error ? error.message : "Interstitial ad module unavailable.";
+              console.error("Failed to load interstitial:", message);
+            }
           }}
           style={styles.debugAdButton}
         >
           <Text style={styles.debugAdButtonText}>Load Interstitial (debug)</Text>
         </Pressable>
-        <Text style={styles.bodyText}>Episodes in library: {interstitialCounter}</Text>
+        <Text style={ui.bodyText}>Episodes in library: {interstitialCounter}</Text>
       </View>
 
-      <View style={styles.errorCard}>
-        <Text style={styles.sectionTitle}>Library Errors</Text>
-        <Text style={styles.errorText}>{errorMessage ?? "No active errors."}</Text>
+      <View style={ui.errorCard}>
+        <Text style={ui.sectionTitle}>Library Errors</Text>
+        <Text style={ui.errorText}>{errorMessage ?? "No active errors."}</Text>
       </View>
     </ScrollView>
   );
@@ -82,47 +88,6 @@ export default function LibraryScreen() {
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    screen: {
-      flex: 1,
-      backgroundColor: palette.background,
-    },
-    contentContainer: {
-      padding: 16,
-      paddingBottom: 28,
-    },
-    heroCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    heroTitle: {
-      color: palette.textPrimary,
-      fontSize: 24,
-      fontWeight: "700",
-      marginBottom: 8,
-    },
-    heroSubtitle: {
-      color: palette.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-    },
-    card: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    sectionTitle: {
-      color: palette.textPrimary,
-      fontSize: 16,
-      fontWeight: "700",
-      marginBottom: 10,
-    },
     listRow: {
       borderBottomColor: palette.border,
       borderBottomWidth: 1,
@@ -160,30 +125,6 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 12,
       fontWeight: "700",
     },
-    placeholderCard: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    placeholderHeader: {
-      alignItems: "center",
-      flexDirection: "row",
-      marginBottom: 10,
-    },
-    placeholderTitle: {
-      color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: "700",
-      marginLeft: 8,
-    },
-    bodyText: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-    },
     debugAdButton: {
       alignItems: "center",
       backgroundColor: palette.surface,
@@ -197,18 +138,5 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textPrimary,
       fontSize: 12,
       fontWeight: "700",
-    },
-    errorCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.danger,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    errorText: {
-      color: palette.danger,
-      fontSize: 14,
-      lineHeight: 20,
     },
   });

@@ -43,11 +43,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -59,11 +59,11 @@ Deno.serve(async (request) => {
   const payload = (await request.json()) as SubmitStoryRequest;
   if (!payload?.inputText || payload.inputText.trim().length === 0 || !payload.inputType) {
     return problem({
-      type: "https://threadcast.app/problems/invalid-request",
+      type: "https://postcast.app/problems/invalid-request",
       title: "Invalid request",
       status: 400,
       detail: "inputText and inputType are required.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -109,11 +109,11 @@ Deno.serve(async (request) => {
 
   if (error || !data) {
     return problem({
-      type: "https://threadcast.app/problems/story-submit-failed",
+      type: "https://postcast.app/problems/story-submit-failed",
       title: "Story intake submit failed",
       status: 500,
       detail: error?.message ?? "Unknown intake insert error.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -127,7 +127,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

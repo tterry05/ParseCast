@@ -1,14 +1,8 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { Tabs } from "expo-router";
+import { NativeTabs } from "expo-router/unstable-native-tabs";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
-import { colors } from "@/src/theme/colors";
-
-interface TabIconProps {
-  color: string;
-  size: number;
-}
+import { colors } from "@/src/theme";
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
@@ -17,79 +11,49 @@ export default function TabLayout() {
   const isAdmin = userRole === "admin" || userRole === "owner";
 
   return (
-    <Tabs
-      screenOptions={{
-        headerStyle: {
-          backgroundColor: palette.surface,
+    <NativeTabs
+      backgroundColor={palette.surface}
+      iconColor={{
+        default: palette.textMuted,
+        selected: palette.accent,
+      }}
+      labelStyle={{
+        default: {
+          color: palette.textMuted,
+          fontWeight: "600",
         },
-        headerTitleStyle: {
-          color: palette.textPrimary,
+        selected: {
+          color: palette.accent,
           fontWeight: "700",
         },
-        headerTintColor: palette.textPrimary,
-        tabBarStyle: {
-          backgroundColor: palette.surface,
-          borderTopColor: palette.border,
-        },
-        tabBarActiveTintColor: palette.accent,
-        tabBarInactiveTintColor: palette.textMuted,
       }}
+      disableTransparentOnScrollEdge
+      minimizeBehavior="onScrollDown"
     >
-      <Tabs.Screen
-        name="index"
-        options={{
-          title: "Generate",
-          tabBarIcon: ({ color, size }: TabIconProps) => (
-            <MaterialCommunityIcons name="link-variant" color={color} size={size} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="library"
-        options={{
-          title: "Library",
-          tabBarIcon: ({ color, size }: TabIconProps) => (
-            <MaterialCommunityIcons name="playlist-music" color={color} size={size} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="hot-stories"
-        options={{
-          title: "Hot Stories",
-          tabBarIcon: ({ color, size }: TabIconProps) => (
-            <MaterialCommunityIcons name="fire-circle" color={color} size={size} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          title: "Settings",
-          tabBarIcon: ({ color, size }: TabIconProps) => (
-            <MaterialCommunityIcons name="cog-outline" color={color} size={size} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="admin"
-        options={
-          isAdmin
-            ? {
-                title: "Admin",
-                tabBarIcon: ({ color, size }: TabIconProps) => (
-                  <MaterialCommunityIcons name="shield-account-outline" color={color} size={size} />
-                ),
-              }
-            : {
-                title: "Admin",
-                tabBarIcon: ({ color, size }: TabIconProps) => (
-                  <MaterialCommunityIcons name="shield-account-outline" color={color} size={size} />
-                ),
-                href: null,
-              }
-        }
-      />
-    </Tabs>
+      <NativeTabs.Trigger name="index">
+        <NativeTabs.Trigger.Icon sf="link" md="link" />
+        <NativeTabs.Trigger.Label>Generate</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="library" role="bookmarks">
+        <NativeTabs.Trigger.Icon sf="bookmark.fill" md="library_music" />
+        <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="hot-stories" role="featured">
+        <NativeTabs.Trigger.Icon sf="flame.fill" md="whatshot" />
+        <NativeTabs.Trigger.Label>Hot Stories</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="settings">
+        <NativeTabs.Trigger.Icon sf="gear" md="settings" />
+        <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="admin" hidden={!isAdmin}>
+        <NativeTabs.Trigger.Icon sf="lock.shield.fill" md="admin_panel_settings" />
+        <NativeTabs.Trigger.Label>Admin</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+    </NativeTabs>
   );
 }

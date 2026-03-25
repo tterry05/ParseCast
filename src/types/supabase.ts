@@ -9,6 +9,12 @@ export interface ProfileRow {
   last_reset_at: string;
   ads_impression_count: number;
   interstitial_counter: number;
+  library_item_count: number;
+  total_downloads_bytes: number;
+  preferred_voice: string | null;
+  preferred_playback_speed: number | null;
+  preferred_audio_quality: "standard" | "high" | "premium" | null;
+  download_quota_bytes: number;
   created_at: string;
   updated_at: string;
 }

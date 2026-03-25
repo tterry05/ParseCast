@@ -15,10 +15,6 @@
     "app/**/*.tsx",
     "src/**/*.ts",
     "src/**/*.tsx",
-    "components/**/*.ts",
-    "components/**/*.tsx",
-    "constants/**/*.ts",
-    "constants/**/*.tsx",
     "env.d.ts",
     ".expo/types/**/*.ts",
     "expo-env.d.ts"

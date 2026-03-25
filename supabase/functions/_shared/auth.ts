@@ -23,12 +23,12 @@ export function readSupabaseEnv(requestId: string): SupabaseEnv | Response {
 
   if (!supabaseUrl || !supabaseAnonKey || !serviceRoleKey) {
     return problem({
-      type: "https://threadcast.app/problems/server-config",
+      type: "https://postcast.app/problems/server-config",
       title: "Missing server configuration",
       status: 500,
       detail:
         "Supabase environment variables are missing. Expected SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY (or SERVICE_ROLE_KEY).",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -44,11 +44,11 @@ export async function requireAuthContext(request: Request, requestId: string): P
   const authorization = request.headers.get("authorization");
   if (!authorization) {
     return problem({
-      type: "https://threadcast.app/problems/unauthorized",
+      type: "https://postcast.app/problems/unauthorized",
       title: "Unauthorized",
       status: 401,
       detail: "Missing Authorization header.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -69,11 +69,11 @@ export async function requireAuthContext(request: Request, requestId: string): P
 
   if (error || !user) {
     return problem({
-      type: "https://threadcast.app/problems/unauthorized",
+      type: "https://postcast.app/problems/unauthorized",
       title: "Unauthorized",
       status: 401,
       detail: "JWT validation failed.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -101,22 +101,22 @@ export async function requireAdminContext(request: Request, requestId: string): 
 
   if (error) {
     return problem({
-      type: "https://threadcast.app/problems/profile-query",
+      type: "https://postcast.app/problems/profile-query",
       title: "Profile query failed",
       status: 500,
       detail: error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   const isAdmin = profile?.role === "admin" || profile?.role === "owner";
   if (!isAdmin) {
     return problem({
-      type: "https://threadcast.app/problems/admin-forbidden",
+      type: "https://postcast.app/problems/admin-forbidden",
       title: "Admin access required",
       status: 403,
       detail: "Only admin and owner roles can perform this operation.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -138,21 +138,21 @@ export async function requireOwnerContext(request: Request, requestId: string): 
 
   if (error) {
     return problem({
-      type: "https://threadcast.app/problems/profile-query",
+      type: "https://postcast.app/problems/profile-query",
       title: "Profile query failed",
       status: 500,
       detail: error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   if (profile?.role !== "owner") {
     const payload: ProblemDetails = {
-      type: "https://threadcast.app/problems/owner-action-required",
+      type: "https://postcast.app/problems/owner-action-required",
       title: "Owner role required",
       status: 403,
       detail: "This operation is restricted to owner role.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     };
     return problem(payload);
   }

@@ -1,11 +1,11 @@
 {
   "expo": {
-    "name": "ThreadCast",
-    "slug": "threadcast",
+    "name": "PostCast",
+    "slug": "postcast",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/images/icon.png",
-    "scheme": "threadcast",
+    "scheme": "postcast",
     "userInterfaceStyle": "automatic",
     "splash": {
       "image": "./assets/images/splash-icon.png",
@@ -14,7 +14,7 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.threadcast.app",
+      "bundleIdentifier": "com.postcast.app",
       "infoPlist": {
         "UIBackgroundModes": [
           "audio"
@@ -22,7 +22,7 @@
       }
     },
     "android": {
-      "package": "com.threadcast.app",
+      "package": "com.postcast.app",
       "adaptiveIcon": {
         "backgroundColor": "#E6F4FE",
         "foregroundImage": "./assets/images/android-icon-foreground.png",

@@ -49,7 +49,7 @@ export function useGenerateAudio(): GenerationState {
         canonicalized = await canonicalizeAndHashRedditUrl(request.redditUrl);
       } catch (error) {
         setProblem({
-          type: "https://threadcast.app/problems/invalid-url",
+          type: "https://postcast.app/problems/invalid-url",
           title: "Invalid reddit URL",
           status: 400,
           detail: error instanceof Error ? error.message : "Could not normalize reddit URL.",
@@ -71,7 +71,7 @@ export function useGenerateAudio(): GenerationState {
         audioMimeType: "audio/wav",
         durationSeconds: result.data.episode.durationSeconds,
         voiceId: result.data.episode.voiceId,
-        generationModel: "gemini",
+        generationModel: result.data.episode.generationModel,
         generationPromptVersion: "v1",
         createdAt: result.data.episode.createdAt,
       });

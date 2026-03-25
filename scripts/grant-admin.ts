@@ -55,6 +55,16 @@ function requireEnv(name: string): string {
   return value.trim();
 }
 
+function requireServiceRoleKey(): string {
+  const serviceRoleKey = process.env.SUPABASE_SERVICE_ROLE_KEY ?? process.env.SERVICE_ROLE_KEY;
+  if (!serviceRoleKey || serviceRoleKey.trim().length === 0) {
+    throw new Error(
+      "Missing service role key. Set SUPABASE_SERVICE_ROLE_KEY or SERVICE_ROLE_KEY before running grant-admin."
+    );
+  }
+  return serviceRoleKey.trim();
+}
+
 async function main(): Promise<void> {
   if (process.env.ALLOW_OWNER_BOOTSTRAP !== "true") {
     throw new Error(
@@ -64,7 +74,7 @@ async function main(): Promise<void> {
 
   const { userId, role, forceTransferOwner, grantRequestId } = parseArgs(process.argv);
   const supabaseUrl = requireEnv("EXPO_PUBLIC_SUPABASE_URL");
-  const serviceRoleKey = requireEnv("SUPABASE_SERVICE_ROLE_KEY");
+  const serviceRoleKey = requireServiceRoleKey();
 
   const supabase = createClient(supabaseUrl, serviceRoleKey);
 

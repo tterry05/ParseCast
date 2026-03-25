@@ -25,11 +25,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "GET" && request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use GET or POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -53,21 +53,21 @@ Deno.serve(async (request) => {
 
   if (configResult.error) {
     return problem({
-      type: "https://threadcast.app/problems/config-query-failed",
+      type: "https://postcast.app/problems/config-query-failed",
       title: "Config query failed",
       status: 500,
       detail: configResult.error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   if (flagsResult.error) {
     return problem({
-      type: "https://threadcast.app/problems/config-query-failed",
+      type: "https://postcast.app/problems/config-query-failed",
       title: "Config query failed",
       status: 500,
       detail: flagsResult.error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -94,7 +94,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

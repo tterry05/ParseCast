@@ -19,11 +19,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -35,11 +35,11 @@ Deno.serve(async (request) => {
   const payload = (await request.json()) as RatePolicyRequest;
   if (!payload || !Number.isInteger(payload.hardDailyLimit) || payload.hardDailyLimit <= 0) {
     return problem({
-      type: "https://threadcast.app/problems/config-validation-failed",
+      type: "https://postcast.app/problems/config-validation-failed",
       title: "Rate policy validation failed",
       status: 400,
       detail: "hardDailyLimit must be a positive integer.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -77,11 +77,11 @@ Deno.serve(async (request) => {
 
     if (error) {
       return problem({
-        type: "https://threadcast.app/problems/config-update-failed",
+        type: "https://postcast.app/problems/config-update-failed",
         title: "Rate policy update failed",
         status: 500,
         detail: error.message,
-        instance: `urn:threadcast:req:${requestId}`,
+        instance: `urn:postcast:req:${requestId}`,
       });
     }
   }
@@ -103,7 +103,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

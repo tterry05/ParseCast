@@ -1,7 +1,31 @@
-import { Audio, type AVPlaybackStatus } from "expo-av";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { useAudioStore } from "@/src/store";
+
+type AVPlaybackStatus = import("expo-av").AVPlaybackStatus;
+type ExpoAudioModule = typeof import("expo-av");
+type AudioSound = import("expo-av").Audio.Sound;
+
+const EXPO_AV_UNAVAILABLE_PREFIX = "expo-av native module is unavailable in this app binary.";
+
+interface LoadedExpoAudioModule {
+  module: ExpoAudioModule | null;
+  reason?: string;
+}
+
+function loadExpoAudioModule(): LoadedExpoAudioModule {
+  try {
+    return {
+      module: require("expo-av") as ExpoAudioModule,
+    };
+  } catch (error) {
+    const detail = error instanceof Error ? error.message : "Unknown load error.";
+    return {
+      module: null,
+      reason: `${EXPO_AV_UNAVAILABLE_PREFIX} ${detail}`,
+    };
+  }
+}
 
 function mapStatus(status: AVPlaybackStatus): { positionMillis: number; durationMillis: number } {
   if (!status.isLoaded) {
@@ -32,12 +56,19 @@ export function usePlayer(): PlayerState {
   const setProgress = useAudioStore((state) => state.setProgress);
   const setAudioError = useAudioStore((state) => state.setAudioError);
 
-  const soundRef = useRef<Audio.Sound | null>(null);
+  const soundRef = useRef<AudioSound | null>(null);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
     const configureAudio = async () => {
-      await Audio.setAudioModeAsync({
+      const loaded = loadExpoAudioModule();
+      if (!loaded.module) {
+        setStatus("error");
+        setAudioError(loaded.reason ?? EXPO_AV_UNAVAILABLE_PREFIX);
+        return;
+      }
+
+      await loaded.module.Audio.setAudioModeAsync({
         allowsRecordingIOS: false,
         playsInSilentModeIOS: true,
         shouldDuckAndroid: true,
@@ -47,7 +78,7 @@ export function usePlayer(): PlayerState {
     };
 
     void configureAudio();
-  }, []);
+  }, [setAudioError, setStatus]);
 
   useEffect(() => {
     const load = async () => {
@@ -60,12 +91,17 @@ export function usePlayer(): PlayerState {
       setAudioError(null);
 
       try {
+        const loaded = loadExpoAudioModule();
+        if (!loaded.module) {
+          throw new Error(loaded.reason ?? EXPO_AV_UNAVAILABLE_PREFIX);
+        }
+
         if (soundRef.current) {
           await soundRef.current.unloadAsync();
           soundRef.current = null;
         }
 
-        const { sound } = await Audio.Sound.createAsync(
+        const { sound } = await loaded.module.Audio.Sound.createAsync(
           { uri: currentEpisode.audioUrl },
           { shouldPlay: false },
           (status) => {

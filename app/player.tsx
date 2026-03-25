@@ -6,11 +6,12 @@ import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useAudioStore } from "@/src/store";
-import { colors, type AppPalette } from "@/src/theme/colors";
+import { colors, createAppUiStyles, type AppPalette } from "@/src/theme";
 
 export default function PlayerScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
+  const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
@@ -22,7 +23,7 @@ export default function PlayerScreen() {
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
 
   return (
-    <ScrollView style={styles.screen} contentContainerStyle={styles.contentContainer}>
+    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
       <View style={styles.topRow}>
         <Text style={styles.modalTitle}>Now Playing</Text>
         <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.doneButton}>
@@ -56,12 +57,12 @@ export default function PlayerScreen() {
         </View>
       </View>
 
-      <View style={styles.placeholderCard}>
-        <View style={styles.placeholderHeader}>
+      <View style={ui.placeholderCard}>
+        <View style={ui.placeholderHeader}>
           <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={styles.placeholderTitle}>Playback State</Text>
+          <Text style={ui.placeholderTitle}>Playback State</Text>
         </View>
-        <Text style={styles.bodyText}>
+        <Text style={ui.bodyText}>
           {loading
             ? "Loading audio stream..."
             : isReady
@@ -72,9 +73,9 @@ export default function PlayerScreen() {
         </Text>
       </View>
 
-      <View style={styles.errorCard}>
-        <Text style={styles.sectionTitle}>Playback Errors</Text>
-        <Text style={styles.errorText}>{errorMessage ?? "No active playback errors."}</Text>
+      <View style={ui.errorCard}>
+        <Text style={ui.sectionTitle}>Playback Errors</Text>
+        <Text style={ui.errorText}>{errorMessage ?? "No active playback errors."}</Text>
       </View>
     </ScrollView>
   );
@@ -82,14 +83,6 @@ export default function PlayerScreen() {
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    screen: {
-      flex: 1,
-      backgroundColor: palette.background,
-    },
-    contentContainer: {
-      padding: 16,
-      paddingBottom: 32,
-    },
     topRow: {
       alignItems: "center",
       flexDirection: "row",
@@ -181,48 +174,5 @@ const createStyles = (palette: AppPalette) =>
       height: 64,
       justifyContent: "center",
       width: 64,
-    },
-    placeholderCard: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.border,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    placeholderHeader: {
-      alignItems: "center",
-      flexDirection: "row",
-      marginBottom: 10,
-    },
-    placeholderTitle: {
-      color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: "700",
-      marginLeft: 8,
-    },
-    bodyText: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      lineHeight: 20,
-    },
-    errorCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.danger,
-      borderRadius: 16,
-      borderWidth: 1,
-      marginBottom: 12,
-      padding: 16,
-    },
-    sectionTitle: {
-      color: palette.textPrimary,
-      fontSize: 16,
-      fontWeight: "700",
-      marginBottom: 10,
-    },
-    errorText: {
-      color: palette.danger,
-      fontSize: 14,
-      lineHeight: 20,
     },
   });

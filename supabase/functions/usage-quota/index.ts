@@ -24,11 +24,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "GET" && request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use GET or POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -57,11 +57,11 @@ Deno.serve(async (request) => {
 
   if (error) {
     return problem({
-      type: "https://threadcast.app/problems/profile-query",
+      type: "https://postcast.app/problems/profile-query",
       title: "Profile query failed",
       status: 500,
       detail: error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -86,11 +86,11 @@ Deno.serve(async (request) => {
 
     if (insertError || !inserted) {
       return problem({
-        type: "https://threadcast.app/problems/profile-create",
+        type: "https://postcast.app/problems/profile-create",
         title: "Profile create failed",
         status: 500,
         detail: insertError?.message ?? "Unable to create profile row.",
-        instance: `urn:threadcast:req:${requestId}`,
+        instance: `urn:postcast:req:${requestId}`,
       });
     }
 
@@ -128,11 +128,11 @@ Deno.serve(async (request) => {
 
     if (updateError || !updated) {
       return problem({
-        type: "https://threadcast.app/problems/profile-update",
+        type: "https://postcast.app/problems/profile-update",
         title: "Profile update failed",
         status: 500,
         detail: updateError?.message ?? "Unable to refresh daily quota state.",
-        instance: `urn:threadcast:req:${requestId}`,
+        instance: `urn:postcast:req:${requestId}`,
       });
     }
 
@@ -149,6 +149,6 @@ Deno.serve(async (request) => {
   };
 
   return json(response, 200, {
-    "x-threadcast-request-id": requestId,
+    "x-postcast-request-id": requestId,
   });
 });

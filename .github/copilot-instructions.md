@@ -46,3 +46,5 @@ Follow the phases in `spec.txt` sequentially. Do not skip pause gates.
 ## Skills in This Repository
 - Use `/threadcast-implementation` for feature implementation aligned to the product spec.
 - Use `/frontend-design` when building or restyling web/mobile UI surfaces.
+- Use `/supabase-update-workflow` for CLI-first Supabase migrations, edge function deployment, and generated type updates.
+- Use `/mobile-mcp-workflow` for deterministic iOS/Android automation, mobile UI validation, and smoke checks using `@mobilenext/mobile-mcp`.

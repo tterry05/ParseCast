@@ -28,7 +28,7 @@ export function BootstrapGate({ children, onReady }: BootstrapGateProps) {
     return (
       <View style={[styles.centered, { backgroundColor: palette.background }]} testID="bootstrap-loading">
         <ActivityIndicator size="large" color={palette.accent} />
-        <Text style={[styles.message, { color: palette.textSecondary }]}>Starting ThreadCast...</Text>
+        <Text style={[styles.message, { color: palette.textSecondary }]}>Starting PostCast...</Text>
       </View>
     );
   }

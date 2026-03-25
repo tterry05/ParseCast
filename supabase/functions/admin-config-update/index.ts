@@ -9,6 +9,18 @@ interface ConfigUpdateRequest {
   value: unknown;
 }
 
+const allowedGeminiTextModels = new Set<string>([
+  "gemini-3.1-flash-lite",
+  "gemini-2.5-flash-lite",
+  "gemini-3-flash",
+  "gemini-2.5-flash",
+]);
+
+const allowedGeminiTtsModels = new Set<string>([
+  "gemini-2.5-flash-preview-tts",
+  "gemini-2.5-flash-tts",
+]);
+
 function validateConfigInput(payload: ConfigUpdateRequest): string | null {
   if (!payload.key || payload.key.trim().length === 0) {
     return "key is required";
@@ -36,6 +48,18 @@ function validateConfigInput(payload: ConfigUpdateRequest): string | null {
     }
   }
 
+  if (payload.key === "gemini_text_model") {
+    if (typeof payload.value !== "string" || !allowedGeminiTextModels.has(payload.value)) {
+      return "gemini_text_model is invalid";
+    }
+  }
+
+  if (payload.key === "gemini_tts_model") {
+    if (typeof payload.value !== "string" || !allowedGeminiTtsModels.has(payload.value)) {
+      return "gemini_tts_model is invalid";
+    }
+  }
+
   return null;
 }
 
@@ -48,11 +72,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -65,11 +89,11 @@ Deno.serve(async (request) => {
   const validationError = validateConfigInput(payload);
   if (validationError) {
     return problem({
-      type: "https://threadcast.app/problems/config-validation-failed",
+      type: "https://postcast.app/problems/config-validation-failed",
       title: "Config validation failed",
       status: 400,
       detail: validationError,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -98,11 +122,11 @@ Deno.serve(async (request) => {
 
   if (error) {
     return problem({
-      type: "https://threadcast.app/problems/config-update-failed",
+      type: "https://postcast.app/problems/config-update-failed",
       title: "Config update failed",
       status: 500,
       detail: error.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -125,7 +149,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     }
   );
 });

@@ -1,5 +1,6 @@
 export type UserRole = "user" | "admin" | "owner";
 export type PlanTier = "free" | "pro";
+export type AudioQuality = "standard" | "high" | "premium";
 
 export interface UsageQuota {
   usedToday: number;
@@ -18,4 +19,11 @@ export interface UserProfile {
   createdAt: string | null;
   updatedAt: string | null;
   quota: UsageQuota;
+  // Premium feature fields
+  libraryItemCount: number;
+  totalDownloadsBytes: number;
+  preferredVoice: string | null;
+  preferredPlaybackSpeed: number;
+  preferredAudioQuality: AudioQuality;
+  downloadQuotaBytes: number;
 }

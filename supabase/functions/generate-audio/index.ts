@@ -30,6 +30,7 @@ interface EpisodeSuccessResponse {
     audioUrl: string;
     durationSeconds: number | null;
     voiceId: string;
+    generationModel: string;
     createdAt: string;
   };
   usage: {
@@ -65,7 +66,7 @@ interface EpisodeRecord {
   created_at: string;
 }
 
-const GEMINI_MODEL = "gemini-2.5-flash-preview-tts";
+const DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
 const PROMPT_VERSION = "v1";
 const DEFAULT_VOICE = "Puck";
 
@@ -100,7 +101,7 @@ async function fetchRedditPost(
   const redditJsonUrl = `${canonicalUrl}.json`;
   const response = await fetch(redditJsonUrl, {
     headers: {
-      "user-agent": "ThreadCastEdge/1.0",
+      "user-agent": "PostCastEdge/1.0",
     },
   });
 
@@ -133,9 +134,10 @@ async function fetchRedditPost(
 async function callGeminiAudio(
   geminiApiKey: string,
   inputText: string,
-  voiceId: string
+  voiceId: string,
+  ttsModel: string
 ): Promise<{ mimeType: string; bytes: Uint8Array }> {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent?key=${geminiApiKey}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent?key=${geminiApiKey}`;
 
   const response = await fetch(url, {
     method: "POST",
@@ -214,11 +216,11 @@ Deno.serve(async (request) => {
 
   if (request.method !== "POST") {
     return problem({
-      type: "https://threadcast.app/problems/method-not-allowed",
+      type: "https://postcast.app/problems/method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -230,22 +232,22 @@ Deno.serve(async (request) => {
   const geminiApiKey = Deno.env.get("GEMINI_API_KEY");
   if (!geminiApiKey) {
     return problem({
-      type: "https://threadcast.app/problems/server-config",
+      type: "https://postcast.app/problems/server-config",
       title: "Missing server configuration",
       status: 500,
       detail: "GEMINI_API_KEY is missing.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   const payload = (await request.json()) as GenerateAudioRequest;
   if (!payload?.redditUrl || typeof payload.redditUrl !== "string") {
     return problem({
-      type: "https://threadcast.app/problems/invalid-request",
+      type: "https://postcast.app/problems/invalid-request",
       title: "Invalid request",
       status: 400,
       detail: "redditUrl is required.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -257,11 +259,11 @@ Deno.serve(async (request) => {
     normalized = normalizeRedditUrl(payload.redditUrl);
   } catch (error) {
     return problem({
-      type: "https://threadcast.app/problems/invalid-url",
+      type: "https://postcast.app/problems/invalid-url",
       title: "Invalid reddit URL",
       status: 400,
       detail: error instanceof Error ? error.message : "Could not normalize reddit URL.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -281,6 +283,15 @@ Deno.serve(async (request) => {
     "voice_generation_pro_only",
     false
   );
+  const configuredGeminiTtsModel = await getConfigValue<string>(
+    authContext.serviceClient,
+    "gemini_tts_model",
+    DEFAULT_GEMINI_TTS_MODEL
+  );
+  const geminiTtsModel =
+    typeof configuredGeminiTtsModel === "string" && configuredGeminiTtsModel.trim().length > 0
+      ? configuredGeminiTtsModel.trim()
+      : DEFAULT_GEMINI_TTS_MODEL;
   const premiumVoiceAllowlist = await getConfigValue<string[]>(
     authContext.serviceClient,
     "premium_voice_allowlist",
@@ -298,11 +309,11 @@ Deno.serve(async (request) => {
 
   if (profileError) {
     return problem({
-      type: "https://threadcast.app/problems/profile-query",
+      type: "https://postcast.app/problems/profile-query",
       title: "Profile query failed",
       status: 500,
       detail: profileError.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -315,11 +326,11 @@ Deno.serve(async (request) => {
 
     if (insertProfileError) {
       return problem({
-        type: "https://threadcast.app/problems/profile-create",
+        type: "https://postcast.app/problems/profile-create",
         title: "Profile create failed",
         status: 500,
         detail: insertProfileError.message,
-        instance: `urn:threadcast:req:${requestId}`,
+        instance: `urn:postcast:req:${requestId}`,
       });
     }
   }
@@ -328,11 +339,11 @@ Deno.serve(async (request) => {
   const activePlanTier = profile?.plan_tier ?? "free";
   if (voiceGenerationProOnly && isPremiumVoice && activePlanTier !== "pro") {
     return problem({
-      type: "https://threadcast.app/problems/voice-not-allowed",
+      type: "https://postcast.app/problems/voice-not-allowed",
       title: "Voice not allowed",
       status: 403,
       detail: "The selected voice requires a Pro entitlement.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -345,11 +356,11 @@ Deno.serve(async (request) => {
 
   if (cacheError) {
     return problem({
-      type: "https://threadcast.app/problems/cache-query",
+      type: "https://postcast.app/problems/cache-query",
       title: "Cache query failed",
       status: 500,
       detail: cacheError.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -378,11 +389,11 @@ Deno.serve(async (request) => {
     );
     if (!allowBudgetGuardRegeneration) {
       return problem({
-        type: "https://threadcast.app/problems/cache-policy-denied-regenerate",
+        type: "https://postcast.app/problems/cache-policy-denied-regenerate",
         title: "Cache policy denied regenerate",
         status: 409,
         detail: "Cache policy does not allow generating a new voice variant for cached content.",
-        instance: `urn:threadcast:req:${requestId}`,
+        instance: `urn:postcast:req:${requestId}`,
       });
     }
   }
@@ -396,33 +407,33 @@ Deno.serve(async (request) => {
 
   if (quotaReservation.error || !quotaReservation.data) {
     return problem({
-      type: "https://threadcast.app/problems/quota-check-failed",
+      type: "https://postcast.app/problems/quota-check-failed",
       title: "Quota check failed",
       status: 500,
       detail: quotaReservation.error?.message ?? "Could not reserve generation quota.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   const quota = quotaReservation.data[0];
   if (!quota) {
     return problem({
-      type: "https://threadcast.app/problems/quota-check-failed",
+      type: "https://postcast.app/problems/quota-check-failed",
       title: "Quota check failed",
       status: 500,
       detail: "Quota function returned no result.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   if (!quota.allowed) {
     const retryAfterSeconds = Math.max(1, Math.floor((new Date(quota.resetAt).getTime() - Date.now()) / 1000));
     return problem({
-      type: "https://threadcast.app/problems/quota-hard-cap-reached",
+      type: "https://postcast.app/problems/quota-hard-cap-reached",
       title: "Daily generation limit reached",
       status: 429,
       detail: `Daily limit reached (${quota.dailyLimit}).`,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
       retryAfterSeconds,
       code: quota.denialReason ?? "quota-hard-cap-reached",
     });
@@ -441,7 +452,7 @@ Deno.serve(async (request) => {
       cache_result: "hit",
       http_status: 200,
       latency_ms: 0,
-      model_used: selectedCachedEpisode?.generation_model ?? GEMINI_MODEL,
+      model_used: selectedCachedEpisode?.generation_model ?? geminiTtsModel,
     });
 
     const response: EpisodeSuccessResponse = {
@@ -454,6 +465,7 @@ Deno.serve(async (request) => {
         audioUrl: selectedCachedEpisode?.audio_url ?? "",
         durationSeconds: selectedCachedEpisode?.duration_seconds ?? null,
         voiceId: selectedCachedEpisode?.voice_id ?? requestedVoiceId,
+        generationModel: selectedCachedEpisode?.generation_model ?? geminiTtsModel,
         createdAt: selectedCachedEpisode?.created_at ?? new Date().toISOString(),
       },
       usage: {
@@ -471,7 +483,7 @@ Deno.serve(async (request) => {
     };
 
     return json(response, 200, {
-      "x-threadcast-request-id": requestId,
+      "x-postcast-request-id": requestId,
     });
   }
 
@@ -482,28 +494,28 @@ Deno.serve(async (request) => {
     redditData = await fetchRedditPost(normalized.canonicalUrl);
   } catch (error) {
     return problem({
-      type: "https://threadcast.app/problems/upstream-reddit-unavailable",
+      type: "https://postcast.app/problems/upstream-reddit-unavailable",
       title: "Reddit fetch failed",
       status: 502,
       detail: error instanceof Error ? error.message : "Unknown reddit fetch error.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
   let audioData: { mimeType: string; bytes: Uint8Array };
   try {
-    audioData = await callGeminiAudio(geminiApiKey, redditData.body, requestedVoiceId);
+    audioData = await callGeminiAudio(geminiApiKey, redditData.body, requestedVoiceId, geminiTtsModel);
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown Gemini error.";
     return problem({
       type:
         detail === "upstream-gemini-timeout"
-          ? "https://threadcast.app/problems/upstream-gemini-timeout"
-          : "https://threadcast.app/problems/gemini-generation",
+          ? "https://postcast.app/problems/upstream-gemini-timeout"
+          : "https://postcast.app/problems/gemini-generation",
       title: "Gemini generation failed",
       status: detail === "upstream-gemini-timeout" ? 504 : 500,
       detail,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -519,11 +531,11 @@ Deno.serve(async (request) => {
 
   if (uploadError) {
     return problem({
-      type: "https://threadcast.app/problems/storage-upload",
+      type: "https://postcast.app/problems/storage-upload",
       title: "Storage upload failed",
       status: 500,
       detail: uploadError.message,
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -542,7 +554,7 @@ Deno.serve(async (request) => {
       audio_mime_type: audioData.mimeType,
       duration_seconds: null,
       voice_id: requestedVoiceId,
-      generation_model: GEMINI_MODEL,
+      generation_model: geminiTtsModel,
       generation_prompt_version: PROMPT_VERSION,
       content_fingerprint: `${redditUrlHash}:${requestedVoiceId}`,
       cache_hit_count: 0,
@@ -552,11 +564,11 @@ Deno.serve(async (request) => {
 
   if (insertEpisodeError || !insertedEpisode) {
     return problem({
-      type: "https://threadcast.app/problems/episode-insert",
+      type: "https://postcast.app/problems/episode-insert",
       title: "Episode insert failed",
       status: 500,
       detail: insertEpisodeError?.message ?? "Unknown episode insert error.",
-      instance: `urn:threadcast:req:${requestId}`,
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 
@@ -592,7 +604,7 @@ Deno.serve(async (request) => {
     cache_result: "miss",
     http_status: 200,
     latency_ms: latencyMs,
-    model_used: GEMINI_MODEL,
+    model_used: geminiTtsModel,
   });
 
   const response: EpisodeSuccessResponse = {
@@ -605,6 +617,7 @@ Deno.serve(async (request) => {
       audioUrl: insertedEpisode.audio_url,
       durationSeconds: insertedEpisode.duration_seconds,
       voiceId: insertedEpisode.voice_id,
+      generationModel: insertedEpisode.generation_model,
       createdAt: insertedEpisode.created_at,
     },
     usage: {
@@ -622,6 +635,6 @@ Deno.serve(async (request) => {
   };
 
   return json(response, 200, {
-    "x-threadcast-request-id": requestId,
+    "x-postcast-request-id": requestId,
   });
 });
