@@ -88,25 +88,35 @@ export default function AdminScreen() {
 
   if (!isAdmin) {
     return (
-      <View style={[ui.screen, styles.centered]}>
-        <Text style={styles.centerTitle}>Admin Access Required</Text>
-        <Text style={ui.bodyText}>This tab is visible only for admin/owner roles.</Text>
+      <View style={[ui.screen, styles.centered]} collapsable={false}>
+        <Text style={styles.centerTitle} selectable>
+          Admin Access Required
+        </Text>
+        <Text style={ui.bodyText} selectable>
+          This tab is visible only for admin/owner roles.
+        </Text>
       </View>
     );
   }
 
   return (
-    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
+    <ScrollView
+      style={ui.screen}
+      contentContainerStyle={ui.contentContainer}
+      contentInsetAdjustmentBehavior="automatic"
+    >
       <View style={ui.heroCard}>
-        <Text style={styles.heroTitle}>Admin Control Plane</Text>
-        <Text style={ui.heroSubtitle}>
+        <Text style={styles.heroTitle} selectable>
+          Admin Control Plane
+        </Text>
+        <Text style={ui.heroSubtitle} selectable>
           Role: {role}. Owner-only actions require explicit owner role and backend audit enforcement.
         </Text>
       </View>
 
       <View style={ui.card}>
         <Text style={ui.sectionTitle}>Gemini Model Controls</Text>
-        <Text style={ui.bodyText}>
+        <Text style={ui.bodyText} selectable>
           Prefilled from current allowed-rate models. Recommended text model is Gemini 3.1 Flash Lite.
         </Text>
 
@@ -273,7 +283,9 @@ export default function AdminScreen() {
 
       <View style={styles.statusCard}>
         <Text style={ui.sectionTitle}>Status</Text>
-        <Text style={ui.bodyText}>{statusMessage}</Text>
+        <Text style={ui.bodyText} selectable>
+          {statusMessage}
+        </Text>
       </View>
     </ScrollView>
   );

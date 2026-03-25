@@ -106,9 +106,12 @@ export default function GenerateScreen() {
       style={ui.screen}
       contentContainerStyle={ui.contentContainer}
       keyboardShouldPersistTaps="handled"
+      contentInsetAdjustmentBehavior="automatic"
     >
       <View style={ui.heroCard}>
-        <Text style={ui.heroTitle}>PostCast Generator</Text>
+        <Text style={ui.heroTitle} selectable>
+          PostCast Generator
+        </Text>
         <Text style={ui.heroSubtitle}>
           Paste a Reddit post URL to create an AI-narrated podcast episode.
         </Text>
@@ -144,9 +147,11 @@ export default function GenerateScreen() {
 
       <View style={ui.card}>
         <Text style={ui.sectionTitle}>Request Status</Text>
-        <Text style={ui.bodyText}>{statusMessage}</Text>
+        <Text style={ui.bodyText} selectable>
+          {statusMessage}
+        </Text>
         {profile ? (
-          <Text style={ui.bodyText}>
+          <Text style={ui.bodyText} selectable>
             Quota: {profile.quota.usedToday}/{profile.quota.dailyLimit} used, {profile.quota.remaining} remaining
           </Text>
         ) : null}
@@ -183,7 +188,7 @@ export default function GenerateScreen() {
 
       <View style={ui.errorCard}>
         <Text style={ui.sectionTitle}>Generation Errors</Text>
-        <Text style={ui.errorText}>
+        <Text style={ui.errorText} selectable>
           {errorMessage ?? problem?.detail ?? "No active errors."}
         </Text>
       </View>

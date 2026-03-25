@@ -52,11 +52,15 @@ async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
         if (isProblemDetails(parsed)) {
           return parsed;
         }
-      } catch {
+      } catch (parseError) {
+        const detail =
+          parseError instanceof Error
+            ? parseError.message
+            : "The response body could not be parsed as JSON.";
         return mapProblem(
           context.status || 500,
           "Generate request failed",
-          "The edge function returned a non-JSON error response.",
+          `The edge function returned a non-JSON error response. ${detail}`,
           "https://postcast.app/problems/generation-request-failed"
         );
       }

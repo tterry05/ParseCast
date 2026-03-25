@@ -1,6 +1,6 @@
 import { Link, Stack } from "expo-router";
 import { useMemo } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { colors, type AppPalette } from "@/src/theme";
@@ -13,13 +13,21 @@ export default function NotFoundScreen() {
   return (
     <>
       <Stack.Screen options={{ title: "Not Found" }} />
-      <View style={styles.container}>
-        <Text style={styles.title}>This route does not exist.</Text>
+      <ScrollView
+        style={styles.container}
+        contentContainerStyle={styles.contentContainer}
+        contentInsetAdjustmentBehavior="automatic"
+      >
+        <View style={styles.body}>
+          <Text style={styles.title} selectable>
+            This route does not exist.
+          </Text>
 
-        <Link href="/" style={styles.link}>
-          <Text style={styles.linkText}>Return to Generate</Text>
-        </Link>
-      </View>
+          <Link href="/" style={styles.link}>
+            <Text style={styles.linkText}>Return to Generate</Text>
+          </Link>
+        </View>
+      </ScrollView>
     </>
   );
 }
@@ -27,10 +35,15 @@ export default function NotFoundScreen() {
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
     container: {
-      alignItems: "center",
       backgroundColor: palette.background,
       flex: 1,
+    },
+    contentContainer: {
       justifyContent: "center",
+      minHeight: "100%",
+    },
+    body: {
+      alignItems: "center",
       padding: 24,
     },
     link: {

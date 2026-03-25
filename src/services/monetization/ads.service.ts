@@ -1,5 +1,3 @@
-import { Platform } from "react-native";
-
 import { runtimeConfig } from "@/src/config/runtime";
 
 type GoogleMobileAdsModule = typeof import("react-native-google-mobile-ads");
@@ -43,7 +41,7 @@ function getBannerUnitId(): string {
     return DEV_TEST_BANNER_UNIT_ID;
   }
 
-  if (Platform.OS === "ios") {
+  if (process.env.EXPO_OS === "ios") {
     return runtimeConfig.admobIosBannerId;
   }
 
@@ -55,7 +53,7 @@ function getInterstitialUnitId(): string {
     return DEV_TEST_INTERSTITIAL_UNIT_ID;
   }
 
-  if (Platform.OS === "ios") {
+  if (process.env.EXPO_OS === "ios") {
     return runtimeConfig.admobIosInterstitialId;
   }
 

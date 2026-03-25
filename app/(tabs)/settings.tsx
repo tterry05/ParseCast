@@ -1,5 +1,4 @@
-import { Platform } from "react-native";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -13,7 +12,6 @@ import {
 } from "@/src/services/monetization";
 import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, type AppPalette } from "@/src/theme";
-import type { VoiceId } from "@/src/types";
 
 interface SettingRow {
   label: string;
@@ -38,9 +36,10 @@ export default function SettingsScreen() {
   const setMonetizationState = useUserStore((state) => state.setMonetizationState);
   const profile = useUserStore((state) => state.profile);
   const adPlacement = getAdPlacementConfig();
-  const platform = Platform.OS === "ios" ? "ios" : "android";
+  const platform: "ios" | "android" = process.env.EXPO_OS === "ios" ? "ios" : "android";
   const revenueCatReady = hasRevenueCatKey(platform);
   const adMobReady = hasAdMobAppId();
+  const [refreshError, setRefreshError] = useState<string | null>(null);
 
   const planRows: SettingRow[] = [
     { label: "Current Tier", value: monetization.planTier.toUpperCase() },
@@ -59,6 +58,7 @@ export default function SettingsScreen() {
 
   const handleRefreshEntitlements = async () => {
     if (!revenueCatReady) {
+      setRefreshError("RevenueCat key missing for this platform.");
       return;
     }
 
@@ -74,16 +74,23 @@ export default function SettingsScreen() {
         },
         planTier: snapshot.entitlementStatus === "active" ? "pro" : "free",
       });
+      setRefreshError(null);
     } catch (error) {
       const message = error instanceof Error ? error.message : "RevenueCat module unavailable.";
-      console.error("Failed to refresh entitlements:", message);
+      setRefreshError(message);
     }
   };
 
   return (
-    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
+    <ScrollView
+      style={ui.screen}
+      contentContainerStyle={ui.contentContainer}
+      contentInsetAdjustmentBehavior="automatic"
+    >
       <View style={ui.heroCard}>
-        <Text style={ui.heroTitle}>Settings</Text>
+        <Text style={ui.heroTitle} selectable>
+          Settings
+        </Text>
         <Text style={ui.heroSubtitle}>
           Configure voices, plan preferences, and monetization behavior.
         </Text>
@@ -98,7 +105,7 @@ export default function SettingsScreen() {
             <Pressable
               key={voice.id}
               accessibilityRole="button"
-              onPress={() => setVoicePreference(voice.id as VoiceId)}
+              onPress={() => setVoicePreference(voice.id)}
               style={[styles.voiceOption, isSelected ? styles.voiceOptionSelected : null]}
             >
               <View style={styles.voiceHeader}>
@@ -121,7 +128,10 @@ export default function SettingsScreen() {
             <Text style={styles.settingValue}>{row.value}</Text>
           </View>
         ))}
-        <Pressable style={ui.primaryButton} onPress={() => void handleRefreshEntitlements()}>
+        <Pressable
+          style={ui.primaryButton}
+          onPress={() => void handleRefreshEntitlements()}
+        >
           <Text style={ui.primaryButtonText}>
             {revenueCatReady ? "Refresh Entitlements" : "RevenueCat key missing (skipped in dev)"}
           </Text>
@@ -143,17 +153,24 @@ export default function SettingsScreen() {
           <ActivityIndicator size="small" color={palette.accent} />
           <Text style={ui.placeholderTitle}>Runtime Status</Text>
         </View>
-        <Text style={ui.bodyText}>
+        <Text style={ui.bodyText} selectable>
           Current entitlement: {monetization.entitlements.proAccess}. Voice selected: {selectedVoice}.
         </Text>
-        <Text style={ui.bodyText}>AdMob runtime: {adMobReady ? "configured" : "missing (testing mode)."}</Text>
+        <Text style={ui.bodyText} selectable>
+          AdMob runtime: {adMobReady ? "configured" : "missing (testing mode)."}
+        </Text>
       </View>
 
       <View style={ui.errorCard}>
         <Text style={ui.sectionTitle}>Recovery Guidance</Text>
-        <Text style={ui.errorText}>
+        <Text style={ui.errorText} selectable>
           If refresh fails, verify RevenueCat keys and platform app IDs, then retry entitlement sync.
         </Text>
+        {refreshError ? (
+          <Text style={ui.errorText} selectable>
+            Last entitlement sync error: {refreshError}
+          </Text>
+        ) : null}
       </View>
     </ScrollView>
   );

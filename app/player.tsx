@@ -1,6 +1,5 @@
-import { MaterialCommunityIcons } from "@expo/vector-icons";
-import { router } from "expo-router";
 import { useMemo } from "react";
+import { Image } from "expo-image";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { usePlayer } from "@/src/features/player";
@@ -23,20 +22,19 @@ export default function PlayerScreen() {
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
 
   return (
-    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
-      <View style={styles.topRow}>
-        <Text style={styles.modalTitle}>Now Playing</Text>
-        <Pressable accessibilityRole="button" onPress={() => router.back()} style={styles.doneButton}>
-          <Text style={styles.doneButtonText}>Done</Text>
-        </Pressable>
-      </View>
-
+    <ScrollView
+      style={ui.screen}
+      contentContainerStyle={ui.contentContainer}
+      contentInsetAdjustmentBehavior="automatic"
+    >
       <View style={styles.playerCard}>
         <View style={styles.artworkPlaceholder}>
-          <MaterialCommunityIcons name="podcast" color={palette.accent} size={56} />
+          <Image source="sf:mic.fill" style={styles.heroSymbol} tintColor={palette.accent} />
         </View>
-        <Text style={styles.episodeTitle}>{episode?.title ?? "No episode loaded"}</Text>
-        <Text style={styles.episodeSubtitle}>
+        <Text style={styles.episodeTitle} selectable>
+          {episode?.title ?? "No episode loaded"}
+        </Text>
+        <Text style={styles.episodeSubtitle} selectable>
           {episode?.subreddit ?? "r/subreddit"} • {position}s / {duration}s
         </Text>
 
@@ -46,13 +44,17 @@ export default function PlayerScreen() {
 
         <View style={styles.controlRow}>
           <Pressable style={styles.controlButton} accessibilityRole="button" onPress={() => void seekBy(-15000)}>
-            <MaterialCommunityIcons name="rewind-15" color={palette.textPrimary} size={28} />
+            <Image source="sf:gobackward.15" style={styles.controlIcon} tintColor={palette.textPrimary} />
           </Pressable>
           <Pressable style={styles.playButton} accessibilityRole="button" onPress={() => void togglePlayback()}>
-            <MaterialCommunityIcons name={isPlaying ? "pause" : "play"} color="#FFFFFF" size={32} />
+            <Image
+              source={isPlaying ? "sf:pause.fill" : "sf:play.fill"}
+              style={styles.playIcon}
+              tintColor="#FFFFFF"
+            />
           </Pressable>
           <Pressable style={styles.controlButton} accessibilityRole="button" onPress={() => void seekBy(15000)}>
-            <MaterialCommunityIcons name="fast-forward-15" color={palette.textPrimary} size={28} />
+            <Image source="sf:goforward.15" style={styles.controlIcon} tintColor={palette.textPrimary} />
           </Pressable>
         </View>
       </View>
@@ -62,7 +64,7 @@ export default function PlayerScreen() {
           <ActivityIndicator size="small" color={palette.accent} />
           <Text style={ui.placeholderTitle}>Playback State</Text>
         </View>
-        <Text style={ui.bodyText}>
+        <Text style={ui.bodyText} selectable>
           {loading
             ? "Loading audio stream..."
             : isReady
@@ -75,7 +77,9 @@ export default function PlayerScreen() {
 
       <View style={ui.errorCard}>
         <Text style={ui.sectionTitle}>Playback Errors</Text>
-        <Text style={ui.errorText}>{errorMessage ?? "No active playback errors."}</Text>
+        <Text style={ui.errorText} selectable>
+          {errorMessage ?? "No active playback errors."}
+        </Text>
       </View>
     </ScrollView>
   );
@@ -83,30 +87,6 @@ export default function PlayerScreen() {
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    topRow: {
-      alignItems: "center",
-      flexDirection: "row",
-      justifyContent: "space-between",
-      marginBottom: 12,
-    },
-    modalTitle: {
-      color: palette.textPrimary,
-      fontSize: 22,
-      fontWeight: "700",
-    },
-    doneButton: {
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 8,
-      borderWidth: 1,
-      paddingHorizontal: 12,
-      paddingVertical: 7,
-    },
-    doneButtonText: {
-      color: palette.textPrimary,
-      fontSize: 14,
-      fontWeight: "600",
-    },
     playerCard: {
       backgroundColor: palette.surface,
       borderColor: palette.border,
@@ -125,6 +105,10 @@ const createStyles = (palette: AppPalette) =>
       justifyContent: "center",
       marginBottom: 14,
       width: "100%",
+    },
+    heroSymbol: {
+      height: 56,
+      width: 56,
     },
     episodeTitle: {
       color: palette.textPrimary,
@@ -167,6 +151,10 @@ const createStyles = (palette: AppPalette) =>
       justifyContent: "center",
       width: 56,
     },
+    controlIcon: {
+      height: 30,
+      width: 30,
+    },
     playButton: {
       alignItems: "center",
       backgroundColor: palette.accent,
@@ -174,5 +162,9 @@ const createStyles = (palette: AppPalette) =>
       height: 64,
       justifyContent: "center",
       width: 64,
+    },
+    playIcon: {
+      height: 34,
+      width: 34,
     },
   });

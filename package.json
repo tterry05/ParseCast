@@ -12,16 +12,12 @@
     "supabase:deploy:functions": "supabase functions deploy generate-audio && supabase functions deploy usage-quota && supabase functions deploy config-client && supabase functions deploy hot-stories-current && supabase functions deploy search-story && supabase functions deploy submit-story && supabase functions deploy admin-config-update && supabase functions deploy admin-feature-flag-update && supabase functions deploy admin-curation-run-now && supabase functions deploy admin-curation-publish && supabase functions deploy admin-voice-policy-update && supabase functions deploy admin-rate-policy-update && supabase functions deploy admin-safety-rules-update && supabase functions deploy admin-kill-switch-toggle"
   },
   "dependencies": {
-    "@react-native-async-storage/async-storage": "^2.2.0",
     "@react-navigation/native": "^7.1.33",
     "@supabase/supabase-js": "^2.57.4",
     "expo": "~55.0.8",
     "expo-av": "~16.0.7",
-    "expo-constants": "~55.0.9",
     "expo-crypto": "~55.0.10",
     "expo-file-system": "~55.0.11",
-    "expo-font": "~55.0.4",
-    "expo-linking": "~55.0.8",
     "expo-router": "~55.0.7",
     "expo-splash-screen": "~55.0.12",
     "expo-status-bar": "~55.0.4",

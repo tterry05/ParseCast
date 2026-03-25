@@ -1,5 +1,7 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 
+import { useRef } from "react";
+
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
 import { colors } from "@/src/theme";
@@ -9,6 +11,7 @@ export default function TabLayout() {
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const userRole = useUserStore((state) => state.profile?.role ?? "user");
   const isAdmin = userRole === "admin" || userRole === "owner";
+  const initialAdminVisibility = useRef(isAdmin);
 
   return (
     <NativeTabs
@@ -50,7 +53,7 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="admin" hidden={!isAdmin}>
+      <NativeTabs.Trigger name="admin" hidden={!initialAdminVisibility.current}>
         <NativeTabs.Trigger.Icon sf="lock.shield.fill" md="admin_panel_settings" />
         <NativeTabs.Trigger.Label>Admin</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>

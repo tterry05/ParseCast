@@ -23,43 +23,50 @@ export function useDownloads(): UseDownloadsState {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const refreshQuota = useCallback(async () => {
+    const quota = await downloadService.getStorageQuota();
+    setStorageQuota(quota);
+  }, []);
+
   useEffect(() => {
     const unsubscribe = downloadService.subscribe((state) => {
       setDownloads(Object.values(state.downloads));
       setInProgress(state.inProgress);
     });
 
-    downloadService.loadDownloadedEpisodes().catch(console.error);
-    
+    const startupError = downloadService.getLastError();
+    if (startupError) {
+      setError(startupError);
+      downloadService.clearLastError();
+    }
+
+    void downloadService
+      .loadDownloadedEpisodes()
+      .then(() => {
+        downloadService.clearLastError();
+      })
+      .catch((loadError) => {
+        const message = loadError instanceof Error ? loadError.message : "Failed to load downloads.";
+        setError(message);
+      });
+
     return unsubscribe;
   }, []);
 
   useEffect(() => {
-    refreshQuota();
+    void refreshQuota().catch((quotaError) => {
+      const message = quotaError instanceof Error ? quotaError.message : "Failed to refresh quota.";
+      setError(message);
+    });
+  }, [refreshQuota]);
+
+  const isDownloaded = useCallback((episodeId: string) => {
+    return downloadService.isDownloaded(episodeId);
   }, []);
 
-  const refreshQuota = useCallback(async () => {
-    try {
-      const quota = await downloadService.getStorageQuota();
-      setStorageQuota(quota);
-    } catch (err) {
-      console.error("Failed to refresh quota:", err);
-    }
+  const getProgress = useCallback((episodeId: string) => {
+    return downloadService.getProgress(episodeId);
   }, []);
-
-  const isDownloaded = useCallback(
-    (episodeId: string) => {
-      return downloadService.isDownloaded(episodeId);
-    },
-    [downloads]
-  );
-
-  const getProgress = useCallback(
-    (episodeId: string) => {
-      return downloadService.getProgress(episodeId);
-    },
-    [inProgress]
-  );
 
   const downloadEpisode = useCallback(
     async (episode: Episode) => {

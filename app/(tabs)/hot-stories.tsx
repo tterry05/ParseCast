@@ -38,13 +38,21 @@ export default function HotStoriesScreen() {
   );
 
   return (
-    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
+    <ScrollView
+      style={ui.screen}
+      contentContainerStyle={ui.contentContainer}
+      contentInsetAdjustmentBehavior="automatic"
+    >
       <View style={ui.heroCard}>
-        <Text style={ui.heroTitle}>Weekly Hot Stories</Text>
+        <Text style={ui.heroTitle} selectable>
+          Weekly Hot Stories
+        </Text>
         <Text style={ui.heroSubtitle}>
           Exactly five curated stories are published weekly for fast listening.
         </Text>
-        <Text style={styles.weekLabel}>Week: {hotStories?.weekStartDate ?? "Not published yet"}</Text>
+        <Text style={styles.weekLabel} selectable>
+          Week: {hotStories?.weekStartDate ?? "Not published yet"}
+        </Text>
       </View>
 
       {loading ? (
@@ -57,10 +65,10 @@ export default function HotStoriesScreen() {
       {hotStories?.picks?.length ? (
         hotStories.picks.map((pick) => (
           <View key={`${pick.rank}-${pick.title}`} style={ui.card}>
-            <Text style={styles.pickTitle}>
+            <Text style={styles.pickTitle} selectable>
               #{pick.rank} {pick.title}
             </Text>
-            <Text style={styles.pickMeta}>
+            <Text style={styles.pickMeta} selectable>
               {pick.subreddit} • {pick.durationSeconds ?? 0}s • {pick.voiceId ?? "N/A"}
             </Text>
             <Text style={ui.bodyText}>{pick.reason}</Text>
@@ -75,7 +83,9 @@ export default function HotStoriesScreen() {
       {errorMessage ? (
         <View style={ui.errorCard}>
           <Text style={ui.sectionTitle}>Unable to load hot stories</Text>
-          <Text style={ui.errorText}>{errorMessage}</Text>
+          <Text style={ui.errorText} selectable>
+            {errorMessage}
+          </Text>
         </View>
       ) : null}
     </ScrollView>

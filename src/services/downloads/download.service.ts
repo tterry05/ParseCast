@@ -1,4 +1,4 @@
-import * as FileSystem from "expo-file-system/legacy";
+import { Directory, File, Paths } from "expo-file-system";
 import { supabase } from "@/src/services/supabase";
 import type {
   DownloadedEpisode,
@@ -8,9 +8,11 @@ import type {
 } from "@/src/types/downloads";
 import type { Episode } from "@/src/types/episode";
 
-const DOWNLOAD_DIR = `${FileSystem.documentDirectory}downloads/`;
+const getDownloadDirectory = (): Directory => new Directory(Paths.document, "downloads");
 
 export class DownloadService {
+  private readonly downloadDirectory = getDownloadDirectory();
+
   private downloadState: DownloadState = {
     downloads: {},
     inProgress: {},
@@ -18,22 +20,36 @@ export class DownloadService {
   };
 
   private listeners: Set<(state: DownloadState) => void> = new Set();
+  private lastError: string | null = null;
 
   constructor() {
-    this.ensureDownloadDirectory();
-    this.loadDownloadedEpisodes();
+    try {
+      this.ensureDownloadDirectory();
+    } catch (error) {
+      this.lastError = error instanceof Error ? error.message : "Failed to initialize download directory.";
+    }
+
+    void this.loadDownloadedEpisodes().catch((error) => {
+      this.lastError = error instanceof Error ? error.message : "Failed to load downloaded episodes.";
+    });
   }
 
-  private async ensureDownloadDirectory(): Promise<void> {
-    const dirInfo = await FileSystem.getInfoAsync(DOWNLOAD_DIR);
-    if (!dirInfo.exists) {
-      await FileSystem.makeDirectoryAsync(DOWNLOAD_DIR, { intermediates: true });
+  private ensureDownloadDirectory(): void {
+    if (!this.downloadDirectory.exists) {
+      this.downloadDirectory.create({
+        intermediates: true,
+        idempotent: true,
+      });
     }
   }
 
   async loadDownloadedEpisodes(): Promise<void> {
     const { data: user } = await supabase.auth.getUser();
-    if (!user.user) return;
+    if (!user.user) {
+      this.downloadState.downloads = {};
+      this.notifyListeners();
+      return;
+    }
 
     const { data, error } = await supabase
       .from("downloaded_episodes")
@@ -41,8 +57,7 @@ export class DownloadService {
       .eq("user_id", user.user.id);
 
     if (error) {
-      console.error("Failed to load downloads:", error);
-      return;
+      throw new Error(`Failed to load downloads: ${error.message}`);
     }
 
     const downloads: Record<string, DownloadedEpisode> = {};
@@ -155,52 +170,54 @@ export class DownloadService {
     };
     this.notifyListeners();
 
+    let destinationFile: File | null = null;
+    let downloadedFile: File | null = null;
+
     try {
       const fileName = `${episode.id}.${this.getFileExtension(episode.audioMimeType)}`;
-      const fileUri = `${DOWNLOAD_DIR}${fileName}`;
+      destinationFile = new File(this.downloadDirectory, fileName);
 
-      const downloadResumable = FileSystem.createDownloadResumable(
-        episode.audioUrl,
-        fileUri,
-        {},
-        (downloadProgress) => {
-          const progress = downloadProgress.totalBytesWritten / downloadProgress.totalBytesExpectedToWrite;
-          this.downloadState.inProgress[episode.id] = {
-            episodeId: episode.id,
-            progress,
-            bytesDownloaded: downloadProgress.totalBytesWritten,
-            totalBytes: downloadProgress.totalBytesExpectedToWrite,
-            status: "downloading",
-          };
-          this.notifyListeners();
-        }
-      );
+      downloadedFile = await File.downloadFileAsync(episode.audioUrl, destinationFile, {
+        idempotent: true,
+      });
 
-      const result = await downloadResumable.downloadAsync();
-      if (!result) throw new Error("Download failed");
+      const fileInfo = downloadedFile.info();
+      if (!fileInfo.exists) {
+        throw new Error("Downloaded file not found");
+      }
 
-      const { uri } = result;
-      const fileInfo = await FileSystem.getInfoAsync(uri);
-      if (!fileInfo.exists) throw new Error("Downloaded file not found");
+      const fileSizeBytes =
+        typeof fileInfo.size === "number" ? fileInfo.size : estimatedSize;
+      this.downloadState.inProgress[episode.id] = {
+        episodeId: episode.id,
+        progress: 1,
+        bytesDownloaded: fileSizeBytes,
+        totalBytes: fileSizeBytes,
+        status: "completed",
+      };
+      this.notifyListeners();
 
-      const fileSizeBytes = fileInfo.size || 0;
       const { data: user } = await supabase.auth.getUser();
-      if (!user.user) throw new Error("Not authenticated");
+      if (!user.user) {
+        throw new Error("Not authenticated");
+      }
 
       const { data: downloaded, error } = await supabase
         .from("downloaded_episodes")
         .insert({
           user_id: user.user.id,
           episode_id: episode.id,
-          local_file_uri: uri,
+          local_file_uri: downloadedFile.uri,
           file_size_bytes: fileSizeBytes,
         })
         .select()
         .single();
 
       if (error) {
-        await FileSystem.deleteAsync(uri, { idempotent: true });
-        throw error;
+        if (downloadedFile.exists) {
+          downloadedFile.delete();
+        }
+        throw new Error(error.message);
       }
 
       this.downloadState.downloads[episode.id] = {
@@ -216,6 +233,10 @@ export class DownloadService {
       delete this.downloadState.inProgress[episode.id];
       this.notifyListeners();
     } catch (error) {
+      if (destinationFile?.exists) {
+        destinationFile.delete();
+      }
+
       const progress = this.downloadState.inProgress[episode.id];
       if (progress) {
         progress.status = "failed";
@@ -228,10 +249,15 @@ export class DownloadService {
 
   async deleteDownload(episodeId: string): Promise<void> {
     const downloaded = this.downloadState.downloads[episodeId];
-    if (!downloaded) return;
+    if (!downloaded) {
+      throw new Error("Download not found.");
+    }
 
     try {
-      await FileSystem.deleteAsync(downloaded.localFileUri, { idempotent: true });
+      const localFile = new File(downloaded.localFileUri);
+      if (localFile.exists) {
+        localFile.delete();
+      }
 
       const { error } = await supabase
         .from("downloaded_episodes")
@@ -243,8 +269,8 @@ export class DownloadService {
       delete this.downloadState.downloads[episodeId];
       this.notifyListeners();
     } catch (error) {
-      console.error("Failed to delete download:", error);
-      throw error;
+      const message = error instanceof Error ? error.message : "Failed to delete download.";
+      throw new Error(message);
     }
   }
 
@@ -281,6 +307,14 @@ export class DownloadService {
   subscribe(listener: (state: DownloadState) => void): () => void {
     this.listeners.add(listener);
     return () => this.listeners.delete(listener);
+  }
+
+  getLastError(): string | null {
+    return this.lastError;
+  }
+
+  clearLastError(): void {
+    this.lastError = null;
   }
 
   private notifyListeners(): void {

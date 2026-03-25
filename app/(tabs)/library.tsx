@@ -1,5 +1,5 @@
 import { useFocusEffect } from "expo-router";
-import { useCallback, useMemo } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 
 import { useLibrary } from "@/src/features/library";
@@ -14,6 +14,7 @@ export default function LibraryScreen() {
   const styles = useMemo(() => createStyles(palette), [palette]);
   const { loading, episodes, errorMessage, refresh, removeEpisode } = useLibrary();
   const interstitialCounter = useMemo(() => episodes.length, [episodes.length]);
+  const [interstitialError, setInterstitialError] = useState<string | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -22,9 +23,15 @@ export default function LibraryScreen() {
   );
 
   return (
-    <ScrollView style={ui.screen} contentContainerStyle={ui.contentContainer}>
+    <ScrollView
+      style={ui.screen}
+      contentContainerStyle={ui.contentContainer}
+      contentInsetAdjustmentBehavior="automatic"
+    >
       <View style={ui.heroCard}>
-        <Text style={ui.heroTitle}>Your Library</Text>
+        <Text style={ui.heroTitle} selectable>
+          Your Library
+        </Text>
         <Text style={ui.heroSubtitle}>
           Saved episodes and recently generated stories will show up here.
         </Text>
@@ -38,8 +45,10 @@ export default function LibraryScreen() {
           episodes.map((episode) => (
             <View key={episode.id} style={styles.listRow}>
               <View style={styles.listTextWrap}>
-                <Text style={styles.episodeTitle}>{episode.title}</Text>
-                <Text style={styles.episodeMeta}>
+                <Text style={styles.episodeTitle} selectable>
+                  {episode.title}
+                </Text>
+                <Text style={styles.episodeMeta} selectable>
                   {episode.subreddit} • {episode.durationSeconds ?? 0}s
                 </Text>
               </View>
@@ -66,21 +75,26 @@ export default function LibraryScreen() {
             try {
               const interstitial = createInterstitialAd();
               interstitial.load();
+              setInterstitialError(null);
             } catch (error) {
               const message = error instanceof Error ? error.message : "Interstitial ad module unavailable.";
-              console.error("Failed to load interstitial:", message);
+              setInterstitialError(message);
             }
           }}
           style={styles.debugAdButton}
         >
           <Text style={styles.debugAdButtonText}>Load Interstitial (debug)</Text>
         </Pressable>
-        <Text style={ui.bodyText}>Episodes in library: {interstitialCounter}</Text>
+        <Text style={ui.bodyText} selectable>
+          Episodes in library: {interstitialCounter}
+        </Text>
       </View>
 
       <View style={ui.errorCard}>
         <Text style={ui.sectionTitle}>Library Errors</Text>
-        <Text style={ui.errorText}>{errorMessage ?? "No active errors."}</Text>
+        <Text style={ui.errorText} selectable>
+          {errorMessage ?? interstitialError ?? "No active errors."}
+        </Text>
       </View>
     </ScrollView>
   );
