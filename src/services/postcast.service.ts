@@ -17,7 +17,9 @@ import type {
   UserProfile,
   VoiceId,
 } from "@/src/types";
+import type { FunctionInvokeOptions } from "@supabase/supabase-js";
 import { runtimeConfig } from "@/src/config/runtime";
+import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.service";
 import { supabase } from "@/src/services/supabase";
 import { canonicalizeAndHashRedditUrl } from "@/src/utils";
 
@@ -76,6 +78,27 @@ function extractProblemDetail(payload: unknown): string | null {
   }
 
   return null;
+}
+
+function getErrorMessage(error: unknown, fallback: string): string {
+  if (error instanceof Error) {
+    const message = error.message.trim();
+    if (message.length > 0) {
+      return message;
+    }
+  }
+
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string") {
+      const trimmed = message.trim();
+      if (trimmed.length > 0) {
+        return trimmed;
+      }
+    }
+  }
+
+  return fallback;
 }
 
 async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
@@ -139,12 +162,30 @@ async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
     }
   }
 
-  const message =
-    error && typeof error === "object" && "message" in error && typeof (error as { message: unknown }).message === "string"
-      ? (error as { message: string }).message
-      : "The edge function invocation failed.";
+  const message = getErrorMessage(error, "The edge function invocation failed.");
 
   return mapProblem(500, "Function request failed", message, "https://postcast.app/problems/function-request-failed");
+}
+
+async function invokeEdgeFunction<TResponse>(
+  functionName: string,
+  options?: FunctionInvokeOptions
+): Promise<{ data: TResponse | null; error: unknown }> {
+  try {
+    const headers = await buildAnonymousDeviceHeader();
+    return await supabase.functions.invoke<TResponse>(functionName, {
+      ...options,
+      headers: {
+        ...(options?.headers ?? {}),
+        ...headers,
+      },
+    });
+  } catch (error) {
+    return {
+      data: null,
+      error,
+    };
+  }
 }
 
 export function mapEpisodeRow(row: EpisodeRow): Episode {
@@ -217,14 +258,16 @@ export class AudioService implements IAudioService {
 
     const canonicalized = await canonicalizeAndHashRedditUrl(request.redditUrl);
 
-    const { data: responseData, error } =
-      await supabase.functions.invoke<GenerateAudioSuccessResponse>("generate-audio", {
+    const { data: responseData, error } = await invokeEdgeFunction<GenerateAudioSuccessResponse>(
+      "generate-audio",
+      {
         body: {
           redditUrl: canonicalized.normalized.canonicalUrl,
           voiceId: request.voiceId,
           requestId: request.requestId,
         },
-      });
+      }
+    );
 
     if (error) {
       return {
@@ -252,7 +295,7 @@ export class AudioService implements IAudioService {
   }
 
   async getUsageQuota(): Promise<ApiResult<UsageQuotaResponse>> {
-    const { data, error } = await supabase.functions.invoke<UsageQuotaResponse>("usage-quota", {
+    const { data, error } = await invokeEdgeFunction<UsageQuotaResponse>("usage-quota", {
       body: {},
     });
 
@@ -279,7 +322,7 @@ export class AudioService implements IAudioService {
   }
 
   async getClientConfig(): Promise<ApiResult<ClientConfigResponse>> {
-    const { data, error } = await supabase.functions.invoke<ClientConfigResponse>("config-client");
+    const { data, error } = await invokeEdgeFunction<ClientConfigResponse>("config-client");
 
     if (error) {
       return {
@@ -304,7 +347,7 @@ export class AudioService implements IAudioService {
   }
 
   async getHotStories(): Promise<ApiResult<HotStoriesResponse>> {
-    const { data, error } = await supabase.functions.invoke<HotStoriesResponse>("hot-stories-current");
+    const { data, error } = await invokeEdgeFunction<HotStoriesResponse>("hot-stories-current");
 
     if (error) {
       return {
@@ -329,7 +372,7 @@ export class AudioService implements IAudioService {
   }
 
   async searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>> {
-    const { data, error } = await supabase.functions.invoke<SearchStoryResponse>("search-story", {
+    const { data, error } = await invokeEdgeFunction<SearchStoryResponse>("search-story", {
       body: request,
     });
 
@@ -356,7 +399,7 @@ export class AudioService implements IAudioService {
   }
 
   async submitStory(request: SubmitStoryRequest): Promise<ApiResult<SubmitStoryResponse>> {
-    const { data, error } = await supabase.functions.invoke<SubmitStoryResponse>("submit-story", {
+    const { data, error } = await invokeEdgeFunction<SubmitStoryResponse>("submit-story", {
       body: request,
     });
 
@@ -402,7 +445,11 @@ export class AudioService implements IAudioService {
 
 export interface IProfileService {
   bootstrapAnonymousProfile(): Promise<UserProfile>;
+  bootstrapSession(): Promise<{ profile: UserProfile; isAnonymous: boolean }>;
   refreshProfile(userId: string): Promise<UserProfile>;
+  signInWithEmail(email: string, password: string): Promise<UserProfile>;
+  signUpWithEmail(email: string, password: string): Promise<UserProfile>;
+  signOut(): Promise<void>;
 }
 
 function isAnonymousProviderDisabled(message: string): boolean {
@@ -415,31 +462,85 @@ function isAnonymousProviderDisabled(message: string): boolean {
 
 export class ProfileService implements IProfileService {
   async bootstrapAnonymousProfile(): Promise<UserProfile> {
-    const { data: authData, error: authError } = await supabase.auth.getUser();
+    const bootstrap = await this.bootstrapSession();
+    return bootstrap.profile;
+  }
 
-    if (authError || !authData.user) {
-      const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously();
-      if (signInError || !signInData.user) {
-        const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
-        if (isAnonymousProviderDisabled(signInErrorMessage)) {
-          throw new Error(
-            "Supabase anonymous sign-ins are disabled. Enable them in Supabase Dashboard > Authentication > Providers > Anonymous, then restart Expo."
-          );
-        }
-
-        throw new Error(signInErrorMessage);
-      }
-      return this.ensureProfile(signInData.user.id);
+  async bootstrapSession(): Promise<{ profile: UserProfile; isAnonymous: boolean }> {
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) {
+      throw new Error(sessionError.message);
     }
 
-    return this.ensureProfile(authData.user.id);
+    const sessionUser = sessionData.session?.user;
+    if (sessionUser) {
+      const userIsAnonymous = Boolean((sessionUser as { is_anonymous?: boolean }).is_anonymous);
+      const profile = await this.ensureProfile(sessionUser.id, userIsAnonymous);
+      return { profile, isAnonymous: userIsAnonymous };
+    }
+
+    const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously();
+    if (signInError || !signInData.user) {
+      const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
+      if (isAnonymousProviderDisabled(signInErrorMessage)) {
+        throw new Error(
+          "Supabase anonymous sign-ins are disabled. Enable them in Supabase Dashboard > Authentication > Providers > Anonymous, then restart Expo."
+        );
+      }
+
+      throw new Error(signInErrorMessage);
+    }
+    const userIsAnonymous = Boolean((signInData.user as { is_anonymous?: boolean }).is_anonymous ?? true);
+    const profile = await this.ensureProfile(signInData.user.id, userIsAnonymous);
+    return { profile, isAnonymous: userIsAnonymous };
   }
 
   async refreshProfile(userId: string): Promise<UserProfile> {
-    return this.ensureProfile(userId);
+    const { data: sessionData } = await supabase.auth.getSession();
+    const userIsAnonymous = Boolean((sessionData.session?.user as { is_anonymous?: boolean } | null)?.is_anonymous);
+    return this.ensureProfile(userId, userIsAnonymous);
   }
 
-  private async ensureProfile(userId: string): Promise<UserProfile> {
+  async signInWithEmail(email: string, password: string): Promise<UserProfile> {
+    const trimmedEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signInWithPassword({
+      email: trimmedEmail,
+      password,
+    });
+
+    if (error || !data.user) {
+      throw new Error(error?.message ?? "Unable to sign in.");
+    }
+
+    return this.ensureProfile(data.user.id, false);
+  }
+
+  async signUpWithEmail(email: string, password: string): Promise<UserProfile> {
+    const trimmedEmail = email.trim().toLowerCase();
+    const { data, error } = await supabase.auth.signUp({
+      email: trimmedEmail,
+      password,
+    });
+
+    if (error || !data.user) {
+      throw new Error(error?.message ?? "Unable to create account.");
+    }
+
+    if (!data.session) {
+      throw new Error("Account created. Check your email to confirm, then sign in.");
+    }
+
+    return this.ensureProfile(data.user.id, false);
+  }
+
+  async signOut(): Promise<void> {
+    const { error } = await supabase.auth.signOut();
+    if (error) {
+      throw new Error(error.message);
+    }
+  }
+
+  private async ensureProfile(userId: string, isAnonymousSession: boolean): Promise<UserProfile> {
     const { data, error } = await supabase
       .from("profiles")
       .select("*")
@@ -448,11 +549,18 @@ export class ProfileService implements IProfileService {
       .maybeSingle<ProfileRow>();
 
     if (error) {
+      if (isAnonymousSession && this.isAnonymousProfilePolicyError(error)) {
+        return this.loadAnonymousProfileViaQuota(userId);
+      }
       throw new Error(error.message);
     }
 
     if (data) {
       return mapProfileRow(data);
+    }
+
+    if (isAnonymousSession) {
+      return this.loadAnonymousProfileViaQuota(userId);
     }
 
     const { data: inserted, error: insertError } = await supabase
@@ -468,6 +576,48 @@ export class ProfileService implements IProfileService {
     }
 
     return mapProfileRow(inserted);
+  }
+
+  private isAnonymousProfilePolicyError(error: { code?: string; message: string }): boolean {
+    const normalizedMessage = error.message.toLowerCase();
+    return (
+      error.code === "42501" ||
+      normalizedMessage.includes("row-level security") ||
+      normalizedMessage.includes("permission denied for table profiles")
+    );
+  }
+
+  private async loadAnonymousProfileViaQuota(userId: string): Promise<UserProfile> {
+    const { data, error } = await invokeEdgeFunction<UsageQuotaResponse>("usage-quota", {
+      body: {},
+    });
+
+    if (error || !data) {
+      throw new Error(getErrorMessage(error, "Could not hydrate anonymous profile from usage quota."));
+    }
+
+    return {
+      id: userId,
+      role: "user",
+      planTier: "free",
+      dailyCount: data.usedToday,
+      dailyLimit: data.dailyLimit,
+      lastResetAt: null,
+      createdAt: null,
+      updatedAt: null,
+      quota: {
+        usedToday: data.usedToday,
+        dailyLimit: data.dailyLimit,
+        remaining: data.remaining,
+        resetAt: data.resetAt,
+      },
+      libraryItemCount: 0,
+      totalDownloadsBytes: 0,
+      preferredVoice: null,
+      preferredPlaybackSpeed: 1,
+      preferredAudioQuality: "standard",
+      downloadQuotaBytes: 0,
+    };
   }
 }
 
@@ -587,7 +737,7 @@ async function invokeAdminEndpoint<TPayload extends object>(
   endpoint: string,
   payload: TPayload
 ): Promise<ApiResult<AdminOperationResponse>> {
-  const { data, error } = await supabase.functions.invoke<AdminOperationResponse>(endpoint, {
+  const { data, error } = await invokeEdgeFunction<AdminOperationResponse>(endpoint, {
     body: payload,
   });
 

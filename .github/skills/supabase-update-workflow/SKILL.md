@@ -35,7 +35,7 @@ Run from repository root in this order:
 3. Lint
    - `npx --yes supabase db lint --linked --level warning --fail-on error`
 4. Deploy functions
-   - `npm run supabase:deploy:functions`
+   - `npm run supabase:deploy:functions` (includes `--no-verify-jwt`)
 5. Regenerate types
    - `npx --yes supabase gen types typescript --linked --schema public --schema storage > src/types/supabase.generated.ts`
 6. Validate app typings

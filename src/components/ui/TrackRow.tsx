@@ -7,15 +7,17 @@ import { useColorScheme } from "@/src/hooks/useColorScheme";
 interface TrackRowProps {
   title: string;
   subtitle: string;
-  imageUrl?: any;
+  imageUrl?: string | undefined;
   duration?: string;
   onPress: () => void;
   isActive?: boolean;
+  onPressMore?: () => void;
 }
 
-export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActive }: TrackRowProps) {
+export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActive, onPressMore }: TrackRowProps) {
   const theme = useColorScheme();
   const palette = colors[theme];
+  const imageSource = imageUrl ? { uri: imageUrl } : require("@/assets/images/icon.png");
 
   return (
     <Pressable 
@@ -27,7 +29,7 @@ export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActiv
       android_ripple={{ color: palette.surfaceElevated }}
     >
       <Image 
-        source={imageUrl || require("@/assets/images/icon.png")} 
+        source={imageSource} 
         style={styles.artwork} 
       />
       
@@ -52,9 +54,11 @@ export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActiv
         </Text>
       )}
       
-      <View style={styles.moreButton}>
-         <Text style={{ color: palette.textMuted, fontSize: 18 }}>⋮</Text>
-      </View>
+      {onPressMore ? (
+        <Pressable style={styles.moreButton} onPress={onPressMore} hitSlop={8}>
+          <Text style={{ color: palette.textMuted, fontSize: 18 }}>⋮</Text>
+        </Pressable>
+      ) : null}
     </Pressable>
   );
 }

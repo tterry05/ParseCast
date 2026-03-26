@@ -62,7 +62,12 @@ Example:
 $env:EXPO_PUBLIC_SUPABASE_URL="https://<project-ref>.supabase.co"
 $env:SERVICE_ROLE_KEY="<service-role-key>"
 $env:ALLOW_OWNER_BOOTSTRAP="true"
+
+# Preferred (flags)
 npm run grant-admin -- --user-id <uuid> --role owner
+
+# Legacy/alternative (positional arguments)
+npm run grant-admin -- <uuid> owner
 ```
 
 Unset the bootstrap guard after use.

@@ -2,30 +2,11 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { handleCors, json, problem } from "../_shared/http.ts";
 import { requireAuthContext } from "../_shared/auth.ts";
+import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
 
 interface SubmitStoryRequest {
   inputText: string;
   inputType: "url" | "title" | "query" | "share" | "clipboard" | "surprise";
-}
-
-function normalizeRedditUrl(input: string): { canonicalUrl: string; hash: string } {
-  const parsed = new URL(input.trim());
-  const host = parsed.hostname.toLowerCase();
-  if (!["reddit.com", "www.reddit.com", "old.reddit.com"].includes(host)) {
-    throw new Error("Only reddit.com URLs are supported.");
-  }
-
-  const path = parsed.pathname.replace(/\/+/g, "/");
-  const segments = path.split("/").filter(Boolean);
-  if (segments.length < 4 || segments[0] !== "r" || segments[2] !== "comments") {
-    throw new Error("Expected Reddit post path /r/{subreddit}/comments/{postId}/...");
-  }
-
-  const canonicalUrl = `https://www.reddit.com/${segments.join("/")}/`;
-  return {
-    canonicalUrl,
-    hash: canonicalUrl,
-  };
 }
 
 async function sha256Hex(input: string): Promise<string> {
@@ -77,7 +58,7 @@ Deno.serve(async (request) => {
     try {
       const normalized = normalizeRedditUrl(inputText);
       resolvedUrl = normalized.canonicalUrl;
-      resolvedHash = await sha256Hex(normalized.hash);
+      resolvedHash = await sha256Hex(normalized.canonicalUrl);
       status = "resolved";
     } catch (error) {
       status = "failed";

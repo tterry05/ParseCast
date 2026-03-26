@@ -7,6 +7,25 @@ interface CurationRunNowRequest {
   dryRun?: boolean;
 }
 
+interface EpisodeSeedRow {
+  id: string;
+  reddit_url: string;
+  reddit_url_hash: string;
+  source_post_id: string | null;
+  subreddit: string;
+  title: string;
+  cache_hit_count: number;
+  created_at: string;
+}
+
+function computeCandidateScore(row: EpisodeSeedRow): number {
+  const cacheWeight = Math.min(row.cache_hit_count, 500);
+  const createdAt = Date.parse(row.created_at);
+  const ageHours = Number.isNaN(createdAt) ? 168 : Math.max(0, (Date.now() - createdAt) / (1000 * 60 * 60));
+  const freshnessScore = Math.max(0, 168 - ageHours);
+  return cacheWeight * 5 + freshnessScore;
+}
+
 Deno.serve(async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
@@ -82,6 +101,105 @@ Deno.serve(async (request) => {
     });
   }
 
+  const { data: episodeSeeds, error: episodeSeedError } = await context.serviceClient
+    .from("episodes")
+    .select("id, reddit_url, reddit_url_hash, source_post_id, subreddit, title, cache_hit_count, created_at")
+    .order("cache_hit_count", { ascending: false })
+    .order("created_at", { ascending: false })
+    .limit(120)
+    .returns<Array<EpisodeSeedRow>>();
+
+  if (episodeSeedError) {
+    await context.serviceClient
+      .from("curation_runs")
+      .update({
+        status: "failed",
+        finished_at: new Date().toISOString(),
+        diagnostics: {
+          mode: dryRun ? "dry-run" : "execute",
+          seedQueryError: episodeSeedError.message,
+        },
+      })
+      .eq("id", run.id);
+
+    return problem({
+      type: "https://postcast.app/problems/curation-run-in-progress",
+      title: "Curation seed query failed",
+      status: 500,
+      detail: episodeSeedError.message,
+      instance: `urn:postcast:req:${requestId}`,
+    });
+  }
+
+  const uniqueByHash = new Map<string, EpisodeSeedRow>();
+  for (const row of episodeSeeds ?? []) {
+    if (!uniqueByHash.has(row.reddit_url_hash)) {
+      uniqueByHash.set(row.reddit_url_hash, row);
+    }
+  }
+
+  const rankedCandidates = [...uniqueByHash.values()]
+    .map((row) => ({
+      ...row,
+      score: computeCandidateScore(row),
+    }))
+    .sort((a, b) => b.score - a.score)
+    .slice(0, 25);
+
+  if (!dryRun && rankedCandidates.length > 0) {
+    const { error: insertCandidateError } = await context.serviceClient.from("curation_candidates").insert(
+      rankedCandidates.map((candidate) => ({
+        run_id: run.id,
+        reddit_url: candidate.reddit_url,
+        reddit_url_hash: candidate.reddit_url_hash,
+        source_post_id: candidate.source_post_id,
+        subreddit: candidate.subreddit,
+        title: candidate.title,
+        score: Number(candidate.score.toFixed(4)),
+        reason:
+          candidate.cache_hit_count > 0
+            ? `High engagement signal (${candidate.cache_hit_count} cache hits).`
+            : "Recent generated story candidate.",
+      }))
+    );
+
+    if (insertCandidateError) {
+      await context.serviceClient
+        .from("curation_runs")
+        .update({
+          status: "failed",
+          finished_at: new Date().toISOString(),
+          diagnostics: {
+            mode: "execute",
+            candidateInsertError: insertCandidateError.message,
+            candidateCountAttempted: rankedCandidates.length,
+          },
+        })
+        .eq("id", run.id);
+
+      return problem({
+        type: "https://postcast.app/problems/curation-run-in-progress",
+        title: "Curation candidate insert failed",
+        status: 500,
+        detail: insertCandidateError.message,
+        instance: `urn:postcast:req:${requestId}`,
+      });
+    }
+  }
+
+  await context.serviceClient
+    .from("curation_runs")
+    .update({
+      status: "completed",
+      finished_at: new Date().toISOString(),
+      diagnostics: {
+        mode: dryRun ? "dry-run" : "execute",
+        seedCount: episodeSeeds?.length ?? 0,
+        candidateCount: rankedCandidates.length,
+      },
+    })
+    .eq("id", run.id);
+
   await context.serviceClient.from("admin_audit_log").insert({
     actor_user_id: context.userId,
     action: "admin-curation-run-now",
@@ -96,6 +214,8 @@ Deno.serve(async (request) => {
       success: true,
       action: "admin-curation-run-now",
       updatedAt: new Date().toISOString(),
+      runId: run.id,
+      candidateCount: rankedCandidates.length,
     },
     200,
     {

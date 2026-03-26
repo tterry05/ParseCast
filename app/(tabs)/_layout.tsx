@@ -1,8 +1,7 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 
-import { useRef } from "react";
-
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useKeyboardVisible } from "@/src/hooks/useKeyboardVisible";
 import { useUserStore } from "@/src/store";
 import { colors } from "@/src/theme";
 
@@ -11,7 +10,7 @@ export default function TabLayout() {
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const userRole = useUserStore((state) => state.profile?.role ?? "user");
   const isAdmin = userRole === "admin" || userRole === "owner";
-  const initialAdminVisibility = useRef(isAdmin);
+  const keyboardVisible = useKeyboardVisible();
 
   return (
     <NativeTabs
@@ -34,6 +33,7 @@ export default function TabLayout() {
       minimizeBehavior="onScrollDown"
       blurEffect={colorScheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
       tintColor={palette.tabBarBorder}
+      hidden={keyboardVisible}
     >
       <NativeTabs.Trigger name="index">
         <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
@@ -55,7 +55,7 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="admin" hidden={!initialAdminVisibility.current}>
+      <NativeTabs.Trigger name="admin" hidden={!isAdmin}>
         <NativeTabs.Trigger.Icon sf="lock.shield.fill" md="admin_panel_settings" />
         <NativeTabs.Trigger.Label>Admin</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>

@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet, Pressable, Image, Dimensions } from "react-native";
+import { Text, StyleSheet, Pressable, Image } from "react-native";
 import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -7,7 +7,7 @@ import { useColorScheme } from "@/src/hooks/useColorScheme";
 interface AlbumCardProps {
   title: string;
   subtitle: string;
-  imageUrl?: any;
+  imageUrl?: string | undefined;
   onPress: () => void;
   size?: number;
 }
@@ -15,6 +15,7 @@ interface AlbumCardProps {
 export function AlbumCard({ title, subtitle, imageUrl, onPress, size = 140 }: AlbumCardProps) {
   const theme = useColorScheme();
   const palette = colors[theme];
+  const imageSource = imageUrl ? { uri: imageUrl } : require("@/assets/images/icon.png");
 
   return (
     <Pressable 
@@ -22,7 +23,7 @@ export function AlbumCard({ title, subtitle, imageUrl, onPress, size = 140 }: Al
       onPress={onPress}
     >
       <Image 
-        source={imageUrl || require("@/assets/images/icon.png")} 
+        source={imageSource} 
         style={[styles.artwork, { width: size, height: size }]} 
       />
       

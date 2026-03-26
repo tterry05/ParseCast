@@ -16,13 +16,15 @@ export interface LibraryState {
 
 export function useLibrary(): LibraryState {
   const userId = useUserStore((state) => state.userId);
+  const isAnonymous = useUserStore((state) => state.isAnonymous);
   const [loading, setLoading] = useState(false);
   const [episodes, setEpisodes] = useState<Episode[]>([]);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
   const refresh = useCallback(async () => {
-    if (!userId) {
+    if (!userId || isAnonymous) {
       setEpisodes([]);
+      setErrorMessage(null);
       return;
     }
 
@@ -36,11 +38,12 @@ export function useLibrary(): LibraryState {
     } finally {
       setLoading(false);
     }
-  }, [userId]);
+  }, [isAnonymous, userId]);
 
   const removeEpisode = useCallback(
     async (episodeId: string) => {
-      if (!userId) {
+      if (!userId || isAnonymous) {
+        setErrorMessage("Sign in with email to remove saved episodes.");
         return;
       }
 
@@ -55,7 +58,7 @@ export function useLibrary(): LibraryState {
         setLoading(false);
       }
     },
-    [userId]
+    [isAnonymous, userId]
   );
 
   return useMemo(

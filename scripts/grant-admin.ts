@@ -28,15 +28,25 @@ function parseArgs(argv: string[]): CliArgs {
     i += 1;
   }
 
-  const userId = String(args.get("user-id") ?? "").trim();
-  const roleRaw = String(args.get("role") ?? "").trim();
+  let userId = String(args.get("user-id") ?? "").trim();
+  let roleRaw = String(args.get("role") ?? "").trim();
   const forceTransferOwner = Boolean(args.get("force-transfer-owner"));
   const grantRequestId = String(args.get("grant-request-id") ?? "").trim() || crypto.randomUUID();
+
+  // Backward compatibility: allow positional args as fallback
+  // Usage: npm run grant-admin -- <user-id> <role>
+  if (!userId && argv.length > 2) {
+    userId = argv[2];
+  }
+  if (!roleRaw && argv.length > 3) {
+    roleRaw = argv[3];
+  }
+
   if (!userId) {
-    throw new Error("Missing required argument: --user-id <uuid>");
+    throw new Error("Missing required argument: --user-id <uuid> or positional userId");
   }
   if (roleRaw !== "admin" && roleRaw !== "owner") {
-    throw new Error("Missing or invalid --role. Allowed values: admin, owner");
+    throw new Error("Missing or invalid --role. Allowed values: admin, owner (or positional role)");
   }
 
   return {

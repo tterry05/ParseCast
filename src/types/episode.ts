@@ -34,3 +34,7 @@ export interface SavedEpisode {
   episode: Episode;
   savedAt: string;
 }
+
+export interface EpisodeWithVisuals extends Episode {
+  subredditIconUrl: string;
+}

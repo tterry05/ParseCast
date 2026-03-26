@@ -1,4 +1,4 @@
-# ThreadCast Quick Start
+# PostCast Quick Start
 
 ## 1) Install
 
@@ -28,14 +28,19 @@ Set:
 
 ## 4) Apply migrations and deploy functions
 
-- `supabase/migrations/20260325050000_threadcast_schema.sql`
-- `supabase/migrations/20260325160000_premium_features.sql`
+```bash
+npx --yes supabase db push
+```
+
+This applies all migrations in `supabase/migrations/` to the linked project.
 
 Then deploy:
 
 ```bash
 npm run supabase:deploy:functions
 ```
+
+If deploying a single function manually, include `--no-verify-jwt` (auth is enforced in-function via `requireAuthContext`).
 
 ## 5) Verify and run
 
@@ -45,4 +50,4 @@ npm run ios
 # or npm run android
 ```
 
-See `README.md` and `keys-setup-guide.md` for full setup details.
+See [docs index](./README.md), [key & secret setup](./keys-setup-guide.md), and [Supabase update quickstart](./supabase/QUICKSTART.md) for full setup details.

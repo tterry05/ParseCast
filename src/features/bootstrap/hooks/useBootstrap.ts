@@ -29,12 +29,12 @@ export function useBootstrap(): BootstrapState {
         }, BOOTSTRAP_TIMEOUT_MS);
       });
 
-      void Promise.race([profileService.bootstrapAnonymousProfile(), bootstrapTimeout])
-        .then((profile) => {
+      void Promise.race([profileService.bootstrapSession(), bootstrapTimeout])
+        .then((session) => {
           setUserSession({
-            userId: profile.id,
-            isAnonymous: true,
-            profile,
+            userId: session.profile.id,
+            isAnonymous: session.isAnonymous,
+            profile: session.profile,
           });
           setBootstrapStatus("ready");
         })

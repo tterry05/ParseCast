@@ -50,7 +50,7 @@ npm run supabase:deploy:functions
 Single function:
 
 ```bash
-npx --yes supabase functions deploy <function_name>
+npx --yes supabase functions deploy <function_name> --no-verify-jwt
 ```
 
 ## Generate TypeScript types

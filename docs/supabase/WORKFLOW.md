@@ -84,10 +84,12 @@ Deploy all project functions using the repo script:
 npm run supabase:deploy:functions
 ```
 
+The repo deploy script applies `--no-verify-jwt` to each function deploy. This is intentional: auth is validated by shared function middleware (`requireAuthContext`) and prevents gateway-level anonymous JWT rejections.
+
 Or deploy only targeted functions:
 
 ```bash
-npx --yes supabase functions deploy <function_name>
+npx --yes supabase functions deploy <function_name> --no-verify-jwt
 ```
 
 ## Step 7: Regenerate and verify types

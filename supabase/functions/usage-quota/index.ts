@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { getConfigValue } from "../_shared/config.ts";
-import { requireAuthContext } from "../_shared/auth.ts";
+import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface UsageQuotaResponse {
@@ -9,6 +9,13 @@ interface UsageQuotaResponse {
   dailyLimit: number;
   remaining: number;
   resetAt: string;
+}
+
+interface AnonymousQuotaRow {
+  used_today: number;
+  daily_limit: number;
+  remaining: number;
+  reset_at: string;
 }
 
 function utcDayStart(now: Date): Date {
@@ -35,6 +42,52 @@ Deno.serve(async (request) => {
   const authContext = await requireAuthContext(request, requestId);
   if (authContext instanceof Response) {
     return authContext;
+  }
+
+  if (authContext.isAnonymous) {
+    const anonymousDeviceId = requireAnonymousDeviceId(authContext);
+    if (anonymousDeviceId instanceof Response) {
+      return anonymousDeviceId;
+    }
+
+    const { data: anonymousQuotaRows, error: anonymousQuotaError } = await authContext.serviceClient.rpc<AnonymousQuotaRow>(
+      "get_anonymous_generation_quota",
+      {
+        p_device_id: anonymousDeviceId,
+      }
+    );
+
+    if (anonymousQuotaError || !anonymousQuotaRows) {
+      return problem({
+        type: "https://postcast.app/problems/anonymous-quota-query",
+        title: "Anonymous quota query failed",
+        status: 500,
+        detail: anonymousQuotaError?.message ?? "Could not load anonymous usage quota.",
+        instance: `urn:postcast:req:${requestId}`,
+      });
+    }
+
+    const anonymousQuota = anonymousQuotaRows[0];
+    if (!anonymousQuota) {
+      return problem({
+        type: "https://postcast.app/problems/anonymous-quota-empty",
+        title: "Anonymous quota unavailable",
+        status: 500,
+        detail: "Anonymous quota function returned no result.",
+        instance: `urn:postcast:req:${requestId}`,
+      });
+    }
+
+    const response: UsageQuotaResponse = {
+      usedToday: anonymousQuota.used_today,
+      dailyLimit: anonymousQuota.daily_limit,
+      remaining: anonymousQuota.remaining,
+      resetAt: anonymousQuota.reset_at,
+    };
+
+    return json(response, 200, {
+      "x-postcast-request-id": requestId,
+    });
   }
 
   const configuredDailyLimit = await getConfigValue<number>(

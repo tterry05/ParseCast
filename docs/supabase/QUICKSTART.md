@@ -56,10 +56,12 @@ Preferred (repo script):
 npm run supabase:deploy:functions
 ```
 
+This script deploys with `--no-verify-jwt` because JWT validation is enforced inside each function (`requireAuthContext`) and gateway-level JWT verification currently rejects anonymous auth tokens for this project.
+
 Or deploy one function:
 
 ```bash
-npx --yes supabase functions deploy generate-audio
+npx --yes supabase functions deploy generate-audio --no-verify-jwt
 ```
 
 ## 8) Regenerate Supabase types

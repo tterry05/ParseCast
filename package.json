@@ -5,11 +5,11 @@
   "version": "0.1.0",
   "scripts": {
     "start": "expo start",
-    "android": "expo start --android",
-    "ios": "expo start --ios",
+    "android": "expo run:android",
+    "ios": "expo run:ios",
     "typecheck": "tsc --noEmit",
     "grant-admin": "tsx scripts/grant-admin.ts",
-    "supabase:deploy:functions": "supabase functions deploy generate-audio && supabase functions deploy usage-quota && supabase functions deploy config-client && supabase functions deploy hot-stories-current && supabase functions deploy search-story && supabase functions deploy submit-story && supabase functions deploy admin-config-update && supabase functions deploy admin-feature-flag-update && supabase functions deploy admin-curation-run-now && supabase functions deploy admin-curation-publish && supabase functions deploy admin-voice-policy-update && supabase functions deploy admin-rate-policy-update && supabase functions deploy admin-safety-rules-update && supabase functions deploy admin-kill-switch-toggle"
+    "supabase:deploy:functions": "npx --yes supabase functions deploy generate-audio --no-verify-jwt && npx --yes supabase functions deploy usage-quota --no-verify-jwt && npx --yes supabase functions deploy config-client --no-verify-jwt && npx --yes supabase functions deploy hot-stories-current --no-verify-jwt && npx --yes supabase functions deploy search-story --no-verify-jwt && npx --yes supabase functions deploy submit-story --no-verify-jwt && npx --yes supabase functions deploy admin-config-update --no-verify-jwt && npx --yes supabase functions deploy admin-feature-flag-update --no-verify-jwt && npx --yes supabase functions deploy admin-curation-run-now --no-verify-jwt && npx --yes supabase functions deploy admin-curation-publish --no-verify-jwt && npx --yes supabase functions deploy admin-voice-policy-update --no-verify-jwt && npx --yes supabase functions deploy admin-rate-policy-update --no-verify-jwt && npx --yes supabase functions deploy admin-safety-rules-update --no-verify-jwt && npx --yes supabase functions deploy admin-kill-switch-toggle --no-verify-jwt"
   },
   "dependencies": {
     "@react-navigation/native": "^7.1.33",

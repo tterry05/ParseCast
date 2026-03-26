@@ -9,6 +9,12 @@ export interface PublicRuntimeConfig {
   admobIosInterstitialId: string;
   revenueCatAppleApiKey: string;
   revenueCatGoogleApiKey: string;
+  voiceSamplePuckUrl: string;
+  voiceSampleNovaUrl: string;
+  voiceSampleSageUrl: string;
+  voiceSampleAoedeUrl: string;
+  voiceSampleCharonUrl: string;
+  voiceSampleKoreUrl: string;
 }
 
 function readValue(key: string): string {
@@ -31,6 +37,12 @@ export const runtimeConfig: PublicRuntimeConfig = {
   admobIosInterstitialId: readValue("EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL_ID"),
   revenueCatAppleApiKey: readValue("EXPO_PUBLIC_REVENUECAT_APPLE_KEY"),
   revenueCatGoogleApiKey: readValue("EXPO_PUBLIC_REVENUECAT_GOOGLE_KEY"),
+  voiceSamplePuckUrl: readValue("EXPO_PUBLIC_VOICE_SAMPLE_PUCK_URL"),
+  voiceSampleNovaUrl: readValue("EXPO_PUBLIC_VOICE_SAMPLE_NOVA_URL"),
+  voiceSampleSageUrl: readValue("EXPO_PUBLIC_VOICE_SAMPLE_SAGE_URL"),
+  voiceSampleAoedeUrl: readValue("EXPO_PUBLIC_VOICE_SAMPLE_AOEDE_URL"),
+  voiceSampleCharonUrl: readValue("EXPO_PUBLIC_VOICE_SAMPLE_CHARON_URL"),
+  voiceSampleKoreUrl: readValue("EXPO_PUBLIC_VOICE_SAMPLE_KORE_URL"),
 };
 
 export function hasSupabaseClientConfig(): boolean {

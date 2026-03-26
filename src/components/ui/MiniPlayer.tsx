@@ -1,58 +1,95 @@
 import React from "react";
 import { View, Text, StyleSheet, Pressable, Image } from "react-native";
 import { useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+
+import { useColorScheme, useKeyboardVisible } from "@/src/hooks";
+import { subredditIconService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
 import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
-import { useColorScheme } from "@/src/hooks/useColorScheme";
 
-export function MiniPlayer() {
+interface MiniPlayerProps {
+  bottomInset: number;
+}
+
+export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
   const palette = colors[theme];
-  
+  const keyboardVisible = useKeyboardVisible();
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
+  const progress = useAudioStore((state) => state.progress);
   const status = useAudioStore((state) => state.status);
   const isPlaying = status === "playing";
+  const [iconUrl, setIconUrl] = useState<string | null>(null);
 
-  if (!currentEpisode) return null;
+  useEffect(() => {
+    if (!currentEpisode) {
+      setIconUrl(null);
+      return;
+    }
+
+    let isMounted = true;
+    void subredditIconService.getIconUrl(currentEpisode.subreddit).then((url) => {
+      if (isMounted) {
+        setIconUrl(url);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [currentEpisode]);
+
+  if (!currentEpisode) {
+    return null;
+  }
+
+  if (keyboardVisible) {
+    return null;
+  }
+
+  const duration = progress.durationMillis > 0 ? progress.durationMillis : (currentEpisode.durationSeconds ?? 0) * 1000;
+  const ratio = duration > 0 ? Math.min(1, progress.positionMillis / duration) : 0;
 
   return (
-    <Pressable 
-      style={[styles.container, { backgroundColor: palette.surfaceElevated, borderTopColor: palette.border }]}
+    <Pressable
+      style={[
+        styles.container,
+        {
+          backgroundColor: palette.surfaceElevated,
+          borderTopColor: palette.border,
+          bottom: bottomInset + 54,
+        },
+      ]}
       onPress={() => router.push("/player")}
     >
-      <View style={styles.progressBar}>
-        {/* Progress bar would go here - for now just a line */}
-        <View style={{ height: 2, backgroundColor: palette.accent, width: "30%" }} />
+      <View style={styles.progressTrack}>
+        <View style={[styles.progressFill, { backgroundColor: palette.accent, width: `${ratio * 100}%` }]} />
       </View>
-      
+
       <View style={styles.content}>
-        <Image 
-          source={require("@/assets/images/icon.png")} 
-          style={styles.artwork} 
-        />
-        
+        <Image source={iconUrl ? { uri: iconUrl } : require("@/assets/images/icon.png")} style={styles.artwork} />
+
         <View style={styles.textContainer}>
           <Text style={[styles.title, { color: palette.textPrimary }]} numberOfLines={1}>
             {currentEpisode.title}
           </Text>
           <Text style={[styles.subtitle, { color: palette.textSecondary }]} numberOfLines={1}>
-            {currentEpisode.subreddit || "PostCast"}
+            {currentEpisode.subreddit.startsWith("r/") ? currentEpisode.subreddit : `r/${currentEpisode.subreddit}`}
           </Text>
         </View>
 
-        <Pressable 
+        <Pressable
           style={styles.playButton}
-          onPress={(e) => {
-            e.stopPropagation();
-            // Toggle play logic would go here
-            console.log("Toggle Play");
+          onPress={(event) => {
+            event.stopPropagation();
+            router.push("/player");
           }}
+          hitSlop={8}
         >
-          <Text style={[styles.playIcon, { color: palette.textPrimary }]}>
-            {isPlaying ? "⏸" : "▶"}
-          </Text>
+          <Text style={[styles.playIcon, { color: palette.textPrimary }]}>{isPlaying ? "⏸" : "▶"}</Text>
         </Pressable>
       </View>
     </Pressable>
@@ -61,46 +98,51 @@ export function MiniPlayer() {
 
 const styles = StyleSheet.create({
   container: {
-    height: 64,
-    width: "100%",
     borderTopWidth: 1,
-    position: "absolute",
-    bottom: 0, // Sits directly above the tab bar in the content view
     left: 0,
+    position: "absolute",
     right: 0,
-    zIndex: 100,
+    zIndex: 30,
   },
-  progressBar: {
+  progressTrack: {
+    backgroundColor: "rgba(255,255,255,0.08)",
     height: 2,
     width: "100%",
-    backgroundColor: "transparent",
+  },
+  progressFill: {
+    height: 2,
   },
   content: {
-    flex: 1,
-    flexDirection: "row",
     alignItems: "center",
+    flexDirection: "row",
+    minHeight: 62,
     paddingHorizontal: spacing.sm,
   },
   artwork: {
-    width: 40,
-    height: 40,
-    borderRadius: 4,
     backgroundColor: "#333",
+    borderRadius: 5,
+    height: 40,
+    width: 40,
   },
   textContainer: {
     flex: 1,
-    marginLeft: spacing.sm,
     justifyContent: "center",
+    marginLeft: spacing.sm,
+    marginRight: spacing.xs,
   },
   title: {
     fontSize: 14,
     fontWeight: "600",
+    marginBottom: 2,
   },
   subtitle: {
     fontSize: 12,
   },
   playButton: {
-    padding: spacing.sm,
+    alignItems: "center",
+    height: 36,
+    justifyContent: "center",
+    width: 36,
   },
   playIcon: {
     fontSize: 20,

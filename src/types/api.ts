@@ -102,6 +102,8 @@ export interface AdminOperationResponse {
   success: true;
   action: string;
   updatedAt: string;
+  runId?: string;
+  candidateCount?: number;
 }
 
 export type ApiResult<TData> =

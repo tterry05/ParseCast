@@ -6,6 +6,7 @@ Operational docs for updating Supabase safely in this repository.
 
 - [Quickstart](./QUICKSTART.md)
 - [Detailed Workflow](./WORKFLOW.md)
+- [SMTP Auth Email Guide](./SMTP_AUTH_EMAIL_GUIDE.md)
 
 ## When to use
 

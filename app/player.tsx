@@ -1,4 +1,4 @@
-import { useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Image } from "expo-image";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -6,10 +6,18 @@ import { router } from "expo-router";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { subredditIconService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
+
+function toSubredditLabel(subreddit: string | undefined): string {
+  if (!subreddit) {
+    return "r/unknown";
+  }
+  return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
+}
 
 export default function PlayerScreen() {
   const insets = useSafeAreaInsets();
@@ -21,10 +29,29 @@ export default function PlayerScreen() {
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
   const { isReady, isPlaying, loading, togglePlayback, seekBy } = usePlayer();
+  const [iconUrl, setIconUrl] = useState<string | null>(null);
 
   const duration = progress.durationMillis > 0 ? Math.round(progress.durationMillis / 1000) : episode?.durationSeconds ?? 0;
   const position = Math.round(progress.positionMillis / 1000);
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
+
+  useEffect(() => {
+    if (!episode) {
+      setIconUrl(null);
+      return;
+    }
+
+    let isMounted = true;
+    void subredditIconService.getIconUrl(episode.subreddit).then((nextIconUrl) => {
+      if (isMounted) {
+        setIconUrl(nextIconUrl);
+      }
+    });
+
+    return () => {
+      isMounted = false;
+    };
+  }, [episode]);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -33,9 +60,9 @@ export default function PlayerScreen() {
   };
 
   return (
-    <View style={[ui.screen, { paddingTop: insets.top }]}>
+    <View style={ui.screen}>
       {/* Header */}
-      <View style={styles.header}>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.xs }]}>
         <Pressable onPress={() => router.back()} style={styles.headerButton}>
           <Text style={{ fontSize: 24, color: palette.textPrimary }}>⌄</Text>
         </Pressable>
@@ -43,11 +70,11 @@ export default function PlayerScreen() {
         <View style={styles.headerButton} /> 
       </View>
 
-      <ScrollView contentContainerStyle={styles.scrollContent}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.xxxl }]}>
         {/* Artwork */}
         <View style={styles.artworkContainer}>
           <Image 
-            source={require("@/assets/images/icon.png")} 
+            source={iconUrl ? { uri: iconUrl } : require("@/assets/images/icon.png")}
             style={styles.artwork} 
           />
         </View>
@@ -58,7 +85,7 @@ export default function PlayerScreen() {
             {episode?.title ?? "No episode selected"}
           </Text>
           <Text style={styles.subtitle} numberOfLines={1}>
-            {episode?.subreddit ?? "PostCast"}
+            {toSubredditLabel(episode?.subreddit)}
           </Text>
         </View>
 
@@ -82,7 +109,7 @@ export default function PlayerScreen() {
           <Pressable 
             onPress={() => togglePlayback()} 
             style={styles.playButton}
-            disabled={loading}
+            disabled={!isReady || loading}
           >
             {loading ? (
               <ActivityIndicator color={palette.background} />
@@ -91,7 +118,7 @@ export default function PlayerScreen() {
             )}
           </Pressable>
 
-          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl}>
+          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady}>
             <Text style={[styles.controlText, { color: palette.textPrimary }]}>+15</Text>
           </Pressable>
         </View>
@@ -107,7 +134,7 @@ const createStyles = (palette: AppPalette) =>
       alignItems: "center",
       justifyContent: "space-between",
       paddingHorizontal: spacing.md,
-      height: 48,
+      paddingBottom: spacing.xs,
     },
     headerButton: {
       width: 48,
@@ -124,7 +151,6 @@ const createStyles = (palette: AppPalette) =>
     scrollContent: {
       flexGrow: 1,
       paddingHorizontal: spacing.lg,
-      paddingBottom: spacing.xxxl,
     },
     artworkContainer: {
       marginTop: spacing.xl,

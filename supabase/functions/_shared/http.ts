@@ -11,7 +11,8 @@ export interface ProblemDetails {
 export const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
-  "access-control-allow-headers": "authorization, x-client-info, apikey, content-type",
+  "access-control-allow-headers":
+    "authorization, x-client-info, apikey, content-type, x-postcast-anonymous-device-id",
 };
 
 export function handleCors(request: Request): Response | null {

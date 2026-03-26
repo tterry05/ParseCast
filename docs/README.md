@@ -9,7 +9,17 @@ docs/
 ├── supabase/             # Supabase operational workflow docs
 │   ├── README.md         # Overview of Supabase docs
 │   ├── QUICKSTART.md     # Fast command sequence
+│   ├── SMTP_AUTH_EMAIL_GUIDE.md  # Auth email SMTP setup guide
 │   └── WORKFLOW.md       # End-to-end migration/function/type process
+│
+├── grant-spec.md         # Large grant-focused product expansion specification
+│
+├── marketing/            # Marketing strategy and creative docs
+│   ├── README.md         # Marketing docs index
+│   ├── audience-segmentation-and-messaging.md
+│   ├── channel-roi-targeting-and-promotions.md
+│   ├── copy-and-prompt-library.md
+│   └── go-to-market-and-launch-experiments.md
 │
 ├── premium-features/     # Premium tier features documentation
 │   ├── README.md        # Overview and feature comparison
@@ -25,6 +35,9 @@ docs/
 
 ### Getting Started
 - [Supabase Update Quickstart](./supabase/QUICKSTART.md)
+- [Supabase SMTP Auth Email Guide](./supabase/SMTP_AUTH_EMAIL_GUIDE.md)
+- [Grant Expansion Specification](./grant-spec.md)
+- [Marketing Operating Kit](./marketing/README.md)
 - [Premium Features Overview](./premium-features/README.md)
 - [Quick Start Guide](./premium-features/QUICKSTART.md) - Setup in 10 minutes
 
@@ -34,8 +47,11 @@ docs/
 - [Implementation Summary](./premium-features/IMPLEMENTATION_SUMMARY.md)
 
 ### For Product/Business
+- [Grant Expansion Specification](./grant-spec.md)
 - [Feature Comparison](./premium-features/README.md#feature-comparison)
 - [Pricing Strategy](./premium-features/README.md#pricing-strategy)
+- [Audience Segmentation & Messaging](./marketing/audience-segmentation-and-messaging.md)
+- [GTM Plan & Launch Experiments](./marketing/go-to-market-and-launch-experiments.md)
 
 ## What's Documented
 
@@ -50,6 +66,15 @@ Comprehensive documentation for ThreadCast Pro tier including:
 - Service APIs and React hooks
 - Security and RLS policies
 - Pricing recommendations
+
+### Grant Expansion Plan
+Comprehensive grant-focused roadmap including:
+- Founder-requested UX and system changes
+- Hot Stories automation and reliability strategy
+- Search and discovery expansion with quota models
+- Audio ad monetization design for free tier
+- Voice variant cache policy and storage scale strategy
+- Segment-driven "could-have" feature catalog
 
 ### Supabase Operations
 Operational documentation for safe Supabase updates including:

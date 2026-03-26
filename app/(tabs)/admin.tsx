@@ -1,5 +1,6 @@
 import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AdminService } from "@/src/services";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -56,6 +57,7 @@ function toRateLabel(option: GeminiModelOption): string {
 }
 
 export default function AdminScreen() {
+  const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
@@ -68,6 +70,7 @@ export default function AdminScreen() {
   const [configValue, setConfigValue] = useState("\"return_cached_any_voice\"");
   const [geminiTextModel, setGeminiTextModel] = useState(recommendedModelPreset.textModel);
   const [geminiTtsModel, setGeminiTtsModel] = useState(recommendedModelPreset.ttsModel);
+  const [latestRunId, setLatestRunId] = useState<string>("");
 
   const run = async (action: () => Promise<void>) => {
     try {
@@ -102,7 +105,13 @@ export default function AdminScreen() {
   return (
     <ScrollView
       style={ui.screen}
-      contentContainerStyle={ui.contentContainer}
+      contentContainerStyle={[
+        ui.contentContainer,
+        {
+          paddingTop: insets.top + 8,
+          paddingBottom: insets.bottom + 40,
+        },
+      ]}
       contentInsetAdjustmentBehavior="automatic"
     >
       <View style={ui.heroCard}>
@@ -241,11 +250,45 @@ export default function AdminScreen() {
               if (result.error) {
                 throw new Error(result.error.detail ?? result.error.title);
               }
-              setStatusMessage("Curation run triggered.");
+              const runId = result.data.runId?.trim() ?? "";
+              const candidateCount = typeof result.data.candidateCount === "number" ? result.data.candidateCount : null;
+              if (runId) {
+                setLatestRunId(runId);
+                if (candidateCount !== null) {
+                  setStatusMessage(`Curation run triggered (${runId}) with ${candidateCount} candidates.`);
+                } else {
+                  setStatusMessage(`Curation run triggered (${runId}).`);
+                }
+              } else {
+                setStatusMessage("Curation run triggered.");
+              }
             })
           }
         >
           <Text style={ui.secondaryButtonText}>Run Curation Now</Text>
+        </Pressable>
+        <TextInput
+          style={ui.input}
+          value={latestRunId}
+          onChangeText={setLatestRunId}
+          autoCapitalize="none"
+          placeholder="Run ID for publish"
+          placeholderTextColor={palette.textMuted}
+        />
+        <Pressable
+          style={[ui.primaryButton, latestRunId.trim().length === 0 ? styles.disabled : null]}
+          disabled={latestRunId.trim().length === 0}
+          onPress={() =>
+            void run(async () => {
+              const result = await adminService.publishCuration({ runId: latestRunId.trim() });
+              if (result.error) {
+                throw new Error(result.error.detail ?? result.error.title);
+              }
+              setStatusMessage("Weekly picks published.");
+            })
+          }
+        >
+          <Text style={ui.primaryButtonText}>Publish Weekly Picks</Text>
         </Pressable>
         <Pressable
           style={ui.secondaryButton}
