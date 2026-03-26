@@ -14,6 +14,11 @@ docs/
 │
 ├── grant-spec.md         # Large grant-focused product expansion specification
 │
+├── storys/               # Staged user-story backlog (epics + priorities)
+│   ├── README.md         # Story backlog index
+│   ├── stage-1-founder-priorities/
+│   └── stage-2-could-have/
+│
 ├── marketing/            # Marketing strategy and creative docs
 │   ├── README.md         # Marketing docs index
 │   ├── audience-segmentation-and-messaging.md
@@ -37,6 +42,7 @@ docs/
 - [Supabase Update Quickstart](./supabase/QUICKSTART.md)
 - [Supabase SMTP Auth Email Guide](./supabase/SMTP_AUTH_EMAIL_GUIDE.md)
 - [Grant Expansion Specification](./grant-spec.md)
+- [Story Backlog (Stages + Epics)](./storys/README.md)
 - [Marketing Operating Kit](./marketing/README.md)
 - [Premium Features Overview](./premium-features/README.md)
 - [Quick Start Guide](./premium-features/QUICKSTART.md) - Setup in 10 minutes
@@ -48,6 +54,7 @@ docs/
 
 ### For Product/Business
 - [Grant Expansion Specification](./grant-spec.md)
+- [Story Backlog (Stages + Epics)](./storys/README.md)
 - [Feature Comparison](./premium-features/README.md#feature-comparison)
 - [Pricing Strategy](./premium-features/README.md#pricing-strategy)
 - [Audience Segmentation & Messaging](./marketing/audience-segmentation-and-messaging.md)
@@ -75,6 +82,13 @@ Comprehensive grant-focused roadmap including:
 - Audio ad monetization design for free tier
 - Voice variant cache policy and storage scale strategy
 - Segment-driven "could-have" feature catalog
+
+### Story Backlog
+Execution-ready staged story documentation including:
+- Stage 1 founder-priority stories
+- Stage 2 lower-priority could-have stories
+- Epic-based folder organization
+- Priority-numbered story files (`1-...` highest to `10-...` lowest)
 
 ### Supabase Operations
 Operational documentation for safe Supabase updates including:

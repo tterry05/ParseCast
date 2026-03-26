@@ -678,16 +678,6 @@ Deno.serve(async (request) => {
   });
 
   const geminiApiKey = Deno.env.get("GEMINI_API_KEY");
-  if (!geminiApiKey) {
-    logger.error("request-missing-gemini-key");
-    return problem({
-      type: "https://postcast.app/problems/server-config",
-      title: "Missing server configuration",
-      status: 500,
-      detail: "GEMINI_API_KEY is missing.",
-      instance: `urn:postcast:req:${requestId}`,
-    });
-  }
 
   let payload: GenerateAudioRequest;
   try {
@@ -1147,6 +1137,20 @@ Deno.serve(async (request) => {
 
     return json(response, 200, {
       "x-postcast-request-id": requestId,
+    });
+  }
+
+  if (!geminiApiKey) {
+    logger.error("request-missing-gemini-key", {
+      cacheHit,
+      voiceGenerationAllowedOnCacheHit,
+    });
+    return problem({
+      type: "https://postcast.app/problems/server-config",
+      title: "Missing server configuration",
+      status: 500,
+      detail: "GEMINI_API_KEY is missing.",
+      instance: `urn:postcast:req:${requestId}`,
     });
   }
 

@@ -126,6 +126,130 @@ export type Database = {
           },
         ]
       }
+      anonymous_generation_events: {
+        Row: {
+          cache_result: string
+          created_at: string
+          device_id: string
+          http_status: number
+          id: string
+          latency_ms: number
+          model_used: string | null
+          reddit_url_hash: string
+          request_id: string | null
+        }
+        Insert: {
+          cache_result: string
+          created_at?: string
+          device_id: string
+          http_status: number
+          id?: string
+          latency_ms: number
+          model_used?: string | null
+          reddit_url_hash: string
+          request_id?: string | null
+        }
+        Update: {
+          cache_result?: string
+          created_at?: string
+          device_id?: string
+          http_status?: number
+          id?: string
+          latency_ms?: number
+          model_used?: string | null
+          reddit_url_hash?: string
+          request_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anonymous_generation_events_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "anonymous_usage_counters"
+            referencedColumns: ["device_id"]
+          },
+        ]
+      }
+      anonymous_generation_usage_ledger: {
+        Row: {
+          allowed: boolean
+          counted_as_usage: boolean
+          created_at: string
+          daily_limit: number
+          denial_reason: string | null
+          device_id: string
+          id: string
+          is_cache_hit: boolean
+          reddit_url_hash: string
+          remaining: number
+          request_id: string
+          used_today: number
+        }
+        Insert: {
+          allowed: boolean
+          counted_as_usage?: boolean
+          created_at?: string
+          daily_limit: number
+          denial_reason?: string | null
+          device_id: string
+          id?: string
+          is_cache_hit?: boolean
+          reddit_url_hash: string
+          remaining: number
+          request_id: string
+          used_today: number
+        }
+        Update: {
+          allowed?: boolean
+          counted_as_usage?: boolean
+          created_at?: string
+          daily_limit?: number
+          denial_reason?: string | null
+          device_id?: string
+          id?: string
+          is_cache_hit?: boolean
+          reddit_url_hash?: string
+          remaining?: number
+          request_id?: string
+          used_today?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anonymous_generation_usage_ledger_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "anonymous_usage_counters"
+            referencedColumns: ["device_id"]
+          },
+        ]
+      }
+      anonymous_usage_counters: {
+        Row: {
+          created_at: string
+          daily_count: number
+          daily_limit: number
+          device_id: string
+          last_reset_at: string
+          updated_at: string
+        }
+        Insert: {
+          created_at?: string
+          daily_count?: number
+          daily_limit?: number
+          device_id: string
+          last_reset_at?: string
+          updated_at?: string
+        }
+        Update: {
+          created_at?: string
+          daily_count?: number
+          daily_limit?: number
+          device_id?: string
+          last_reset_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
       curation_candidates: {
         Row: {
           created_at: string
@@ -911,6 +1035,15 @@ export type Database = {
         Args: { p_file_size_bytes: number; p_user_id: string }
         Returns: boolean
       }
+      get_anonymous_generation_quota: {
+        Args: { p_device_id: string }
+        Returns: {
+          daily_limit: number
+          remaining: number
+          reset_at: string
+          used_today: number
+        }[]
+      }
       get_listening_stats: {
         Args: { p_days?: number; p_user_id: string }
         Returns: {
@@ -922,6 +1055,23 @@ export type Database = {
       }
       is_admin_user: { Args: never; Returns: boolean }
       is_owner_user: { Args: never; Returns: boolean }
+      reserve_anonymous_generation_quota: {
+        Args: {
+          p_device_id: string
+          p_is_cache_hit: boolean
+          p_reddit_url_hash: string
+          p_request_id: string
+        }
+        Returns: {
+          allowed: boolean
+          counted_as_usage: boolean
+          daily_limit: number
+          denial_reason: string
+          remaining: number
+          reset_at: string
+          used_today: number
+        }[]
+      }
       reserve_generation_quota: {
         Args: {
           p_is_cache_hit: boolean
