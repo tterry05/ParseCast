@@ -2,6 +2,9 @@
 
 This stage includes all founder-direct requests and is the highest implementation priority.
 
+- Status: Done
+- Completion: 12/12 stories complete
+
 | Priority | ID | Epic | Story | Link |
 |---|---|---|---|---|
 | 1 | GR-01 | Hot Stories Automation | Hot Stories auto-refresh without admin interaction | [Open](./epic-1-hot-stories-automation/1-hot-stories-auto-refresh-without-admin-interaction.md) |

@@ -6,7 +6,7 @@
 - Priority: 3 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-11
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a listener during Reddit/edge instability, I want curated stories to remain available even during upstream incidents, so that the app remains reliable and trustworthy.

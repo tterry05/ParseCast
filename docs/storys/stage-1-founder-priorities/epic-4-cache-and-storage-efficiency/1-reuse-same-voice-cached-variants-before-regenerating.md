@@ -6,7 +6,7 @@
 - Priority: 1 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-05
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a listener with a preferred narration voice, I want existing audio in my selected voice to be served immediately, so that latency and generation cost both drop.

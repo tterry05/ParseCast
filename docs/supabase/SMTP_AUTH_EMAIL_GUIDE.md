@@ -1,12 +1,12 @@
-# PostCast Supabase Auth SMTP Guide
+# ParseCast Supabase Auth SMTP Guide
 
-Use this guide to configure production email verification for PostCast auth.
+Use this guide to configure production email verification for ParseCast auth.
 
 ## Scope
 
 This applies to the current email/password flow used in:
 
-- `src/services/postcast.service.ts` (`signUpWithEmail`)
+- `src/services/parsecast.service.ts` (`signUpWithEmail`)
 - `app/(tabs)/settings.tsx` (signup message shown in UI)
 
 Current behavior is: user signs up, verifies by email, then signs in again from the app.
@@ -21,7 +21,7 @@ Use a transactional SMTP provider and a dedicated sender:
 
 - sender domain: `auth.<your-domain>`
 - sender address: `no-reply@auth.<your-domain>`
-- sender name: `PostCast`
+- sender name: `ParseCast`
 
 Resend works well with Supabase (`smtp.resend.com`), but any provider with stable SMTP credentials is valid.
 
@@ -31,7 +31,7 @@ Resend works well with Supabase (`smtp.resend.com`), but any provider with stabl
 2. Open **SMTP Settings** and enable custom SMTP.
 3. Fill provider values:
    - Sender email: `no-reply@auth.<your-domain>`
-   - Sender name: `PostCast`
+   - Sender name: `ParseCast`
    - Host: provider SMTP host (Resend: `smtp.resend.com`)
    - Port: provider SMTP port (Resend commonly uses `465`)
    - Username: provider SMTP username (Resend: `resend`)
@@ -44,13 +44,13 @@ Resend works well with Supabase (`smtp.resend.com`), but any provider with stabl
 In **Authentication -> Email Templates** (signup confirmation), keep copy short and explicit:
 
 - “Confirm your email.”
-- “After confirming, return to PostCast and sign in.”
+- “After confirming, return to ParseCast and sign in.”
 
 This matches the app flow and avoids deep-link assumptions.
 
 ## Verify end to end
 
-1. Open PostCast -> **Settings** tab.
+1. Open ParseCast -> **Settings** tab.
 2. Sign up with email and password.
 3. Confirm the email arrives and link works.
 4. Return to the app and sign in with the same credentials.

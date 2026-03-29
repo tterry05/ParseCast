@@ -2,6 +2,8 @@
 
 - Stage: Stage 1 - Founder Priorities
 - Stories: 3
+- Status: Done
+- Completion: 3/3 stories complete
 
 | Priority | ID | Story | File |
 |---|---|---|---|

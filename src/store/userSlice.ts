@@ -12,6 +12,15 @@ const defaultMonetizationState = {
     showInterstitialOnGeneration: true,
     interstitialFrequency: 3,
     interstitialCounter: 0,
+    prerollEnabled: false,
+    prerollFrequency: 1,
+    prerollCounter: 0,
+    prerollCooldownSeconds: 120,
+    prerollDailyCap: 8,
+    prerollDailyCount: 0,
+    prerollLastServedAt: null,
+    prerollLastDayKey: "",
+    prerollTimeoutMs: 2500,
   },
   features: {
     downloads: false,
@@ -43,6 +52,27 @@ const defaultUserState = {
   bootstrapError: null,
   voicePreference: "Puck",
   monetization: defaultMonetizationState,
+  featureFlags: {
+    gr06Enabled: __DEV__,
+    gr07Enabled: __DEV__,
+    gr01Enabled: __DEV__,
+    gr10Enabled: __DEV__,
+    gr11Enabled: __DEV__,
+  },
+  authDiagnostics: {
+    refresh: {
+      attempts: 0,
+      successes: 0,
+      failures: 0,
+    },
+    funnel: {
+      accountScreenOpened: 0,
+      authSuccesses: 0,
+      authFailures: 0,
+    },
+    lastSignOutReason: null,
+    authGuidance: null,
+  },
 };
 
 export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) => ({
@@ -55,6 +85,9 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
       monetization: {
         ...defaultUserState.monetization,
         planTier: profile.planTier,
+        entitlements: {
+          proAccess: profile.planTier === "pro" ? "active" : "inactive",
+        },
       },
     });
   },
@@ -83,6 +116,83 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
       monetization: {
         ...state.monetization,
         planTier: profile.planTier,
+        entitlements: {
+          ...state.monetization.entitlements,
+          proAccess: profile.planTier === "pro" ? "active" : "inactive",
+        },
+      },
+    }));
+  },
+  setFeatureFlags: (featureFlags) => {
+    set((state) => ({
+      featureFlags: {
+        ...state.featureFlags,
+        ...featureFlags,
+      },
+    }));
+  },
+  setAuthGuidance: (message) => {
+    set((state) => ({
+      authDiagnostics: {
+        ...state.authDiagnostics,
+        authGuidance: message,
+      },
+    }));
+  },
+  recordSessionRefreshOutcome: ({ attempts, success }) => {
+    set((state) => ({
+      authDiagnostics: {
+        ...state.authDiagnostics,
+        refresh: {
+          attempts: state.authDiagnostics.refresh.attempts + Math.max(0, attempts),
+          successes: state.authDiagnostics.refresh.successes + (success ? 1 : 0),
+          failures: state.authDiagnostics.refresh.failures + (success ? 0 : 1),
+        },
+      },
+    }));
+  },
+  recordAuthFunnelEvent: (event) => {
+    set((state) => {
+      if (event === "account_screen_opened") {
+        return {
+          authDiagnostics: {
+            ...state.authDiagnostics,
+            funnel: {
+              ...state.authDiagnostics.funnel,
+              accountScreenOpened: state.authDiagnostics.funnel.accountScreenOpened + 1,
+            },
+          },
+        };
+      }
+
+      if (event === "auth_success") {
+        return {
+          authDiagnostics: {
+            ...state.authDiagnostics,
+            funnel: {
+              ...state.authDiagnostics.funnel,
+              authSuccesses: state.authDiagnostics.funnel.authSuccesses + 1,
+            },
+          },
+        };
+      }
+
+      return {
+        authDiagnostics: {
+          ...state.authDiagnostics,
+          funnel: {
+            ...state.authDiagnostics.funnel,
+            authFailures: state.authDiagnostics.funnel.authFailures + 1,
+          },
+        },
+      };
+    });
+  },
+  setLastSignOutReason: (reason) => {
+    set((state) => ({
+      authDiagnostics: {
+        ...state.authDiagnostics,
+        lastSignOutReason: reason,
       },
     }));
   },
@@ -104,6 +214,77 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
         adPolicy: {
           ...state.monetization.adPolicy,
           interstitialCounter: 0,
+        },
+      },
+    }));
+  },
+  recordPrerollAttempt: (dayKey) => {
+    set((state) => {
+      const isSameDay = dayKey === state.monetization.adPolicy.prerollLastDayKey;
+
+      return {
+        monetization: {
+          ...state.monetization,
+          adPolicy: {
+            ...state.monetization.adPolicy,
+            prerollCounter: state.monetization.adPolicy.prerollCounter + 1,
+            prerollDailyCount: isSameDay ? state.monetization.adPolicy.prerollDailyCount : 0,
+            prerollLastDayKey: dayKey,
+          },
+        },
+      };
+    });
+  },
+  markPrerollServed: (servedAtIso) => {
+    const servedAt = new Date(servedAtIso);
+    const dayKey = Number.isNaN(servedAt.getTime()) ? "" : servedAt.toISOString().slice(0, 10);
+
+    set((state) => {
+      const previousDayKey = state.monetization.adPolicy.prerollLastDayKey;
+      const nextDailyCount =
+        dayKey.length > 0 && previousDayKey.length > 0 && previousDayKey !== dayKey
+          ? 1
+          : state.monetization.adPolicy.prerollDailyCount + 1;
+
+      return {
+        monetization: {
+          ...state.monetization,
+          adPolicy: {
+            ...state.monetization.adPolicy,
+            prerollCounter: state.monetization.adPolicy.prerollCounter + 1,
+            prerollDailyCount: nextDailyCount,
+            prerollLastServedAt: servedAtIso,
+            prerollLastDayKey: dayKey.length > 0 ? dayKey : previousDayKey,
+          },
+        },
+      };
+    });
+  },
+  syncPrerollDay: (dayKey) => {
+    set((state) => {
+      if (dayKey === state.monetization.adPolicy.prerollLastDayKey) {
+        return state;
+      }
+
+      return {
+        monetization: {
+          ...state.monetization,
+          adPolicy: {
+            ...state.monetization.adPolicy,
+            prerollLastDayKey: dayKey,
+            prerollDailyCount: 0,
+          },
+        },
+      };
+    });
+  },
+  resetPrerollCounter: () => {
+    set((state) => ({
+      monetization: {
+        ...state.monetization,
+        adPolicy: {
+          ...state.monetization.adPolicy,
+          prerollCounter: 0,
         },
       },
     }));

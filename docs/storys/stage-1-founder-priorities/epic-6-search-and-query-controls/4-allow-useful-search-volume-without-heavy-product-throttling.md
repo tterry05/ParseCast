@@ -6,7 +6,7 @@
 - Priority: 4 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-12
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a active user exploring many stories, I want search to stay responsive without unnecessary product limits, so that discovery remains useful and not frustrating.

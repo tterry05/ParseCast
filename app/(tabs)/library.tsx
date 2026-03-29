@@ -41,7 +41,9 @@ export default function LibraryScreen() {
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const profile = useUserStore((state) => state.profile);
+  const featureFlags = useUserStore((state) => state.featureFlags);
   const [localError, setLocalError] = useState<string | null>(null);
+  const accountRouteAvailable = featureFlags.gr06Enabled || __DEV__;
 
   useFocusEffect(
     useCallback(() => {
@@ -51,7 +53,9 @@ export default function LibraryScreen() {
 
   const emptyTitle = isAnonymous ? "Sign in to use your saved library" : "No saved stories yet";
   const emptySubtitle = isAnonymous
-    ? "Create an account in Settings to sync saves and playlists."
+    ? accountRouteAvailable
+      ? "Create an account on the Account page to sync saves and playlists."
+      : "Create an account in Settings to sync saves and playlists."
     : "Generate a story on Home and tap Save.";
 
   return (
@@ -81,8 +85,11 @@ export default function LibraryScreen() {
               <Text style={styles.emptyTitle}>{emptyTitle}</Text>
               <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
               {isAnonymous ? (
-                <Pressable style={styles.signInButton} onPress={() => router.push("/settings")}>
-                  <Text style={styles.signInButtonText}>Open Settings</Text>
+                <Pressable
+                  style={styles.signInButton}
+                  onPress={() => router.push(accountRouteAvailable ? "./account" : "./settings")}
+                >
+                  <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
                 </Pressable>
               ) : null}
             </View>

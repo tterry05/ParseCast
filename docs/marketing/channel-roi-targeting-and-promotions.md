@@ -2,7 +2,7 @@
 
 ## 1) Channel prioritization summary
 
-| Priority | Channel | Why it fits PostCast | Primary Goal |
+| Priority | Channel | Why it fits ParseCast | Primary Goal |
 |---|---|---|---|
 | P1 | Apple Search Ads | High-intent App Store discovery + strong conversion environment | Efficient iOS installs |
 | P1 | Google App Campaigns | Broad scale across Search/YouTube/Play/Display with automated optimization | Volume + learning |
@@ -14,7 +14,7 @@
 
 - Apple Search Ads: typically strongest install intent on iOS app terms.
 - Google App Campaigns: strongest for scalable testing and automated asset matching.
-- Reddit Ads: strongest contextual fit for PostCast concept and subreddit-aligned audiences.
+- Reddit Ads: strongest contextual fit for ParseCast concept and subreddit-aligned audiences.
 - Retargeting: strongest efficiency once enough warm traffic exists.
 
 Use **CPFG (cost per first generation)** as top efficiency metric over raw CPI.

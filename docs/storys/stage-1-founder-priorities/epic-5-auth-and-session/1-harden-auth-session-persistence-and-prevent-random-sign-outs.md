@@ -6,7 +6,7 @@
 - Priority: 1 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-07
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a signed-in user, I want my session to persist until I sign out, so that I trust the app and keep synced library continuity.

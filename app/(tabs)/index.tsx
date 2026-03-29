@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   KeyboardAvoidingView,
@@ -20,20 +20,49 @@ import { TrackRow } from "@/src/components/ui/TrackRow";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary, useSaveToLibrary } from "@/src/features/library";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { DEFAULT_HOME_ROLLOUT_FLAGS, readHomeRolloutFlags, type HomeRolloutFlagsState } from "@/src/config";
 import { AudioService, subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
-import type { Episode } from "@/src/types";
+import type {
+  Episode,
+  ProblemDetails,
+  SearchSortMode,
+  SearchStoryRequest,
+  SearchStoryCandidate,
+  SearchStoryResponse,
+} from "@/src/types";
 import { normalizeRedditUrl } from "@/src/utils";
 
 const audioService = new AudioService();
+const SEARCH_DEBOUNCE_MS = 350;
+const SEARCH_MIN_QUERY_LENGTH = 3;
+const SEARCH_CACHE_TTL_MS = 45_000;
+const SEARCH_CACHE_MAX_ENTRIES = 24;
 
 interface StoryCard {
   id: string;
   title: string;
   subtitle: string;
   subredditIconUrl: string;
+}
+
+interface SearchFilters {
+  query: string;
   subreddit: string;
+  sort: SearchSortMode;
+}
+
+interface SearchUiState {
+  loading: boolean;
+  ready: boolean;
+  error: ProblemDetails | null;
+  requestId: string | null;
+}
+
+interface SearchCacheEntry {
+  response: SearchStoryResponse;
+  expiresAt: number;
 }
 
 function sanitizeInput(value: string): string {
@@ -58,6 +87,127 @@ function trimSubredditLabel(subreddit: string): string {
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
 }
 
+function toResetLabel(resetAt: string | null): string {
+  if (!resetAt) {
+    return "unknown";
+  }
+
+  const date = new Date(resetAt);
+  if (Number.isNaN(date.getTime())) {
+    return resetAt;
+  }
+
+  return date.toLocaleTimeString(undefined, {
+    hour: "numeric",
+    minute: "2-digit",
+    month: "short",
+    day: "numeric",
+  });
+}
+
+function resolveGreetingByLocalHour(date: Date = new Date()): string {
+  const hour = date.getHours();
+  if (hour >= 5 && hour < 12) {
+    return "Good morning";
+  }
+
+  if (hour >= 12 && hour < 17) {
+    return "Good afternoon";
+  }
+
+  if (hour >= 17 && hour < 21) {
+    return "Good evening";
+  }
+
+  return "Good night";
+}
+
+function buildSearchRequestId(): string {
+  return `search-${Date.now()}-${Math.round(Math.random() * 1000)}`;
+}
+
+function normalizeSearchSubreddit(value: string): string {
+  const trimmed = value.trim();
+  if (trimmed.length === 0) {
+    return "";
+  }
+
+  if (trimmed.toLowerCase().startsWith("r/")) {
+    return trimmed.slice(2).trim();
+  }
+
+  return trimmed;
+}
+
+function buildSearchCacheKey(query: string, subreddit: string, sort: SearchSortMode): string {
+  return `${query.trim().toLowerCase()}|${normalizeSearchSubreddit(subreddit).toLowerCase()}|${sort}`;
+}
+
+function resolveSearchErrorMessage(problem: ProblemDetails | null): string | null {
+  if (!problem) {
+    return null;
+  }
+
+  if (problem.status !== 429) {
+    return problem.detail ?? problem.title;
+  }
+
+  if (problem.limitKind === "abuse") {
+    const blockedUntil = problem.blockedUntil ? toResetLabel(problem.blockedUntil) : "soon";
+    return `Search temporarily paused for fair use. Try again after ${blockedUntil}.`;
+  }
+
+  if (problem.limitKind === "quota") {
+    const resetAt = problem.resetAt ? toResetLabel(problem.resetAt) : "later";
+    return `Daily search limit reached. Quota resets at ${resetAt}.`;
+  }
+
+  return problem.detail ?? problem.title;
+}
+
+function resolveSearchActionMessage(problem: ProblemDetails | null): string | null {
+  if (!problem || problem.status !== 429) {
+    return null;
+  }
+
+  if (problem.limitKind === "quota") {
+    return "You can refresh quota now, then retry once the reset time passes. Pro plans have higher limits in Settings.";
+  }
+
+  if (problem.limitKind === "abuse") {
+    return "Wait for the cooldown window, then retry with fewer rapid consecutive searches.";
+  }
+
+  return "Wait briefly, then retry your search.";
+}
+
+function pruneExpiredSearchCache(cache: Map<string, SearchCacheEntry>, nowMs: number): void {
+  for (const [key, entry] of cache) {
+    if (entry.expiresAt <= nowMs) {
+      cache.delete(key);
+    }
+  }
+}
+
+function writeSearchCache(cache: Map<string, SearchCacheEntry>, key: string, response: SearchStoryResponse): void {
+  const nowMs = Date.now();
+  pruneExpiredSearchCache(cache, nowMs);
+  if (cache.has(key)) {
+    cache.delete(key);
+  }
+  cache.set(key, {
+    response,
+    expiresAt: nowMs + SEARCH_CACHE_TTL_MS,
+  });
+  while (cache.size > SEARCH_CACHE_MAX_ENTRIES) {
+    const iterator = cache.keys().next();
+    if (iterator.done) {
+      break;
+    }
+    cache.delete(iterator.value);
+  }
+}
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -68,10 +218,33 @@ export default function HomeScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [hotStories, setHotStories] = useState<StoryCard[]>([]);
   const [isRefreshingStories, setIsRefreshingStories] = useState(false);
+  const [featureFlags, setFeatureFlags] = useState<HomeRolloutFlagsState>(DEFAULT_HOME_ROLLOUT_FLAGS);
+  const [searchFilters, setSearchFilters] = useState<SearchFilters>({
+    query: "",
+    subreddit: "",
+    sort: "best",
+  });
+  const [searchResults, setSearchResults] = useState<SearchStoryCandidate[]>([]);
+  const [searchQuota, setSearchQuota] = useState<SearchStoryResponse["quota"] | null>(null);
+  const [searchState, setSearchState] = useState<SearchUiState>({
+    loading: false,
+    ready: false,
+    error: null,
+    requestId: null,
+  });
+  const [isRefreshingSearchQuota, setIsRefreshingSearchQuota] = useState(false);
+  const [searchQuotaErrorMessage, setSearchQuotaErrorMessage] = useState<string | null>(null);
+  const searchCacheRef = useRef<Map<string, SearchCacheEntry>>(new Map());
+  const latestSearchRequestRef = useRef<string | null>(null);
 
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const authFeatureFlags = useUserStore((state) => state.featureFlags);
+  const accountRouteAvailable = authFeatureFlags.gr06Enabled || __DEV__;
+  const navigateToAccountFlow = useCallback(() => {
+    router.push(accountRouteAvailable ? "./account" : "./settings");
+  }, [accountRouteAvailable]);
 
   const { loading, problem, statusMessage, generate } = useGenerateAudio();
   const { episodes, loading: libraryLoading, refresh: refreshLibrary } = useLibrary();
@@ -83,34 +256,213 @@ export default function HomeScreen() {
   const recentEpisodes = episodes.slice(0, 10);
   const featuredEpisodes = episodes.slice(0, 5);
   const activeErrorMessage = errorMessage ?? saveError ?? problem?.detail ?? null;
+  const searchErrorMessage = resolveSearchErrorMessage(searchState.error);
+  const searchActionMessage = resolveSearchActionMessage(searchState.error);
+  const activeSearchQuota = searchQuota;
+  const greetingMessage = resolveGreetingByLocalHour();
+  const trimmedSearchQuery = searchFilters.query.trim();
+  const requiresMoreSearchInput =
+    trimmedSearchQuery.length > 0 && trimmedSearchQuery.length < SEARCH_MIN_QUERY_LENGTH;
+  const canRetrySearch = trimmedSearchQuery.length >= SEARCH_MIN_QUERY_LENGTH && !searchState.loading;
 
-  const fetchHotStories = useCallback(async () => {
-    setIsRefreshingStories(true);
-    const result = await audioService.getHotStories();
+  const fetchClientConfig = useCallback(async () => {
+    const result = await audioService.getClientConfig();
     if (result.error) {
-      setIsRefreshingStories(false);
       return;
     }
 
-    const mapped = await Promise.all(
-      result.data.picks.map(async (pick) => ({
-        id: `${pick.rank}-${pick.title}`,
-        title: truncateTitle(pick.title),
-        subtitle: trimSubredditLabel(pick.subreddit),
-        subreddit: trimSubredditLabel(pick.subreddit),
-        subredditIconUrl: await subredditIconService.getIconUrl(pick.subreddit),
-      }))
-    );
-    setHotStories(mapped);
-    setIsRefreshingStories(false);
+    const configMap = new Map<string, unknown>();
+    for (const entry of result.data.config) {
+      configMap.set(entry.key, entry.value);
+    }
+
+    setFeatureFlags(readHomeRolloutFlags(configMap));
   }, []);
+
+  const fetchHotStories = useCallback(async () => {
+    setIsRefreshingStories(true);
+    try {
+      const result = await audioService.getHotStories();
+      if (result.error) {
+        return;
+      }
+
+      const mapped = await Promise.all(
+        result.data.picks.map(async (pick) => ({
+          id: `${pick.rank}-${pick.title}`,
+          title: truncateTitle(pick.title),
+          subtitle: trimSubredditLabel(pick.subreddit),
+          subredditIconUrl: await subredditIconService.getIconUrl(pick.subreddit),
+        }))
+      );
+      setHotStories(mapped);
+    } finally {
+      setIsRefreshingStories(false);
+    }
+  }, []);
+
+  const refreshSearchQuota = useCallback(async () => {
+    if (!featureFlags.gr09Enabled) {
+      return;
+    }
+
+    setIsRefreshingSearchQuota(true);
+    setSearchQuotaErrorMessage(null);
+    const result = await audioService.getSearchQuota();
+    setIsRefreshingSearchQuota(false);
+    if (result.error) {
+      setSearchQuotaErrorMessage(result.error.detail ?? result.error.title);
+      return;
+    }
+
+    setSearchQuota(result.data.quota);
+    setSearchQuotaErrorMessage(null);
+  }, [featureFlags.gr09Enabled]);
 
   useFocusEffect(
     useCallback(() => {
       void refreshLibrary();
       void fetchHotStories();
-    }, [fetchHotStories, refreshLibrary])
+      void fetchClientConfig();
+      void refreshSearchQuota();
+    }, [fetchClientConfig, fetchHotStories, refreshLibrary, refreshSearchQuota])
   );
+
+  useEffect(() => {
+    if (!featureFlags.gr09Enabled) {
+      setSearchResults([]);
+      setSearchQuota(null);
+      setSearchQuotaErrorMessage(null);
+      setSearchState({
+        loading: false,
+        ready: false,
+        error: null,
+        requestId: null,
+      });
+      latestSearchRequestRef.current = null;
+      searchCacheRef.current.clear();
+      return;
+    }
+
+    void refreshSearchQuota();
+  }, [featureFlags.gr09Enabled, refreshSearchQuota]);
+
+  const runSearch = useCallback(
+    async (queryText: string, subredditText: string, sort: SearchSortMode) => {
+      const trimmedQuery = queryText.trim();
+      if (trimmedQuery.length < SEARCH_MIN_QUERY_LENGTH) {
+        latestSearchRequestRef.current = null;
+        setSearchResults([]);
+        setSearchState({
+          loading: false,
+          ready: false,
+          error: null,
+          requestId: null,
+        });
+        return;
+      }
+
+      const normalizedSubreddit = normalizeSearchSubreddit(subredditText);
+      const cacheKey = buildSearchCacheKey(trimmedQuery, normalizedSubreddit, sort);
+      const nowMs = Date.now();
+      const cachedEntry = searchCacheRef.current.get(cacheKey);
+      if (cachedEntry && cachedEntry.expiresAt > nowMs) {
+        searchCacheRef.current.delete(cacheKey);
+        searchCacheRef.current.set(cacheKey, cachedEntry);
+        setSearchResults(cachedEntry.response.candidates);
+        setSearchQuota(cachedEntry.response.quota);
+        setSearchQuotaErrorMessage(null);
+        setSearchState({
+          loading: false,
+          ready: true,
+          error: null,
+          requestId: cachedEntry.response.requestId,
+        });
+        return;
+      }
+
+      if (cachedEntry) {
+        searchCacheRef.current.delete(cacheKey);
+      }
+
+      const requestId = buildSearchRequestId();
+      latestSearchRequestRef.current = requestId;
+
+      setSearchState((current) => ({
+        ...current,
+        loading: true,
+        ready: false,
+        error: null,
+        requestId,
+      }));
+
+      const searchRequest: SearchStoryRequest = {
+        query: trimmedQuery,
+        sort,
+        requestId,
+      };
+
+      if (normalizedSubreddit.length > 0) {
+        searchRequest.subreddit = normalizedSubreddit;
+      }
+
+      const result = await audioService.searchStory(searchRequest);
+      if (latestSearchRequestRef.current !== requestId) {
+        return;
+      }
+
+      if (result.error) {
+        setSearchState({
+          loading: false,
+          ready: true,
+          error: result.error,
+          requestId,
+        });
+        if (result.error.status === 429) {
+          void refreshSearchQuota();
+        }
+        return;
+      }
+
+      writeSearchCache(searchCacheRef.current, cacheKey, result.data);
+      setSearchResults(result.data.candidates);
+      setSearchQuota(result.data.quota);
+      setSearchQuotaErrorMessage(null);
+      setSearchState({
+        loading: false,
+        ready: true,
+        error: null,
+        requestId: result.data.requestId,
+      });
+    },
+    [refreshSearchQuota]
+  );
+
+  useEffect(() => {
+    if (!featureFlags.gr09Enabled) {
+      return;
+    }
+
+    const timeout = setTimeout(() => {
+      void runSearch(searchFilters.query, searchFilters.subreddit, searchFilters.sort);
+    }, SEARCH_DEBOUNCE_MS);
+
+    return () => {
+      clearTimeout(timeout);
+    };
+  }, [featureFlags.gr09Enabled, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
+
+  const handleRefreshSearchQuota = useCallback(() => {
+    void refreshSearchQuota();
+  }, [refreshSearchQuota]);
+
+  const handleRetrySearch = useCallback(() => {
+    if (!canRetrySearch) {
+      return;
+    }
+
+    void runSearch(searchFilters.query, searchFilters.subreddit, searchFilters.sort);
+  }, [canRetrySearch, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
 
   const handleGeneratePress = useCallback(async () => {
     const trimmedUrl = sanitizeInput(redditUrl);
@@ -138,6 +490,73 @@ export default function HomeScreen() {
     }
   }, [generate, redditUrl, voicePreference]);
 
+  const handleGenerateFromSearch = useCallback(
+    async (candidate: SearchStoryCandidate) => {
+      if (candidate.episode) {
+        setCurrentEpisode({
+          id: candidate.episode.id,
+          redditUrl: candidate.redditUrl,
+          redditUrlHash: "",
+          subreddit: candidate.episode.subreddit,
+          title: candidate.episode.title,
+          sourcePostId: candidate.sourcePostId,
+          sourceAuthor: null,
+          audioUrl: candidate.episode.audioUrl,
+          audioMimeType: candidate.episode.audioMimeType,
+          durationSeconds: candidate.episode.durationSeconds,
+          voiceId: candidate.episode.voiceId,
+          generationModel: candidate.episode.generationModel,
+          generationPromptVersion: candidate.episode.generationPromptVersion,
+          createdAt: candidate.episode.createdAt,
+        });
+        router.push("/player");
+        return;
+      }
+
+      const success = await generate({
+        redditUrl: candidate.redditUrl,
+        voiceId: voicePreference,
+        requestId: `search-generate-${Date.now()}`,
+      });
+      if (success) {
+        router.push("/player");
+      }
+    },
+    [generate, setCurrentEpisode, voicePreference]
+  );
+
+  const renderHotStoriesSection = () => (
+    <>
+      <SectionHeader
+        title="Hot Stories"
+        onPressMore={() => {
+          router.push("/hot-stories");
+        }}
+      />
+      <ScrollView horizontal contentContainerStyle={styles.horizontalList} showsHorizontalScrollIndicator={false}>
+        {isRefreshingStories ? (
+          <View style={styles.loadingBlock}>
+            <ActivityIndicator size="small" color={palette.accent} />
+            <Text style={styles.blockHint}>Refreshing…</Text>
+          </View>
+        ) : hotStories.length === 0 ? (
+          <Text style={styles.blockHint}>No weekly picks published yet.</Text>
+        ) : (
+          hotStories.map((story) => (
+            <AlbumCard
+              key={story.id}
+              title={story.title}
+              subtitle={story.subtitle}
+              imageUrl={story.subredditIconUrl}
+              size={128}
+              onPress={() => router.push("/hot-stories")}
+            />
+          ))
+        )}
+      </ScrollView>
+    </>
+  );
+
   return (
     <View style={styles.screen}>
       <ScrollView
@@ -151,21 +570,43 @@ export default function HomeScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
-        <View style={styles.header}>
+        <View style={[styles.header, featureFlags.gr08Enabled ? styles.headerNoBadge : null]}>
           <View>
-            <Text style={styles.greeting}>Good {new Date().getHours() < 12 ? "Morning" : "Evening"}</Text>
+            <Text style={styles.greeting}>{greetingMessage}</Text>
             <Text style={styles.subGreeting}>
               {isAnonymous ? "Sign in to save playlists and favorites." : "Your stories are synced to your account."}
             </Text>
           </View>
-          <View style={styles.avatar}>
-            <Text style={styles.avatarLabel}>{profile?.role === "owner" ? "OW" : profile?.role === "admin" ? "AD" : "PC"}</Text>
-          </View>
+          {!featureFlags.gr08Enabled ? (
+            <View style={styles.avatar}>
+              <Text style={styles.avatarLabel}>
+                {profile?.role === "owner" ? "OW" : profile?.role === "admin" ? "AD" : "PC"}
+              </Text>
+            </View>
+          ) : null}
         </View>
+
+        {isAnonymous ? (
+          <View style={styles.authCtaSection}>
+            <Text style={styles.authCtaTitle}>Sign in to keep your stories synced</Text>
+            <Text style={styles.authCtaBody}>Create an account to save playlists and favorites across devices.</Text>
+            <View style={styles.authCtaActionRow}>
+              <Pressable style={styles.authCtaPrimaryButton} onPress={navigateToAccountFlow}>
+                <Text style={styles.authCtaPrimaryButtonLabel}>Sign In</Text>
+              </Pressable>
+              <Pressable style={styles.authCtaSecondaryButton} onPress={navigateToAccountFlow}>
+                <Text style={styles.authCtaSecondaryButtonLabel}>Create Account</Text>
+              </Pressable>
+            </View>
+          </View>
+        ) : null}
 
         <View style={styles.createSection}>
           <Text style={styles.createTitle}>Turn Reddit into audio</Text>
-          <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={insets.bottom + 92}>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+            keyboardVerticalOffset={insets.bottom + 92}
+          >
             <View style={styles.inputContainer}>
               <TextInput
                 placeholder="Reddit URL, /r/subreddit/s/id, or post ID"
@@ -185,12 +626,18 @@ export default function HomeScreen() {
                 onPress={() => void handleGeneratePress()}
                 disabled={loading}
               >
-                {loading ? <ActivityIndicator color="#000000" size="small" /> : <Text style={styles.goButtonText}>Go</Text>}
+                {loading ? (
+                  <ActivityIndicator color="#000000" size="small" />
+                ) : (
+                  <Text style={styles.goButtonText}>Go</Text>
+                )}
               </Pressable>
             </View>
           </KeyboardAvoidingView>
 
-          <Text style={styles.inputHint}>Works with full links, short `redd.it` links, `/r/.../s/...`, or just the post ID.</Text>
+          <Text style={styles.inputHint}>
+            Works with full links, short `redd.it` links, `/r/.../s/...`, or just the post ID.
+          </Text>
 
           <View style={styles.metaRow}>
             <Text style={styles.metaChip}>Voice {voicePreference}</Text>
@@ -203,6 +650,165 @@ export default function HomeScreen() {
           {activeErrorMessage ? <Text style={styles.errorText}>{activeErrorMessage}</Text> : null}
         </View>
 
+        {featureFlags.gr02Enabled ? renderHotStoriesSection() : null}
+
+        {featureFlags.gr09Enabled ? (
+          <View style={styles.searchSection}>
+            <SectionHeader title="Search Stories" />
+            <View style={styles.searchControls}>
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Search by story title"
+                placeholderTextColor={palette.textMuted}
+                value={searchFilters.query}
+                onChangeText={(query) => {
+                  setSearchFilters((current) => ({
+                    ...current,
+                    query,
+                  }));
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <TextInput
+                style={styles.searchInput}
+                placeholder="Optional subreddit (e.g. r/technology)"
+                placeholderTextColor={palette.textMuted}
+                value={searchFilters.subreddit}
+                onChangeText={(subreddit) => {
+                  setSearchFilters((current) => ({
+                    ...current,
+                    subreddit,
+                  }));
+                }}
+                autoCapitalize="none"
+                autoCorrect={false}
+              />
+              <View style={styles.sortToggleRow}>
+                <Pressable
+                  style={[
+                    styles.sortToggleButton,
+                    searchFilters.sort === "best" ? styles.sortToggleButtonActive : null,
+                  ]}
+                  onPress={() => {
+                    setSearchFilters((current) => ({
+                      ...current,
+                      sort: "best",
+                    }));
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.sortToggleLabel,
+                      searchFilters.sort === "best" ? styles.sortToggleLabelActive : null,
+                    ]}
+                  >
+                    Best
+                  </Text>
+                </Pressable>
+                <Pressable
+                  style={[
+                    styles.sortToggleButton,
+                    searchFilters.sort === "hot" ? styles.sortToggleButtonActive : null,
+                  ]}
+                  onPress={() => {
+                    setSearchFilters((current) => ({
+                      ...current,
+                      sort: "hot",
+                    }));
+                  }}
+                >
+                  <Text
+                    style={[
+                      styles.sortToggleLabel,
+                      searchFilters.sort === "hot" ? styles.sortToggleLabelActive : null,
+                    ]}
+                  >
+                    Hot
+                  </Text>
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.quotaStrip}>
+              <View style={styles.quotaHeaderRow}>
+                <Text style={styles.quotaTitle}>Search quota</Text>
+                <Pressable
+                  style={[
+                    styles.quotaRefreshButton,
+                    isRefreshingSearchQuota ? styles.quotaRefreshButtonDisabled : null,
+                  ]}
+                  onPress={handleRefreshSearchQuota}
+                  disabled={isRefreshingSearchQuota}
+                >
+                  {isRefreshingSearchQuota ? (
+                    <ActivityIndicator size="small" color={palette.accent} />
+                  ) : (
+                    <Text style={styles.quotaRefreshButtonLabel}>Refresh</Text>
+                  )}
+                </Pressable>
+              </View>
+              <Text style={styles.quotaBody}>
+                {activeSearchQuota
+                  ? `Remaining ${activeSearchQuota.remaining} / ${activeSearchQuota.dailyLimit} · resets ${toResetLabel(activeSearchQuota.resetAt)}`
+                  : "Quota unavailable right now. Refresh quota and try again."}
+              </Text>
+              {searchQuotaErrorMessage ? <Text style={styles.quotaErrorText}>{searchQuotaErrorMessage}</Text> : null}
+            </View>
+
+            {searchState.loading ? (
+              <View style={styles.loadingBlock}>
+                <ActivityIndicator size="small" color={palette.accent} />
+                <Text style={styles.blockHint}>Searching…</Text>
+              </View>
+            ) : null}
+
+            {requiresMoreSearchInput ? (
+              <Text style={styles.blockHint}>Type at least {SEARCH_MIN_QUERY_LENGTH} characters to search.</Text>
+            ) : null}
+
+            {searchErrorMessage ? <Text style={styles.errorText}>{searchErrorMessage}</Text> : null}
+            {searchActionMessage ? <Text style={styles.searchActionText}>{searchActionMessage}</Text> : null}
+            {searchErrorMessage && canRetrySearch ? (
+              <Pressable style={styles.searchRetryButton} onPress={handleRetrySearch}>
+                <Text style={styles.searchRetryButtonLabel}>Retry search</Text>
+              </Pressable>
+            ) : null}
+
+            {!searchState.loading &&
+            searchState.ready &&
+            searchResults.length === 0 &&
+            !searchErrorMessage &&
+            !requiresMoreSearchInput ? (
+              <Text style={styles.blockHint}>No stories matched this search yet.</Text>
+            ) : null}
+
+            {searchResults.map((candidate) => {
+              const listenLabel = candidate.episode ? "Listen" : "Generate";
+              return (
+                <View key={`${candidate.redditUrl}-${candidate.sourcePostId ?? "no-id"}`} style={styles.searchResultCard}>
+                  <View style={styles.searchResultText}>
+                    <Text style={styles.searchResultTitle} numberOfLines={2}>
+                      {candidate.title}
+                    </Text>
+                    <Text style={styles.searchResultMeta}>
+                      {trimSubredditLabel(candidate.subreddit)} · {candidate.episode ? "Cached audio" : "No cache yet"}
+                    </Text>
+                  </View>
+                  <Pressable
+                    style={styles.searchResultAction}
+                    onPress={() => {
+                      void handleGenerateFromSearch(candidate);
+                    }}
+                  >
+                    <Text style={styles.searchResultActionLabel}>{listenLabel}</Text>
+                  </Pressable>
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+
         {currentEpisode ? (
           <View style={styles.nowPlayingCard}>
             <View style={styles.nowPlayingTextWrap}>
@@ -211,24 +817,24 @@ export default function HomeScreen() {
                 {truncateTitle(currentEpisode.title)}
               </Text>
             </View>
-          <View style={styles.nowPlayingActions}>
-            <Pressable style={styles.nowPlayingButton} onPress={() => router.push("/player")}>
-              <Text style={styles.nowPlayingButtonText}>Open</Text>
-            </Pressable>
-            <Pressable
-              style={[styles.nowPlayingButton, isSaving ? styles.nowPlayingButtonDisabled : null]}
-              onPress={() => {
-                if (isAnonymous) {
-                  router.push("/settings");
-                  return;
-                }
-                void saveCurrentEpisode(currentEpisode.id);
-              }}
-              disabled={isSaving}
-            >
-              <Text style={styles.nowPlayingButtonText}>{isAnonymous ? "Sign in" : isSaving ? "Saving…" : "Save"}</Text>
-            </Pressable>
-          </View>
+            <View style={styles.nowPlayingActions}>
+              <Pressable style={styles.nowPlayingButton} onPress={() => router.push("/player")}>
+                <Text style={styles.nowPlayingButtonText}>Open</Text>
+              </Pressable>
+              <Pressable
+                style={[styles.nowPlayingButton, isSaving ? styles.nowPlayingButtonDisabled : null]}
+                onPress={() => {
+                  if (isAnonymous) {
+                    navigateToAccountFlow();
+                    return;
+                  }
+                  void saveCurrentEpisode(currentEpisode.id);
+                }}
+                disabled={isSaving}
+              >
+                <Text style={styles.nowPlayingButtonText}>{isAnonymous ? "Sign in" : isSaving ? "Saving…" : "Save"}</Text>
+              </Pressable>
+            </View>
           </View>
         ) : null}
 
@@ -243,10 +849,14 @@ export default function HomeScreen() {
             <Text style={styles.blockHint}>No saved stories yet.</Text>
           ) : (
             recentEpisodes.slice(0, 6).map((episode) => (
-              <HomeTrackRow key={episode.id} episode={episode} onPlay={() => {
-                setCurrentEpisode(episode);
-                router.push("/player");
-              }} />
+              <HomeTrackRow
+                key={episode.id}
+                episode={episode}
+                onPlay={() => {
+                  setCurrentEpisode(episode);
+                  router.push("/player");
+                }}
+              />
             ))
           )}
         </View>
@@ -269,34 +879,18 @@ export default function HomeScreen() {
           )}
         </ScrollView>
 
-        <SectionHeader
-          title="Hot Stories"
-          onPressMore={() => {
-            router.push("/hot-stories");
-          }}
-        />
-        <ScrollView horizontal contentContainerStyle={styles.horizontalList} showsHorizontalScrollIndicator={false}>
-          {isRefreshingStories ? (
-            <View style={styles.loadingBlock}>
-              <ActivityIndicator size="small" color={palette.accent} />
-              <Text style={styles.blockHint}>Refreshing…</Text>
-            </View>
-          ) : hotStories.length === 0 ? (
-            <Text style={styles.blockHint}>No weekly picks published yet.</Text>
-          ) : (
-            hotStories.map((story) => (
-              <AlbumCard
-                key={story.id}
-                title={story.title}
-                subtitle={story.subtitle}
-                imageUrl={story.subredditIconUrl}
-                size={128}
-                onPress={() => router.push("/hot-stories")}
-              />
-            ))
-          )}
-        </ScrollView>
+        {!featureFlags.gr02Enabled ? renderHotStoriesSection() : null}
       </ScrollView>
+
+      {loading && (
+        <View style={styles.loadingOverlay}>
+          <View style={styles.loadingCard}>
+            <ActivityIndicator size="large" color={palette.accent} />
+            <Text style={styles.loadingTitle}>Generating Audio</Text>
+            <Text style={styles.loadingStatus}>{statusMessage}</Text>
+          </View>
+        </View>
+      )}
 
       <MiniPlayer bottomInset={insets.bottom} />
     </View>
@@ -384,6 +978,9 @@ const createStyles = (palette: AppPalette) =>
       justifyContent: "space-between",
       marginBottom: spacing.md,
     },
+    headerNoBadge: {
+      justifyContent: "flex-start",
+    },
     greeting: {
       color: palette.textPrimary,
       fontSize: 28,
@@ -407,6 +1004,57 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textPrimary,
       fontSize: 12,
       fontWeight: "800",
+    },
+    authCtaSection: {
+      backgroundColor: palette.surface,
+      borderRadius: 14,
+      marginBottom: spacing.md,
+      padding: spacing.md,
+    },
+    authCtaTitle: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontWeight: "700",
+    },
+    authCtaBody: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      marginTop: spacing.xxs,
+    },
+    authCtaActionRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    authCtaPrimaryButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 10,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.sm,
+    },
+    authCtaPrimaryButtonLabel: {
+      color: "#000000",
+      fontSize: 13,
+      fontWeight: "800",
+    },
+    authCtaSecondaryButton: {
+      alignItems: "center",
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.sm,
+    },
+    authCtaSecondaryButtonLabel: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: "700",
     },
     createSection: {
       backgroundColor: palette.surfaceElevated,
@@ -471,6 +1119,37 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 12,
       marginTop: spacing.sm,
     },
+    loadingOverlay: {
+      ...StyleSheet.absoluteFillObject,
+      alignItems: "center",
+      backgroundColor: "rgba(0,0,0,0.5)",
+      justifyContent: "center",
+      zIndex: 1000,
+    },
+    loadingCard: {
+      alignItems: "center",
+      backgroundColor: palette.surface,
+      borderRadius: 20,
+      gap: spacing.md,
+      padding: spacing.xl,
+      shadowColor: "#000",
+      shadowOffset: { height: 4, width: 0 },
+      shadowOpacity: 0.3,
+      shadowRadius: 8,
+      width: "80%",
+    },
+    loadingTitle: {
+      color: palette.textPrimary,
+      fontSize: 18,
+      fontWeight: "800",
+      textAlign: "center",
+    },
+    loadingStatus: {
+      color: palette.textSecondary,
+      fontSize: 14,
+      fontWeight: "500",
+      textAlign: "center",
+    },
     inputHint: {
       color: palette.textMuted,
       fontSize: 12,
@@ -481,6 +1160,165 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 12,
       marginTop: spacing.xs,
+    },
+    searchSection: {
+      backgroundColor: palette.surface,
+      borderRadius: 16,
+      marginBottom: spacing.md,
+      paddingBottom: spacing.sm,
+      paddingTop: spacing.xs,
+    },
+    searchControls: {
+      gap: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.xs,
+    },
+    searchInput: {
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      color: palette.textPrimary,
+      fontSize: 14,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    sortToggleRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+    },
+    sortToggleButton: {
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    sortToggleButtonActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+    },
+    sortToggleLabel: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    sortToggleLabelActive: {
+      color: palette.textPrimary,
+    },
+    quotaStrip: {
+      backgroundColor: palette.accentMuted,
+      borderRadius: 12,
+      marginHorizontal: spacing.md,
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    quotaHeaderRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    quotaRefreshButton: {
+      alignItems: "center",
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 30,
+      minWidth: 88,
+      paddingHorizontal: spacing.sm,
+    },
+    quotaRefreshButtonDisabled: {
+      opacity: 0.7,
+    },
+    quotaRefreshButtonLabel: {
+      color: palette.textPrimary,
+      fontSize: 11,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
+    quotaTitle: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
+    quotaBody: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      marginTop: spacing.xxs,
+    },
+    quotaErrorText: {
+      color: palette.danger,
+      fontSize: 12,
+      marginTop: spacing.xxs,
+    },
+    searchActionText: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      marginTop: spacing.xxs,
+      paddingHorizontal: spacing.md,
+    },
+    searchRetryButton: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      marginTop: spacing.xs,
+      marginLeft: spacing.md,
+      minHeight: 36,
+      paddingHorizontal: spacing.sm,
+      justifyContent: "center",
+    },
+    searchRetryButtonLabel: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    searchResultCard: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderTopWidth: 1,
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginTop: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    searchResultText: {
+      flex: 1,
+      gap: spacing.xxs,
+    },
+    searchResultTitle: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    searchResultMeta: {
+      color: palette.textSecondary,
+      fontSize: 12,
+    },
+    searchResultAction: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 10,
+      justifyContent: "center",
+      minHeight: 36,
+      minWidth: 84,
+      paddingHorizontal: spacing.sm,
+    },
+    searchResultActionLabel: {
+      color: "#000000",
+      fontSize: 12,
+      fontWeight: "800",
+      textTransform: "uppercase",
     },
     nowPlayingCard: {
       alignItems: "center",

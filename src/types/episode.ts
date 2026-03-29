@@ -1,6 +1,6 @@
 export type CacheStatus = "hit" | "miss";
 
-export type VoiceId = "Puck" | "Nova" | "Sage" | "Aoede" | "Charon" | "Kore" | (string & {});
+export type VoiceId = "Puck" | "Kore" | "Lapetus" | "Sulafat" | "Umbriel" | (string & {});
 
 export interface Episode {
   id: string;
@@ -24,9 +24,11 @@ export interface EpisodeSummary {
   title: string;
   subreddit: string;
   audioUrl: string;
+  audioMimeType: string;
   durationSeconds: number | null;
   voiceId: VoiceId;
   generationModel: string;
+  generationPromptVersion: string;
   createdAt: string;
 }
 

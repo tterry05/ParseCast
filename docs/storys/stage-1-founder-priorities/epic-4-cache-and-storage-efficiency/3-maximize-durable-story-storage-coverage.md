@@ -6,7 +6,7 @@
 - Priority: 3 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-04
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a listener revisiting older stories, I want as many prior stories as possible to remain available, so that I can replay stories without frequent regeneration.

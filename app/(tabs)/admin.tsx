@@ -2,6 +2,7 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { OPERATIONS_FLAGS } from "@/src/config";
 import { AdminService } from "@/src/services";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
@@ -40,6 +41,18 @@ const ttsModelOptions: GeminiModelOption[] = [
   { id: "gemini-2.5-flash-tts", label: "Gemini 2.5 Flash TTS", rpm: 3, tpm: 10_000, rpd: 10 },
 ];
 
+const manualPickTemplate = JSON.stringify(
+  [
+    { rank: 1, episodeId: "", title: "Story title", subreddit: "r/example", reason: "Why this is pick #1" },
+    { rank: 2, episodeId: "", title: "Story title", subreddit: "r/example", reason: "Why this is pick #2" },
+    { rank: 3, episodeId: "", title: "Story title", subreddit: "r/example", reason: "Why this is pick #3" },
+    { rank: 4, episodeId: "", title: "Story title", subreddit: "r/example", reason: "Why this is pick #4" },
+    { rank: 5, episodeId: "", title: "Story title", subreddit: "r/example", reason: "Why this is pick #5" },
+  ],
+  null,
+  2
+);
+
 function formatRateLimit(value: number): string {
   if (value >= 1_000_000) {
     return `${Math.round(value / 1_000_000)}M`;
@@ -71,6 +84,7 @@ export default function AdminScreen() {
   const [geminiTextModel, setGeminiTextModel] = useState(recommendedModelPreset.textModel);
   const [geminiTtsModel, setGeminiTtsModel] = useState(recommendedModelPreset.ttsModel);
   const [latestRunId, setLatestRunId] = useState<string>("");
+  const [manualPicksPayload, setManualPicksPayload] = useState<string>(manualPickTemplate);
 
   const run = async (action: () => Promise<void>) => {
     try {
@@ -254,10 +268,10 @@ export default function AdminScreen() {
               const candidateCount = typeof result.data.candidateCount === "number" ? result.data.candidateCount : null;
               if (runId) {
                 setLatestRunId(runId);
-                if (candidateCount !== null) {
+                if (candidateCount !== null && candidateCount > 0) {
                   setStatusMessage(`Curation run triggered (${runId}) with ${candidateCount} candidates.`);
                 } else {
-                  setStatusMessage(`Curation run triggered (${runId}).`);
+                  setStatusMessage(`Manual curation run ready (${runId}). Provide manual picks JSON, then publish.`);
                 }
               } else {
                 setStatusMessage("Curation run triggered.");
@@ -280,21 +294,61 @@ export default function AdminScreen() {
           disabled={latestRunId.trim().length === 0}
           onPress={() =>
             void run(async () => {
-              const result = await adminService.publishCuration({ runId: latestRunId.trim() });
+              const normalizedRunId = latestRunId.trim();
+              const { picks } = adminService.validateManualPicksPayload(manualPicksPayload);
+              const result = await adminService.publishCuration({
+                runId: normalizedRunId,
+                picks,
+              });
               if (result.error) {
                 throw new Error(result.error.detail ?? result.error.title);
               }
-              setStatusMessage("Weekly picks published.");
+              setStatusMessage("Weekly picks published from manual picks payload.");
             })
           }
         >
           <Text style={ui.primaryButtonText}>Publish Weekly Picks</Text>
         </Pressable>
+        <Text style={styles.subSectionTitle}>Manual Picks JSON</Text>
+        <Text style={ui.bodyText} selectable>
+          Provide exactly 5 picks with unique ranks 1-5. Each pick needs a reason, and either:
+          {"\n"}- episodeId (title/subreddit can be derived), or{"\n"}- title + subreddit + reason.
+        </Text>
+        <TextInput
+          style={[ui.input, styles.multilineInput]}
+          value={manualPicksPayload}
+          onChangeText={setManualPicksPayload}
+          autoCapitalize="none"
+          multiline
+          textAlignVertical="top"
+          placeholder="Manual picks JSON array"
+          placeholderTextColor={palette.textMuted}
+        />
         <Pressable
           style={ui.secondaryButton}
           onPress={() =>
             void run(async () => {
-              const result = await adminService.updateFeatureFlag({ key: "hot_stories_enabled", enabled: true });
+              const { picks } = adminService.validateManualPicksPayload(manualPicksPayload);
+              setStatusMessage(`Manual picks payload valid. ${picks.length} picks ready for publish.`);
+            })
+          }
+        >
+          <Text style={ui.secondaryButtonText}>Validate Manual Picks JSON</Text>
+        </Pressable>
+        <Pressable
+          style={ui.secondaryButton}
+          onPress={() => {
+            setManualPicksPayload(manualPickTemplate);
+            setStatusMessage("Manual picks template restored.");
+          }}
+        >
+          <Text style={ui.secondaryButtonText}>Reset Manual Picks Template</Text>
+        </Pressable>
+        <Pressable
+          style={ui.secondaryButton}
+          onPress={() =>
+            void run(async () => {
+              const result = await adminService.updateFeatureFlag({ key: OPERATIONS_FLAGS.hotStoriesEnabled, enabled: true });
               if (result.error) {
                 throw new Error(result.error.detail ?? result.error.title);
               }
@@ -386,6 +440,9 @@ const createStyles = (palette: AppPalette) =>
     optionMeta: {
       color: palette.textSecondary,
       fontSize: 12,
+    },
+    multilineInput: {
+      minHeight: 220,
     },
     buttonDanger: {
       alignItems: "center",

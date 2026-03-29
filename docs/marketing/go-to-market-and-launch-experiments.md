@@ -1,8 +1,8 @@
-# PostCast GTM Plan, Budget Model & Launch Experiments
+# ParseCast GTM Plan, Budget Model & Launch Experiments
 
 ## 1) 90-day objective
 
-Launch a repeatable acquisition + activation system for PostCast that proves:
+Launch a repeatable acquisition + activation system for ParseCast that proves:
 
 1. Which audience + message combo yields the best install-to-first-generation conversion.
 2. Which channels can scale while maintaining acceptable CAC.

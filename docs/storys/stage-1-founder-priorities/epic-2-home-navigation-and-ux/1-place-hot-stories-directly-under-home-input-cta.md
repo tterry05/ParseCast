@@ -6,7 +6,7 @@
 - Priority: 1 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-02
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a home-screen user, I want Hot Stories to appear right under the Reddit URL input, so that discovery is immediate without extra navigation.

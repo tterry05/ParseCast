@@ -12,7 +12,7 @@ Get ThreadCast premium features up and running in 10 minutes.
 ## Step 1: Install Dependencies (2 minutes)
 
 ```bash
-cd /path/to/PostCast
+cd /path/to/ParseCast
 npm install
 ```
 

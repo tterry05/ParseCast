@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
-import { getConfigValue } from "../_shared/config.ts";
+import { getConfigValue, getFeatureFlagValue } from "../_shared/config.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import {
   createRequestLogger,
@@ -11,12 +11,47 @@ import {
   sanitizeUrl,
   type RequestLogger,
 } from "../_shared/log.ts";
-import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
+import { normalizeRedditUrl, type NormalizedRedditUrl } from "../_shared/reddit-url.ts";
 
 interface GenerateAudioRequest {
-  redditUrl: string;
+  redditUrl?: string;
+  reddit?: {
+    canonicalUrl: string;
+    title: string;
+    body: string;
+    author?: string;
+    subreddit?: string;
+    sourcePostId?: string;
+    mediaHints?: {
+      mediaType?: "self" | "image" | "video" | "link" | "gallery" | "unknown";
+      hasMedia?: boolean;
+      hasImage?: boolean;
+      hasVideo?: boolean;
+      isNsfw?: boolean;
+      domain?: string;
+      outboundUrl?: string;
+    };
+  };
   voiceId?: string;
   requestId?: string;
+}
+
+interface ValidatedRedditPayload {
+  canonicalUrl: string;
+  title: string;
+  body: string;
+  author: string;
+  subreddit: string;
+  sourcePostId: string | null;
+  mediaHints: {
+    mediaType: "self" | "image" | "video" | "link" | "gallery" | "unknown";
+    hasMedia: boolean;
+    hasImage: boolean;
+    hasVideo: boolean;
+    isNsfw: boolean;
+    domain: string | null;
+    outboundUrl: string | null;
+  };
 }
 
 interface QuotaReservationResult {
@@ -44,17 +79,32 @@ interface QuotaReservationRpcRow {
   counted_as_usage?: boolean;
 }
 
+type CacheProvenance =
+  | "exact_voice_hit"
+  | "fallback_voice_hit"
+  | "variant_generated"
+  | "canonical_generated"
+  | "archive_miss_regenerated";
+
+type StorageTier = "hot" | "warm" | "archive";
+
 interface EpisodeSuccessResponse {
   success: true;
   cache: "hit" | "miss";
+  resolvedReddit: {
+    canonicalUrl: string;
+    redditUrlHash: string;
+  };
   episode: {
     id: string;
     title: string;
     subreddit: string;
     audioUrl: string;
+    audioMimeType: string;
     durationSeconds: number | null;
     voiceId: string;
     generationModel: string;
+    generationPromptVersion: string;
     createdAt: string;
   };
   usage: {
@@ -68,6 +118,15 @@ interface EpisodeSuccessResponse {
     requestedVoiceId: string;
     selectedVoiceId: string;
     voiceOverriddenByCache: boolean;
+  };
+  cacheProvenance: {
+    result: CacheProvenance;
+    requestedVoiceId: string;
+    selectedVoiceId: string;
+    hadExistingStory: boolean;
+    storageTier: StorageTier;
+    storageBucket: string;
+    storagePath: string | null;
   };
 }
 
@@ -86,20 +145,119 @@ interface EpisodeRecord {
   generation_model: string;
   generation_prompt_version: string;
   content_fingerprint: string | null;
+  storage_tier: StorageTier;
+  storage_bucket: string;
+  storage_path: string | null;
+  cache_provenance: CacheProvenance;
+  variant_generation_reason: string | null;
   cache_hit_count: number;
+  last_accessed_at: string;
+  last_cache_hit_at: string | null;
   created_at: string;
 }
 
-interface RedditPostPayload {
+function toEpisodeSummaryRecord(params: {
+  canonicalUrl: string;
+  redditUrlHash: string;
+  subreddit: string;
   title: string;
-  author: string | null;
-  postId: string | null;
-  body: string;
+  sourcePostId: string | null;
+  sourceAuthor: string | null;
+  audioUrl: string;
+  audioMimeType: string;
+  durationSeconds: number | null;
+  voiceId: string;
+  generationModel: string;
+  generationPromptVersion: string;
+  contentFingerprint: string | null;
+  storageTier: StorageTier;
+  storageBucket: string;
+  storagePath: string | null;
+  cacheProvenance: CacheProvenance;
+  variantGenerationReason: string | null;
+  cacheHitCount: number;
+  lastAccessedAt: string;
+  lastCacheHitAt: string | null;
+  createdAt: string;
+  id: string;
+}): EpisodeRecord {
+  return {
+    id: params.id,
+    reddit_url: params.canonicalUrl,
+    reddit_url_hash: params.redditUrlHash,
+    subreddit: params.subreddit,
+    title: params.title,
+    source_post_id: params.sourcePostId,
+    source_author: params.sourceAuthor,
+    audio_url: params.audioUrl,
+    audio_mime_type: params.audioMimeType,
+    duration_seconds: params.durationSeconds,
+    voice_id: params.voiceId,
+    generation_model: params.generationModel,
+    generation_prompt_version: params.generationPromptVersion,
+    content_fingerprint: params.contentFingerprint,
+    storage_tier: params.storageTier,
+    storage_bucket: params.storageBucket,
+    storage_path: params.storagePath,
+    cache_provenance: params.cacheProvenance,
+    variant_generation_reason: params.variantGenerationReason,
+    cache_hit_count: params.cacheHitCount,
+    last_accessed_at: params.lastAccessedAt,
+    last_cache_hit_at: params.lastCacheHitAt,
+    created_at: params.createdAt,
+  };
 }
 
-interface RedditJsonFetchCandidate {
-  label: string;
-  url: string;
+function buildSuccessResponse(params: {
+  cache: "hit" | "miss";
+  canonicalUrl: string;
+  redditUrlHash: string;
+  episode: EpisodeRecord;
+  usage: {
+    usedToday: number;
+    dailyLimit: number;
+    remaining: number;
+    resetAt: string;
+  };
+  cachePolicy: {
+    mode: "return_cached_any_voice" | "match_requested_voice" | "prefer_requested_voice_with_budget_guard";
+    requestedVoiceId: string;
+    selectedVoiceId: string;
+    voiceOverriddenByCache: boolean;
+  };
+  cacheProvenance: {
+    result: CacheProvenance;
+    requestedVoiceId: string;
+    selectedVoiceId: string;
+    hadExistingStory: boolean;
+    storageTier: StorageTier;
+    storageBucket: string;
+    storagePath: string | null;
+  };
+}): EpisodeSuccessResponse {
+  return {
+    success: true,
+    cache: params.cache,
+    resolvedReddit: {
+      canonicalUrl: params.canonicalUrl,
+      redditUrlHash: params.redditUrlHash,
+    },
+    episode: {
+      id: params.episode.id,
+      title: params.episode.title,
+      subreddit: params.episode.subreddit,
+      audioUrl: params.episode.audio_url,
+      audioMimeType: params.episode.audio_mime_type,
+      durationSeconds: params.episode.duration_seconds,
+      voiceId: params.episode.voice_id,
+      generationModel: params.episode.generation_model,
+      generationPromptVersion: params.episode.generation_prompt_version,
+      createdAt: params.episode.created_at,
+    },
+    usage: params.usage,
+    cachePolicy: params.cachePolicy,
+    cacheProvenance: params.cacheProvenance,
+  };
 }
 
 interface GeminiAudioPayload {
@@ -107,12 +265,37 @@ interface GeminiAudioPayload {
   bytes: Uint8Array;
 }
 
+interface GeminiInlineData {
+  data?: string;
+  mimeType?: string;
+}
+
+interface GeminiPart {
+  text?: string;
+  inlineData?: GeminiInlineData;
+}
+
+interface GeminiContent {
+  parts?: GeminiPart[];
+}
+
+interface GeminiCandidate {
+  content?: GeminiContent;
+  finishReason?: string;
+}
+
+interface GeminiGenerateContentResponse {
+  candidates?: GeminiCandidate[];
+}
+
 const FUNCTION_NAME = "generate-audio";
+const DEFAULT_GEMINI_TEXT_MODEL = "gemini-3.1-flash-lite";
 const DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
-const PROMPT_VERSION = "v1";
+const PROMPT_VERSION = "v2";
 const DEFAULT_VOICE = "Puck";
+const DEFAULT_STORAGE_BUCKET = "audio_cache";
 const RESPONSE_PREVIEW_LIMIT = 800;
-const REDDIT_FETCH_USER_AGENT = "Mozilla/5.0 (compatible; PostCastEdge/1.0; +https://postcast.app)";
+
 const UPSTREAM_DIAGNOSTIC_HEADERS = [
   "retry-after",
   "x-ratelimit-limit",
@@ -233,257 +416,219 @@ async function sha256Hex(input: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-function extractPostIdFromCanonicalUrl(canonicalUrl: string): string | null {
-  try {
-    const parsed = new URL(canonicalUrl);
-    const pathSegments = parsed.pathname
-      .split("/")
-      .map((segment) => segment.trim())
-      .filter((segment) => segment.length > 0);
-    const commentsIndex = pathSegments.findIndex((segment) => segment.toLowerCase() === "comments");
-    if (commentsIndex < 0) {
-      return null;
-    }
-    const postId = pathSegments[commentsIndex + 1];
-    if (!postId || !/^[a-z0-9]{3,32}$/i.test(postId)) {
-      return null;
-    }
-    return postId.toLowerCase();
-  } catch {
-    return null;
-  }
-}
-
-function buildRedditJsonFetchCandidates(canonicalUrl: string): RedditJsonFetchCandidate[] {
-  const normalizedCanonicalUrl = canonicalUrl.endsWith("/") ? canonicalUrl.slice(0, -1) : canonicalUrl;
-  const candidates: RedditJsonFetchCandidate[] = [
-    {
-      label: "canonical-json-raw",
-      url: `${normalizedCanonicalUrl}.json?raw_json=1`,
-    },
-    {
-      label: "canonical-json",
-      url: `${normalizedCanonicalUrl}.json`,
-    },
+function buildGeminiContextLines(redditPost: ValidatedRedditPayload): string[] {
+  const contextLines = [
+    `Title: ${redditPost.title}`,
+    `Subreddit: ${redditPost.subreddit}`,
+    `Author: u/${redditPost.author}`,
+    `Canonical URL: ${redditPost.canonicalUrl}`,
   ];
 
-  try {
-    const oldRedditJsonUrl = new URL(`${normalizedCanonicalUrl}.json?raw_json=1`);
-    oldRedditJsonUrl.hostname = "old.reddit.com";
-    candidates.push({
-      label: "old-reddit-json-raw",
-      url: oldRedditJsonUrl.toString(),
-    });
-  } catch {
-    // Keep the baseline candidates if URL reconstruction fails.
+  if (redditPost.mediaHints.mediaType !== "unknown") {
+    contextLines.push(`Media type: ${redditPost.mediaHints.mediaType}`);
+  }
+  if (redditPost.mediaHints.hasMedia) {
+    contextLines.push("Media present: yes");
+  }
+  if (redditPost.mediaHints.hasImage) {
+    contextLines.push("Contains image content: yes");
+  }
+  if (redditPost.mediaHints.hasVideo) {
+    contextLines.push("Contains video content: yes");
+  }
+  if (redditPost.mediaHints.isNsfw) {
+    contextLines.push("NSFW: yes");
+  }
+  if (redditPost.mediaHints.domain) {
+    contextLines.push(`Linked domain: ${redditPost.mediaHints.domain}`);
+  }
+  if (redditPost.mediaHints.outboundUrl) {
+    contextLines.push(`Linked URL: ${redditPost.mediaHints.outboundUrl}`);
   }
 
-  const postId = extractPostIdFromCanonicalUrl(canonicalUrl);
-  if (postId) {
-    candidates.push(
-      {
-        label: "www-by-id-raw",
-        url: `https://www.reddit.com/by_id/t3_${postId}/.json?raw_json=1`,
-      },
-      {
-        label: "api-comments-raw",
-        url: `https://api.reddit.com/comments/${postId}?raw_json=1`,
-      },
-      {
-        label: "api-info-raw",
-        url: `https://api.reddit.com/api/info?id=t3_${postId}&raw_json=1`,
+  return contextLines;
+}
+
+function buildGeminiTranscriptPrompt(redditPost: ValidatedRedditPayload): string {
+  const contextLines = buildGeminiContextLines(redditPost);
+  return [
+    "You are a podcast scriptwriter for ParseCast.",
+    "Write a concise, spoken-word transcript for one narrator based only on the Reddit context provided.",
+    "Return transcript text only. No markdown, no bullets, no labels, and no stage directions.",
+    "Keep it factual, avoid invented details, and acknowledge uncertainty when context is missing.",
+    "Target 120-180 words with natural punctuation and sentence rhythm suitable for TTS narration.",
+    "",
+    "Post context:",
+    ...contextLines,
+    "",
+    "Post body (verbatim source):",
+    redditPost.body,
+  ].join("\n");
+}
+
+function buildGeminiTtsPrompt(transcript: string): string {
+  return [
+    "Convert the transcript below into podcast narration audio.",
+    "Only speak the TRANSCRIPT section exactly as written.",
+    "Do not add intros, labels, markdown, or extra commentary.",
+    "",
+    "# AUDIO PROFILE",
+    "Single-speaker ParseCast host with clear, warm delivery.",
+    "",
+    "### DIRECTOR'S NOTES",
+    "Style: Conversational, engaging, and factual.",
+    "Pacing: Medium pace with natural pauses at punctuation.",
+    "Tone: Calm confidence with empathetic emphasis on key moments.",
+    "",
+    "#### TRANSCRIPT",
+    transcript,
+  ].join("\n");
+}
+
+function extractGeminiTextCandidate(payload: GeminiGenerateContentResponse): string | null {
+  const candidateParts = payload.candidates?.[0]?.content?.parts ?? [];
+  const rawText = candidateParts
+    .map((part) => (typeof part.text === "string" ? part.text.trim() : ""))
+    .filter((part) => part.length > 0)
+    .join("\n")
+    .trim();
+
+  if (rawText.length === 0) {
+    return null;
+  }
+
+  const fencedMatch = rawText.match(/^```(?:[\w-]+)?\s*([\s\S]*?)\s*```$/);
+  const normalized = fencedMatch ? fencedMatch[1].trim() : rawText;
+  return normalized.length > 0 ? normalized : null;
+}
+
+async function callGeminiTranscript(
+  geminiApiKey: string,
+  redditPost: ValidatedRedditPayload,
+  textModel: string,
+  logger: RequestLogger
+): Promise<string> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${textModel}:generateContent?key=${geminiApiKey}`;
+  const promptText = buildGeminiTranscriptPrompt(redditPost);
+  const startedAt = performance.now();
+  logger.info("gemini-text-call-start", {
+    url: sanitizeUrl(url),
+    targetHost: (() => {
+      try {
+        return new URL(url).host;
+      } catch {
+        return "invalid-url";
       }
-    );
-  }
+    })(),
+    method: "POST",
+    textModel,
+    promptLength: promptText.length,
+    postBodyLength: redditPost.body.length,
+    subreddit: redditPost.subreddit,
+  });
 
-  const dedupedByUrl = new Map<string, RedditJsonFetchCandidate>();
-  for (const candidate of candidates) {
-    if (!dedupedByUrl.has(candidate.url)) {
-      dedupedByUrl.set(candidate.url, candidate);
-    }
-  }
-  return [...dedupedByUrl.values()];
-}
+  const requestBody = {
+    contents: [
+      {
+        parts: [
+          {
+            text: promptText,
+          },
+        ],
+      },
+    ],
+  };
 
-function extractPostDataFromListingCandidate(candidate: unknown): Record<string, unknown> | null {
-  if (!candidate || typeof candidate !== "object" || !("data" in candidate)) {
-    return null;
-  }
-  const listingData = (candidate as { data?: unknown }).data;
-  if (!listingData || typeof listingData !== "object" || !("children" in listingData)) {
-    return null;
-  }
-  const children = (listingData as { children?: unknown }).children;
-  if (!Array.isArray(children)) {
-    return null;
-  }
-
-  for (const child of children) {
-    if (!child || typeof child !== "object" || !("data" in child)) {
-      continue;
-    }
-    const childData = (child as { data?: unknown }).data;
-    if (childData && typeof childData === "object") {
-      return childData as Record<string, unknown>;
-    }
-  }
-
-  return null;
-}
-
-function extractRedditPostFromPayload(payload: unknown): RedditPostPayload | null {
-  const listingCandidates = Array.isArray(payload) ? payload : [payload];
-  for (const listingCandidate of listingCandidates) {
-    const post = extractPostDataFromListingCandidate(listingCandidate);
-    if (!post) {
-      continue;
-    }
-
-    const title = typeof post.title === "string" ? post.title : "Untitled Reddit post";
-    const selfText = typeof post.selftext === "string" ? post.selftext : "";
-    const author = typeof post.author === "string" ? post.author : null;
-    const postId = typeof post.id === "string" ? post.id : null;
-    const body = selfText.length > 0 ? selfText : title;
-
-    return {
-      title,
-      author,
-      postId,
-      body,
-    };
-  }
-
-  return null;
-}
-
-async function fetchRedditPost(canonicalUrl: string, logger: RequestLogger): Promise<RedditPostPayload> {
-  const candidates = buildRedditJsonFetchCandidates(canonicalUrl);
-  let sawRateLimit = false;
-  let lastFailureMessage: string | null = null;
-
-  for (const candidate of candidates) {
-    const startedAt = performance.now();
-    logger.info("reddit-fetch-start", {
-      url: sanitizeUrl(candidate.url),
-      targetHost: (() => {
-        try {
-          return new URL(candidate.url).host;
-        } catch {
-          return "invalid-url";
-        }
-      })(),
-      method: "GET",
-      candidate: candidate.label,
+  let response: Response;
+  try {
+    response = await fetch(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(requestBody),
     });
-
-    let response: Response;
-    try {
-      response = await fetch(candidate.url, {
-        headers: {
-          accept: "application/json",
-          "user-agent": REDDIT_FETCH_USER_AGENT,
-        },
-      });
-    } catch (error) {
-      logger.error("reddit-fetch-network-error", {
-        durationMs: elapsedMs(startedAt),
-        candidate: candidate.label,
-        error: errorToLog(error),
-      });
-      lastFailureMessage = "Reddit network request failed.";
-      continue;
-    }
-
-    const responsePreview = await readResponsePreview(response);
-    const contentType = response.headers.get("content-type");
-    const responseShape = classifyResponsePreview(contentType, responsePreview);
-    logger.info("reddit-fetch-response", {
+  } catch (error) {
+    logger.error("gemini-text-call-network-error", {
       durationMs: elapsedMs(startedAt),
-      candidate: candidate.label,
+      error: errorToLog(error),
+    });
+    throw new Error("Gemini transcript network request failed.");
+  }
+
+  const responsePreview = await readResponsePreview(response);
+  const contentType = response.headers.get("content-type");
+  const responseShape = classifyResponsePreview(contentType, responsePreview);
+  logger.info("gemini-text-call-response", {
+    durationMs: elapsedMs(startedAt),
+    status: response.status,
+    statusText: response.statusText,
+    ok: response.ok,
+    contentType,
+    responseShape,
+    diagnosticHeaders: pickDiagnosticHeaders(response.headers),
+    headers: sanitizeHeaders(response.headers),
+    responsePreview,
+  });
+
+  if (!response.ok) {
+    logger.error("gemini-text-call-non-ok", {
+      durationMs: elapsedMs(startedAt),
       status: response.status,
       statusText: response.statusText,
-      ok: response.ok,
-      contentType,
       responseShape,
       diagnosticHeaders: pickDiagnosticHeaders(response.headers),
-      headers: sanitizeHeaders(response.headers),
       responsePreview,
     });
-
-    if (!response.ok) {
-      logger.warn("reddit-fetch-non-ok", {
-        durationMs: elapsedMs(startedAt),
-        candidate: candidate.label,
-        status: response.status,
-        statusText: response.statusText,
-        responseShape,
-        diagnosticHeaders: pickDiagnosticHeaders(response.headers),
-        responsePreview,
-      });
-      if (response.status === 429) {
-        sawRateLimit = true;
-        lastFailureMessage = "Reddit rate limited the request (HTTP 429).";
-        continue;
-      }
-      if (response.status === 403 && responseShape === "html") {
-        lastFailureMessage = "Reddit blocked the edge request (HTTP 403, HTML challenge response).";
-        continue;
-      }
-      lastFailureMessage = `Reddit fetch failed (${response.status} ${response.statusText || "unknown"}).`;
-      continue;
+    if (response.status === 429) {
+      throw new Error("upstream-gemini-timeout");
     }
-
-    let payload: unknown;
-    try {
-      payload = await response.json();
-    } catch (error) {
-      logger.error("reddit-fetch-json-parse-failed", {
-        durationMs: elapsedMs(startedAt),
-        candidate: candidate.label,
-        error: errorToLog(error),
-      });
-      lastFailureMessage = "Reddit returned invalid JSON payload.";
-      continue;
+    if (response.status >= 500) {
+      throw new Error(`Gemini upstream error (${response.status}).`);
     }
+    throw new Error(`Gemini transcript request failed (${response.status} ${response.statusText || "unknown"}).`);
+  }
 
-    const parsedPost = extractRedditPostFromPayload(payload);
-    if (!parsedPost) {
-      logger.warn("reddit-fetch-parse-missing-post-data", {
-        durationMs: elapsedMs(startedAt),
-        candidate: candidate.label,
-        payloadKind: Array.isArray(payload) ? "array" : typeof payload,
-      });
-      lastFailureMessage = "Reddit returned JSON without post data.";
-      continue;
-    }
-
-    logger.info("reddit-fetch-parse-success", {
+  let payload: GeminiGenerateContentResponse;
+  try {
+    payload = await response.json() as GeminiGenerateContentResponse;
+  } catch (error) {
+    logger.error("gemini-text-call-json-parse-failed", {
       durationMs: elapsedMs(startedAt),
-      candidate: candidate.label,
-      titleLength: parsedPost.title.length,
-      usedSelfText: parsedPost.body !== parsedPost.title,
-      bodyLength: parsedPost.body.length,
-      postId: parsedPost.postId,
-      hasAuthor: Boolean(parsedPost.author),
+      error: errorToLog(error),
     });
-    return parsedPost;
+    throw new Error("Gemini transcript returned invalid JSON payload.");
   }
 
-  if (sawRateLimit) {
-    throw new Error("Reddit rate limited the request (HTTP 429).");
+  const transcript = extractGeminiTextCandidate(payload);
+  if (!transcript) {
+    logger.error("gemini-text-call-missing-text-data", {
+      durationMs: elapsedMs(startedAt),
+      candidateCount: payload.candidates?.length ?? 0,
+    });
+    throw new Error("Gemini did not return transcript text.");
   }
 
-  throw new Error(lastFailureMessage ?? "Reddit network request failed.");
+  logger.info("gemini-text-call-parse-success", {
+    durationMs: elapsedMs(startedAt),
+    transcriptLength: transcript.length,
+    candidateCount: payload.candidates?.length ?? 0,
+  });
+
+  return transcript;
 }
 
 async function callGeminiAudio(
   geminiApiKey: string,
-  inputText: string,
+  redditPost: ValidatedRedditPayload,
   voiceId: string,
+  textModel: string,
   ttsModel: string,
   logger: RequestLogger
 ): Promise<GeminiAudioPayload> {
+  const transcript = await callGeminiTranscript(geminiApiKey, redditPost, textModel, logger);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent?key=${geminiApiKey}`;
+  const promptText = buildGeminiTtsPrompt(transcript);
   const startedAt = performance.now();
   logger.info("gemini-call-start", {
     url: sanitizeUrl(url),
@@ -495,9 +640,12 @@ async function callGeminiAudio(
       }
     })(),
     method: "POST",
+    textModel,
     ttsModel,
     voiceId,
-    inputTextLength: inputText.length,
+    transcriptLength: transcript.length,
+    promptLength: promptText.length,
+    subreddit: redditPost.subreddit,
   });
 
   const requestBody = {
@@ -505,7 +653,7 @@ async function callGeminiAudio(
       {
         parts: [
           {
-            text: `Rewrite and narrate this Reddit story in a podcast tone.\n\n${inputText}`,
+            text: promptText,
           },
         ],
       },
@@ -536,7 +684,7 @@ async function callGeminiAudio(
       durationMs: elapsedMs(startedAt),
       error: errorToLog(error),
     });
-    throw new Error("Gemini network request failed.");
+    throw new Error("Gemini TTS network request failed.");
   }
 
   const responsePreview = await readResponsePreview(response);
@@ -569,35 +717,18 @@ async function callGeminiAudio(
     if (response.status >= 500) {
       throw new Error(`Gemini upstream error (${response.status}).`);
     }
-    throw new Error(`Gemini request failed (${response.status} ${response.statusText || "unknown"}).`);
+    throw new Error(`Gemini TTS request failed (${response.status} ${response.statusText || "unknown"}).`);
   }
 
-  interface GeminiInlineData {
-    data?: string;
-    mimeType?: string;
-  }
-  interface GeminiPart {
-    inlineData?: GeminiInlineData;
-  }
-  interface GeminiContent {
-    parts?: GeminiPart[];
-  }
-  interface GeminiCandidate {
-    content?: GeminiContent;
-  }
-  interface GeminiResponse {
-    candidates?: GeminiCandidate[];
-  }
-
-  let payload: GeminiResponse;
+  let payload: GeminiGenerateContentResponse;
   try {
-    payload = await response.json() as GeminiResponse;
+    payload = await response.json() as GeminiGenerateContentResponse;
   } catch (error) {
     logger.error("gemini-call-json-parse-failed", {
       durationMs: elapsedMs(startedAt),
       error: errorToLog(error),
     });
-    throw new Error("Gemini returned invalid JSON payload.");
+    throw new Error("Gemini TTS returned invalid JSON payload.");
   }
 
   const part = payload.candidates?.[0]?.content?.parts?.find((item) => Boolean(item.inlineData?.data));
@@ -617,6 +748,7 @@ async function callGeminiAudio(
     durationMs: elapsedMs(startedAt),
     mimeType,
     byteLength: binary.byteLength,
+    transcriptLength: transcript.length,
   });
 
   return {
@@ -636,6 +768,609 @@ function extensionForMimeType(mimeType: string): string {
     return "ogg";
   }
   return "wav";
+}
+
+function normalizeBoolean(value: unknown, fallback: boolean): boolean {
+  return typeof value === "boolean" ? value : fallback;
+}
+
+function normalizeStorageTier(value: unknown, fallback: StorageTier): StorageTier {
+  if (value === "hot" || value === "warm" || value === "archive") {
+    return value;
+  }
+  return fallback;
+}
+
+function normalizeStorageBucket(value: unknown, fallback = DEFAULT_STORAGE_BUCKET): string {
+  if (typeof value !== "string") {
+    return fallback;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : fallback;
+}
+
+function normalizePositiveInteger(value: unknown, fallback: number): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return fallback;
+  }
+
+  const floored = Math.floor(value);
+  return floored > 0 ? floored : fallback;
+}
+
+function sanitizeStorageToken(value: string): string {
+  const normalized = value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+  return normalized.length > 0 ? normalized : "default";
+}
+
+function buildStoragePath(params: {
+  storageTier: StorageTier;
+  redditUrlHash: string;
+  voiceId: string;
+  modelId: string;
+  promptVersion: string;
+  extension: string;
+}): string {
+  const safeVoice = sanitizeStorageToken(params.voiceId);
+  const safeModel = sanitizeStorageToken(params.modelId);
+  const safePrompt = sanitizeStorageToken(params.promptVersion);
+  const safeExtension = sanitizeStorageToken(params.extension);
+  return `${params.storageTier}/${params.redditUrlHash}/${safeVoice}-${safeModel}-${safePrompt}.${safeExtension}`;
+}
+
+function inferCacheHitProvenance(requestedVoiceId: string, selectedVoiceId: string): CacheProvenance {
+  return requestedVoiceId === selectedVoiceId ? "exact_voice_hit" : "fallback_voice_hit";
+}
+
+function detectStorageObjectMissing(errorMessage: string | null): boolean {
+  if (!errorMessage) {
+    return false;
+  }
+
+  const normalized = errorMessage.toLowerCase();
+  return normalized.includes("not found") || normalized.includes("no object found") || normalized.includes("object does not exist");
+}
+
+async function probeStoredAudioUrl(params: {
+  audioUrl: string;
+  timeoutMs: number;
+  logger: RequestLogger;
+}): Promise<{ available: boolean; definiteMissing: boolean; status: number | null }> {
+  try {
+    const response = await fetch(params.audioUrl, {
+      method: "HEAD",
+      signal: AbortSignal.timeout(params.timeoutMs),
+    });
+
+    if (response.ok) {
+      return {
+        available: true,
+        definiteMissing: false,
+        status: response.status,
+      };
+    }
+
+    const definiteMissing = response.status === 404 || response.status === 410;
+    return {
+      available: false,
+      definiteMissing,
+      status: response.status,
+    };
+  } catch (error) {
+    params.logger.warn("storage-probe-failed", {
+      audioUrl: sanitizeUrl(params.audioUrl),
+      timeoutMs: params.timeoutMs,
+      error: errorToLog(error),
+    });
+    return {
+      available: false,
+      definiteMissing: detectStorageObjectMissing(error instanceof Error ? error.message : null),
+      status: null,
+    };
+  }
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return Boolean(value) && typeof value === "object";
+}
+
+function readOptionalString(record: Record<string, unknown>, key: string): string | null {
+  const value = record[key];
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function readOptionalBoolean(record: Record<string, unknown>, key: string): boolean | null {
+  const value = record[key];
+  return typeof value === "boolean" ? value : null;
+}
+
+function normalizeSubredditLabel(raw: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+
+  const stripped = raw.trim().replace(/^r\//i, "");
+  if (!/^[a-z0-9_]{2,32}$/i.test(stripped)) {
+    return null;
+  }
+
+  return `r/${stripped.toLowerCase()}`;
+}
+
+function normalizeSourcePostId(raw: string | null): string | null {
+  if (!raw) {
+    return null;
+  }
+
+  const stripped = raw.trim().replace(/^t3_/i, "");
+  if (!/^[a-z0-9]{3,32}$/i.test(stripped)) {
+    return null;
+  }
+
+  return stripped;
+}
+
+const VALID_MEDIA_TYPES = new Set<ValidatedRedditPayload["mediaHints"]["mediaType"]>([
+  "self",
+  "image",
+  "video",
+  "link",
+  "gallery",
+  "unknown",
+]);
+
+function hasOwn(record: Record<string, unknown>, key: string): boolean {
+  return Object.prototype.hasOwnProperty.call(record, key);
+}
+
+function invalidPayload(requestId: string, detail: string): { data: null; response: Response } {
+  return {
+    data: null,
+    response: problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail,
+      instance: `urn:parsecast:req:${requestId}`,
+    }),
+  };
+}
+
+function validateRedditPayload(
+  redditCandidate: unknown,
+  requestId: string,
+  logger: RequestLogger
+): { data: ValidatedRedditPayload | null; response: Response | null } {
+  if (!isRecord(redditCandidate)) {
+    return invalidPayload(requestId, "reddit payload object is required.");
+  }
+
+  const canonicalUrlRaw = redditCandidate.canonicalUrl;
+  if (typeof canonicalUrlRaw !== "string" || canonicalUrlRaw.trim().length === 0) {
+    return invalidPayload(requestId, "reddit.canonicalUrl is required and must be a non-empty string.");
+  }
+  const canonicalUrlInput = canonicalUrlRaw.trim();
+
+  let normalizedCanonical: NormalizedRedditUrl;
+  try {
+    normalizedCanonical = normalizeRedditUrl(canonicalUrlInput);
+  } catch (error) {
+    logger.warn("invalid-canonical-url", {
+      canonicalUrlInput: sanitizeUrl(canonicalUrlInput),
+      error: errorToLog(error),
+    });
+    return invalidPayload(requestId, "reddit.canonicalUrl must be a valid Reddit post URL.");
+  }
+
+  const titleRaw = redditCandidate.title;
+  if (typeof titleRaw !== "string" || titleRaw.trim().length === 0) {
+    return invalidPayload(requestId, "reddit.title is required and must be a non-empty string.");
+  }
+  const title = titleRaw.trim();
+
+  const bodyRaw = redditCandidate.body;
+  if (typeof bodyRaw !== "string" || bodyRaw.trim().length === 0) {
+    return invalidPayload(requestId, "reddit.body is required and must be a non-empty string.");
+  }
+  const body = bodyRaw.trim();
+
+  if (hasOwn(redditCandidate, "author") && typeof redditCandidate.author !== "string") {
+    return invalidPayload(requestId, "reddit.author must be a string when provided.");
+  }
+  const author = readOptionalString(redditCandidate, "author") ?? "unknown";
+
+  if (hasOwn(redditCandidate, "subreddit") && typeof redditCandidate.subreddit !== "string") {
+    return invalidPayload(requestId, "reddit.subreddit must be a string when provided.");
+  }
+  const rawSubreddit = readOptionalString(redditCandidate, "subreddit");
+  const requestedSubreddit = normalizeSubredditLabel(rawSubreddit);
+  if (rawSubreddit && !requestedSubreddit) {
+    return invalidPayload(requestId, "reddit.subreddit must match r/{name} with 2-32 alphanumeric or underscore chars.");
+  }
+
+  if (hasOwn(redditCandidate, "sourcePostId") && typeof redditCandidate.sourcePostId !== "string") {
+    return invalidPayload(requestId, "reddit.sourcePostId must be a string when provided.");
+  }
+  const rawSourcePostId = readOptionalString(redditCandidate, "sourcePostId");
+  const sourcePostId = normalizeSourcePostId(rawSourcePostId);
+  if (rawSourcePostId && !sourcePostId) {
+    return invalidPayload(requestId, "reddit.sourcePostId must be a valid Reddit post id (e.g. abc123).");
+  }
+
+  const resolvedSubreddit = requestedSubreddit ?? normalizedCanonical.subreddit ?? "r/unknown";
+
+  const mediaHintsCandidate = redditCandidate.mediaHints;
+  if (hasOwn(redditCandidate, "mediaHints") && !isRecord(mediaHintsCandidate)) {
+    return invalidPayload(requestId, "reddit.mediaHints must be an object when provided.");
+  }
+  const mediaHintsRecord: Record<string, unknown> = isRecord(mediaHintsCandidate) ? mediaHintsCandidate : {};
+
+  if (hasOwn(mediaHintsRecord, "mediaType") && typeof mediaHintsRecord.mediaType !== "string") {
+    return invalidPayload(requestId, "reddit.mediaHints.mediaType must be a string when provided.");
+  }
+  const mediaTypeCandidate = readOptionalString(mediaHintsRecord, "mediaType");
+  const mediaType =
+    mediaTypeCandidate && VALID_MEDIA_TYPES.has(mediaTypeCandidate as ValidatedRedditPayload["mediaHints"]["mediaType"])
+      ? (mediaTypeCandidate as ValidatedRedditPayload["mediaHints"]["mediaType"])
+      : "unknown";
+  if (mediaTypeCandidate && mediaType === "unknown" && mediaTypeCandidate !== "unknown") {
+    return invalidPayload(requestId, "reddit.mediaHints.mediaType must be one of self, image, video, link, gallery, unknown.");
+  }
+
+  if (hasOwn(mediaHintsRecord, "hasImage") && typeof mediaHintsRecord.hasImage !== "boolean") {
+    return invalidPayload(requestId, "reddit.mediaHints.hasImage must be boolean when provided.");
+  }
+  if (hasOwn(mediaHintsRecord, "hasVideo") && typeof mediaHintsRecord.hasVideo !== "boolean") {
+    return invalidPayload(requestId, "reddit.mediaHints.hasVideo must be boolean when provided.");
+  }
+  if (hasOwn(mediaHintsRecord, "hasMedia") && typeof mediaHintsRecord.hasMedia !== "boolean") {
+    return invalidPayload(requestId, "reddit.mediaHints.hasMedia must be boolean when provided.");
+  }
+  if (hasOwn(mediaHintsRecord, "isNsfw") && typeof mediaHintsRecord.isNsfw !== "boolean") {
+    return invalidPayload(requestId, "reddit.mediaHints.isNsfw must be boolean when provided.");
+  }
+  if (hasOwn(mediaHintsRecord, "domain") && typeof mediaHintsRecord.domain !== "string") {
+    return invalidPayload(requestId, "reddit.mediaHints.domain must be a string when provided.");
+  }
+  if (hasOwn(mediaHintsRecord, "outboundUrl") && typeof mediaHintsRecord.outboundUrl !== "string") {
+    return invalidPayload(requestId, "reddit.mediaHints.outboundUrl must be a string when provided.");
+  }
+
+  const hasImage = readOptionalBoolean(mediaHintsRecord, "hasImage") ?? false;
+  const hasVideo = readOptionalBoolean(mediaHintsRecord, "hasVideo") ?? false;
+  const hasMedia =
+    readOptionalBoolean(mediaHintsRecord, "hasMedia") ?? (hasImage || hasVideo || mediaType !== "unknown");
+  const isNsfw = readOptionalBoolean(mediaHintsRecord, "isNsfw") ?? false;
+  const domain = readOptionalString(mediaHintsRecord, "domain");
+  const outboundUrl = readOptionalString(mediaHintsRecord, "outboundUrl");
+
+  return {
+    data: {
+      canonicalUrl: normalizedCanonical.canonicalUrl,
+      title,
+      body,
+      author,
+      subreddit: resolvedSubreddit,
+      sourcePostId: sourcePostId ?? normalizedCanonical.postId ?? null,
+      mediaHints: {
+        mediaType,
+        hasMedia,
+        hasImage,
+        hasVideo,
+        isNsfw,
+        domain,
+        outboundUrl,
+      },
+    },
+    response: null,
+  };
+}
+
+function resolveCanonicalUrl(
+  payload: GenerateAudioRequest,
+  requestId: string,
+  logger: RequestLogger
+): { canonicalUrl: string | null; redditPost: ValidatedRedditPayload | null; response: Response | null } {
+  if (payload.reddit) {
+    const validated = validateRedditPayload(payload.reddit, requestId, logger);
+    if (validated.response || !validated.data) {
+      return {
+        canonicalUrl: null,
+        redditPost: null,
+        response:
+          validated.response ??
+          problem({
+            type: "urn:parsecast:problems:invalid-request",
+            title: "Invalid request",
+            status: 400,
+            detail: "reddit payload is invalid.",
+            instance: `urn:parsecast:req:${requestId}`,
+          }),
+      };
+    }
+    return {
+      canonicalUrl: validated.data.canonicalUrl,
+      redditPost: validated.data,
+      response: null,
+    };
+  }
+
+  const rawRedditUrl = payload.redditUrl;
+  if (!rawRedditUrl || rawRedditUrl.trim().length === 0) {
+    return {
+      canonicalUrl: null,
+      redditPost: null,
+      response: problem({
+        type: "urn:parsecast:problems:invalid-request",
+        title: "Invalid request",
+        status: 400,
+        detail: "Either reddit payload object or redditUrl string is required.",
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+
+  try {
+    const normalized = normalizeRedditUrl(rawRedditUrl.trim());
+    return {
+      canonicalUrl: normalized.canonicalUrl,
+      redditPost: null,
+      response: null,
+    };
+  } catch (error) {
+    logger.warn("invalid-reddit-url", {
+      redditUrl: sanitizeUrl(rawRedditUrl),
+      error: errorToLog(error),
+    });
+    return {
+      canonicalUrl: null,
+      redditPost: null,
+      response: problem({
+        type: "urn:parsecast:problems:invalid-request",
+        title: "Invalid request",
+        status: 400,
+        detail: "redditUrl must be a valid Reddit post URL.",
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+}
+
+function normalizeSubredditFromRedditRecord(subredditPrefixed: string | null, subreddit: string | null): string {
+  const normalizedPrefixed = normalizeSubredditLabel(subredditPrefixed);
+  if (normalizedPrefixed) {
+    return normalizedPrefixed;
+  }
+
+  const normalizedSubreddit = normalizeSubredditLabel(subreddit);
+  if (normalizedSubreddit) {
+    return normalizedSubreddit;
+  }
+
+  return "r/unknown";
+}
+
+function parseRedditListingPostData(payload: unknown): Record<string, unknown> | null {
+  const listingCandidate = Array.isArray(payload) ? payload[0] : payload;
+  if (!isRecord(listingCandidate)) {
+    return null;
+  }
+
+  const listingData = listingCandidate.data;
+  if (!isRecord(listingData)) {
+    return null;
+  }
+
+  const children = listingData.children;
+  if (!Array.isArray(children) || children.length === 0) {
+    return null;
+  }
+
+  const child = children[0];
+  if (!isRecord(child)) {
+    return null;
+  }
+
+  const postData = child.data;
+  return isRecord(postData) ? postData : null;
+}
+
+function mediaTypeFromRedditPostData(postData: Record<string, unknown>): ValidatedRedditPayload["mediaHints"]["mediaType"] {
+  const postHint = readOptionalString(postData, "post_hint")?.toLowerCase() ?? null;
+  const isVideo = postData.is_video === true;
+  const isGallery = postData.is_gallery === true;
+  const hasImage =
+    readOptionalString(postData, "thumbnail") !== null ||
+    isRecord(postData.preview) ||
+    postHint === "image";
+  const outboundUrl = readOptionalString(postData, "url_overridden_by_dest");
+
+  if (isGallery) {
+    return "gallery";
+  }
+  if (isVideo || postHint === "hosted:video" || postHint === "rich:video") {
+    return "video";
+  }
+  if (hasImage) {
+    return "image";
+  }
+  if (postHint === "self") {
+    return "self";
+  }
+  if (postHint === "link" || outboundUrl) {
+    return "link";
+  }
+
+  return "unknown";
+}
+
+function resolveRedditBody(postData: Record<string, unknown>, title: string): string {
+  const selfText = readOptionalString(postData, "selftext");
+  if (selfText) {
+    return selfText;
+  }
+
+  const linkedUrl = readOptionalString(postData, "url_overridden_by_dest");
+  if (linkedUrl) {
+    return `Linked post: ${linkedUrl}`;
+  }
+
+  return `No post body was provided. Narrate based on title: ${title}`;
+}
+
+async function fetchRedditPostForGeneration(
+  canonicalUrl: string,
+  requestId: string,
+  logger: RequestLogger
+): Promise<{ data: ValidatedRedditPayload | null; response: Response | null }> {
+  const canonicalWithSlash = canonicalUrl.endsWith("/") ? canonicalUrl : `${canonicalUrl}/`;
+  const redditJsonUrl = `${canonicalWithSlash}.json?raw_json=1&limit=1`;
+  const fetchStartedAt = performance.now();
+  logger.info("reddit-fetch-start", {
+    canonicalUrl: sanitizeUrl(canonicalUrl),
+    redditJsonUrl: sanitizeUrl(redditJsonUrl),
+  });
+
+  let response: Response;
+  try {
+    response = await fetch(redditJsonUrl, {
+      method: "GET",
+      headers: {
+        accept: "application/json",
+        "user-agent": "ParseCastEdge/1.0",
+      },
+    });
+  } catch (error) {
+    logger.error("reddit-fetch-network-failed", {
+      durationMs: elapsedMs(fetchStartedAt),
+      canonicalUrl: sanitizeUrl(canonicalUrl),
+      error: errorToLog(error),
+    });
+    return {
+      data: null,
+      response: problem({
+        type: "urn:parsecast:problems:upstream-reddit-unavailable",
+        title: "Reddit fetch failed",
+        status: 502,
+        detail: "Could not reach Reddit to resolve the post payload.",
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+
+  const responsePreview = await readResponsePreview(response);
+  const contentType = response.headers.get("content-type");
+  logger.info("reddit-fetch-response", {
+    durationMs: elapsedMs(fetchStartedAt),
+    status: response.status,
+    statusText: response.statusText,
+    ok: response.ok,
+    contentType,
+    responseShape: classifyResponsePreview(contentType, responsePreview),
+    diagnosticHeaders: pickDiagnosticHeaders(response.headers),
+    responsePreview,
+  });
+
+  if (!response.ok) {
+    return {
+      data: null,
+      response: problem({
+        type: "urn:parsecast:problems:upstream-reddit-unavailable",
+        title: "Reddit fetch failed",
+        status: response.status === 429 ? 429 : 502,
+        detail: `Reddit returned ${response.status}.`,
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+
+  let payload: unknown;
+  try {
+    payload = await response.json();
+  } catch (error) {
+    logger.error("reddit-fetch-parse-failed", {
+      durationMs: elapsedMs(fetchStartedAt),
+      error: errorToLog(error),
+    });
+    return {
+      data: null,
+      response: problem({
+        type: "urn:parsecast:problems:upstream-reddit-unavailable",
+        title: "Reddit fetch failed",
+        status: 502,
+        detail: "Reddit returned an invalid JSON payload.",
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+
+  const postData = parseRedditListingPostData(payload);
+  if (!postData) {
+    return {
+      data: null,
+      response: problem({
+        type: "urn:parsecast:problems:upstream-reddit-unavailable",
+        title: "Reddit fetch failed",
+        status: 502,
+        detail: "Reddit payload did not include a post.",
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+
+  const title = readOptionalString(postData, "title");
+  if (!title) {
+    return {
+      data: null,
+      response: problem({
+        type: "urn:parsecast:problems:upstream-reddit-unavailable",
+        title: "Reddit fetch failed",
+        status: 502,
+        detail: "Reddit payload did not include a post title.",
+        instance: `urn:parsecast:req:${requestId}`,
+      }),
+    };
+  }
+
+  const normalizedCanonical = normalizeRedditUrl(canonicalUrl);
+  const author = readOptionalString(postData, "author") ?? "unknown";
+  const sourcePostId = normalizeSourcePostId(readOptionalString(postData, "id")) ?? normalizedCanonical.postId ?? null;
+  const mediaType = mediaTypeFromRedditPostData(postData);
+  const outboundUrl = readOptionalString(postData, "url_overridden_by_dest");
+  const domain = readOptionalString(postData, "domain");
+  const hasVideo = postData.is_video === true || mediaType === "video";
+  const hasImage = mediaType === "image" || mediaType === "gallery";
+  const hasMedia = mediaType !== "unknown";
+
+  return {
+    data: {
+      canonicalUrl: normalizedCanonical.canonicalUrl,
+      title,
+      body: resolveRedditBody(postData, title),
+      author,
+      subreddit: normalizeSubredditFromRedditRecord(
+        readOptionalString(postData, "subreddit_name_prefixed"),
+        readOptionalString(postData, "subreddit")
+      ),
+      sourcePostId,
+      mediaHints: {
+        mediaType,
+        hasMedia,
+        hasImage,
+        hasVideo,
+        isNsfw: postData.over_18 === true,
+        domain,
+        outboundUrl,
+      },
+    },
+    response: null,
+  };
 }
 
 Deno.serve(async (request) => {
@@ -660,11 +1395,11 @@ Deno.serve(async (request) => {
       method: request.method,
     });
     return problem({
-      type: "https://postcast.app/problems/method-not-allowed",
+      type: "urn:parsecast:problems:method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -687,73 +1422,68 @@ Deno.serve(async (request) => {
       error: errorToLog(error),
     });
     return problem({
-      type: "https://postcast.app/problems/invalid-request",
+      type: "urn:parsecast:problems:invalid-request",
       title: "Invalid request",
       status: 400,
       detail: "Request body must be valid JSON.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
-  if (!payload?.redditUrl || typeof payload.redditUrl !== "string") {
-    logger.warn("request-validation-failed", {
-      reason: "missing-reddit-url",
-      payloadShape: {
-        hasPayload: Boolean(payload),
-        hasRedditUrl: typeof payload?.redditUrl === "string",
-        hasVoiceId: typeof payload?.voiceId === "string",
-        hasRequestId: typeof payload?.requestId === "string",
-      },
+  const { voiceId, requestId: clientRequestId } = payload;
+
+  const canonicalResolution = resolveCanonicalUrl(payload, requestId, logger);
+  if (canonicalResolution.response || !canonicalResolution.canonicalUrl) {
+    logger.warn("invalid-reddit-input", {
+      hasRedditPayload: Boolean(payload.reddit),
+      hasRedditUrl: typeof payload.redditUrl === "string",
+      canonicalUrl:
+        payload.reddit && isRecord(payload.reddit)
+          ? sanitizeUrl(String(payload.reddit.canonicalUrl ?? ""))
+          : payload.redditUrl
+            ? sanitizeUrl(payload.redditUrl)
+            : null,
     });
-    return problem({
-      type: "https://postcast.app/problems/invalid-request",
-      title: "Invalid request",
-      status: 400,
-      detail: "redditUrl is required.",
-      instance: `urn:postcast:req:${requestId}`,
-    });
+    return (
+      canonicalResolution.response ??
+      problem({
+        type: "urn:parsecast:problems:invalid-request",
+        title: "Invalid request",
+        status: 400,
+        detail: "Could not resolve canonical Reddit URL.",
+        instance: `urn:parsecast:req:${requestId}`,
+      })
+    );
   }
+
+  let redditPost = canonicalResolution.redditPost;
 
   const canonicalRequestId =
-    payload.requestId && payload.requestId.trim().length > 0 ? payload.requestId.trim() : requestId;
+    clientRequestId && clientRequestId.trim().length > 0 ? clientRequestId.trim() : requestId;
 
-  logger.info("request-validation-success", {
+  logger.info("received-client-post", {
     canonicalRequestId,
-    hasVoiceId: typeof payload.voiceId === "string" && payload.voiceId.trim().length > 0,
-    redditUrl: sanitizeUrl(payload.redditUrl),
+    title: redditPost?.title ?? null,
+    textLength: redditPost?.body.length ?? null,
+    canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
+    subreddit: redditPost?.subreddit ?? null,
+    sourcePostId: redditPost?.sourcePostId ?? null,
+    mediaType: redditPost?.mediaHints.mediaType ?? null,
+    hasMedia: redditPost?.mediaHints.hasMedia ?? null,
   });
 
-  let normalized: { canonicalUrl: string; subreddit: string };
-  try {
-    const parsed = normalizeRedditUrl(payload.redditUrl);
-    normalized = {
-      canonicalUrl: parsed.canonicalUrl,
-      subreddit: parsed.subreddit ?? "r/unknown",
-    };
-  } catch (error) {
-    logger.warn("request-reddit-url-normalization-failed", {
-      redditUrl: sanitizeUrl(payload.redditUrl),
-      error: errorToLog(error),
-    });
-    return problem({
-      type: "https://postcast.app/problems/invalid-url",
-      title: "Invalid reddit URL",
-      status: 400,
-      detail: error instanceof Error ? error.message : "Could not normalize reddit URL.",
-      instance: `urn:postcast:req:${requestId}`,
-    });
-  }
-
-  const redditUrlHash = await sha256Hex(normalized.canonicalUrl);
-  logger.info("request-reddit-url-normalized", {
-    canonicalUrl: sanitizeUrl(normalized.canonicalUrl),
-    subreddit: normalized.subreddit,
+  const redditUrlHash = await sha256Hex(canonicalResolution.canonicalUrl);
+  logger.info("request-reddit-url-hashed", {
+    canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
+    subreddit: redditPost?.subreddit ?? null,
     redditUrlHashPrefix: redditUrlHash.slice(0, 12),
   });
 
   const cacheMode = await getConfigValue<
     "return_cached_any_voice" | "match_requested_voice" | "prefer_requested_voice_with_budget_guard"
   >(authContext.serviceClient, "cache_precedence_mode", "return_cached_any_voice");
+  const gr04Enabled = await getFeatureFlagValue(authContext.serviceClient, "feature.gr_04.enabled", false);
+  const gr05Enabled = await getFeatureFlagValue(authContext.serviceClient, "feature.gr_05.enabled", false);
   const defaultVoice = await getConfigValue<string>(authContext.serviceClient, "default_voice_id", DEFAULT_VOICE);
   const voiceGenerationAllowedOnCacheHit = await getConfigValue<boolean>(
     authContext.serviceClient,
@@ -770,25 +1500,66 @@ Deno.serve(async (request) => {
     "gemini_tts_model",
     DEFAULT_GEMINI_TTS_MODEL
   );
+  const configuredGeminiTextModel = await getConfigValue<string>(
+    authContext.serviceClient,
+    "gemini_text_model",
+    DEFAULT_GEMINI_TEXT_MODEL
+  );
+  const geminiTextModel =
+    typeof configuredGeminiTextModel === "string" && configuredGeminiTextModel.trim().length > 0
+      ? configuredGeminiTextModel.trim()
+      : DEFAULT_GEMINI_TEXT_MODEL;
   const geminiTtsModel =
     typeof configuredGeminiTtsModel === "string" && configuredGeminiTtsModel.trim().length > 0
       ? configuredGeminiTtsModel.trim()
       : DEFAULT_GEMINI_TTS_MODEL;
+  const generationModelId = `${geminiTextModel}+${geminiTtsModel}`;
   const premiumVoiceAllowlist = await getConfigValue<string[]>(
     authContext.serviceClient,
     "premium_voice_allowlist",
-    ["Sage", "Aoede", "Charon", "Kore"]
+    ["Kore", "Lapetus", "Sulafat", "Umbriel"]
+  );
+  const maxVoiceVariantsPerStory = normalizePositiveInteger(
+    await getConfigValue<number>(authContext.serviceClient, "max_voice_variants_per_story", 1),
+    1
+  );
+  const storageHotBucket = normalizeStorageBucket(
+    await getConfigValue<string>(authContext.serviceClient, "storage_tier_hot_bucket", DEFAULT_STORAGE_BUCKET),
+    DEFAULT_STORAGE_BUCKET
+  );
+  const storageWarmBucket = normalizeStorageBucket(
+    await getConfigValue<string>(authContext.serviceClient, "storage_tier_warm_bucket", storageHotBucket),
+    storageHotBucket
+  );
+  const storageArchiveBucket = normalizeStorageBucket(
+    await getConfigValue<string>(authContext.serviceClient, "storage_tier_archive_bucket", storageWarmBucket),
+    storageWarmBucket
+  );
+  const storageProbeTimeoutMs = Math.min(
+    Math.max(
+      normalizePositiveInteger(await getConfigValue<number>(authContext.serviceClient, "storage_probe_timeout_ms", 1500), 1500),
+      250
+    ),
+    5000
   );
 
-  const requestedVoiceId = payload.voiceId?.trim().length ? payload.voiceId.trim() : defaultVoice;
+  const requestedVoiceId = voiceId?.trim().length ? voiceId.trim() : defaultVoice;
   logger.info("request-config-resolved", {
     cacheMode,
+    gr04Enabled,
+    gr05Enabled,
     defaultVoice,
     requestedVoiceId,
+    geminiTextModel,
     geminiTtsModel,
     voiceGenerationAllowedOnCacheHit,
     voiceGenerationProOnly,
+    maxVoiceVariantsPerStory,
     premiumVoiceAllowlistCount: premiumVoiceAllowlist.length,
+    storageHotBucket,
+    storageWarmBucket,
+    storageArchiveBucket,
+    storageProbeTimeoutMs,
   });
 
   let activePlanTier: "free" | "pro" = "free";
@@ -819,11 +1590,11 @@ Deno.serve(async (request) => {
         errorHint: profileError.hint ?? null,
       });
       return problem({
-        type: "https://postcast.app/problems/profile-query",
+        type: "urn:parsecast:problems:profile-query",
         title: "Profile query failed",
         status: 500,
         detail: profileError.message,
-        instance: `urn:postcast:req:${requestId}`,
+        instance: `urn:parsecast:req:${requestId}`,
       });
     }
 
@@ -849,11 +1620,11 @@ Deno.serve(async (request) => {
           errorHint: insertProfileError?.hint ?? null,
         });
         return problem({
-          type: "https://postcast.app/problems/profile-create",
+          type: "urn:parsecast:problems:profile-create",
           title: "Profile create failed",
           status: 500,
           detail: insertProfileError?.message ?? "Unable to create profile row.",
-          instance: `urn:postcast:req:${requestId}`,
+          instance: `urn:parsecast:req:${requestId}`,
         });
       }
 
@@ -882,11 +1653,11 @@ Deno.serve(async (request) => {
       requestedVoiceId,
     });
     return problem({
-      type: "https://postcast.app/problems/voice-not-allowed",
+      type: "urn:parsecast:problems:voice-not-allowed",
       title: "Voice not allowed",
       status: 403,
       detail: "The selected voice requires a Pro entitlement.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -908,81 +1679,132 @@ Deno.serve(async (request) => {
       errorHint: cacheError.hint ?? null,
     });
     return problem({
-      type: "https://postcast.app/problems/cache-query",
+      type: "urn:parsecast:problems:cache-query",
       title: "Cache query failed",
       status: 500,
       detail: cacheError.message,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
   const anyCacheEpisode = cacheCandidates?.[0] ?? null;
   const requestedVoiceCacheEpisode = cacheCandidates?.find((row) => row.voice_id === requestedVoiceId) ?? null;
+  const hasAnyCache = Boolean(anyCacheEpisode);
+  const variantCount = new Set(
+    (cacheCandidates ?? []).map((row) => `${row.voice_id}::${row.generation_model}::${row.generation_prompt_version}`)
+  ).size;
+  const variantGenerationEnabled = gr05Enabled;
 
-  let selectedCachedEpisode: (typeof anyCacheEpisode) | null = null;
+  let selectedCachedEpisode: EpisodeRecord | null = null;
+  let shouldGenerateRequestedVariant = false;
+  let variantGenerationReason: string | null = null;
+  let archiveMissRegeneration = false;
+
   if (cacheMode === "return_cached_any_voice") {
     selectedCachedEpisode = anyCacheEpisode;
   } else if (cacheMode === "match_requested_voice") {
-    selectedCachedEpisode = requestedVoiceCacheEpisode;
+    if (requestedVoiceCacheEpisode) {
+      selectedCachedEpisode = requestedVoiceCacheEpisode;
+    } else if (hasAnyCache && variantGenerationEnabled) {
+      shouldGenerateRequestedVariant = true;
+      variantGenerationReason = "requested-voice-missing";
+    } else {
+      selectedCachedEpisode = anyCacheEpisode;
+    }
   } else {
-    selectedCachedEpisode = requestedVoiceCacheEpisode ?? anyCacheEpisode;
+    if (requestedVoiceCacheEpisode) {
+      selectedCachedEpisode = requestedVoiceCacheEpisode;
+    } else if (hasAnyCache && variantGenerationEnabled && voiceGenerationAllowedOnCacheHit) {
+      shouldGenerateRequestedVariant = true;
+      variantGenerationReason = "requested-voice-missing-budget-guard";
+    } else {
+      selectedCachedEpisode = anyCacheEpisode;
+    }
   }
 
-  const hasAnyCache = Boolean(anyCacheEpisode);
+  if (shouldGenerateRequestedVariant && maxVoiceVariantsPerStory > 0 && variantCount >= maxVoiceVariantsPerStory) {
+    if (cacheMode === "prefer_requested_voice_with_budget_guard" && anyCacheEpisode) {
+      logger.warn("cache-variant-cap-fallback", {
+        requestedVoiceId,
+        variantCount,
+        maxVoiceVariantsPerStory,
+      });
+      selectedCachedEpisode = anyCacheEpisode;
+      shouldGenerateRequestedVariant = false;
+      variantGenerationReason = "variant-cap-fallback";
+    } else {
+      logger.warn("cache-variant-cap-reached", {
+        requestedVoiceId,
+        variantCount,
+        maxVoiceVariantsPerStory,
+      });
+      return problem({
+        type: "urn:parsecast:problems:cache-variant-cap-reached",
+        title: "Voice variant limit reached",
+        status: 409,
+        detail: `Maximum variants per story reached (${maxVoiceVariantsPerStory}).`,
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
+  }
+
+  if (gr04Enabled && selectedCachedEpisode?.audio_url) {
+    const probe = await probeStoredAudioUrl({
+      audioUrl: selectedCachedEpisode.audio_url,
+      timeoutMs: storageProbeTimeoutMs,
+      logger,
+    });
+    logger.info("cache-storage-probe-completed", {
+      episodeId: selectedCachedEpisode.id,
+      storageTier: selectedCachedEpisode.storage_tier,
+      storageBucket: selectedCachedEpisode.storage_bucket,
+      storagePath: selectedCachedEpisode.storage_path,
+      available: probe.available,
+      definiteMissing: probe.definiteMissing,
+      status: probe.status,
+    });
+
+    if (!probe.available && probe.definiteMissing) {
+      const missingTier = selectedCachedEpisode.storage_tier;
+      archiveMissRegeneration = true;
+      shouldGenerateRequestedVariant = true;
+      variantGenerationReason = missingTier === "archive" ? "archive-miss-regeneration" : "storage-miss-regeneration";
+      selectedCachedEpisode = null;
+    }
+  }
+
   const cacheHit = Boolean(selectedCachedEpisode);
   const selectedVoiceId = selectedCachedEpisode?.voice_id ?? requestedVoiceId;
   const voiceOverriddenByCache = cacheHit && selectedVoiceId !== requestedVoiceId;
   logger.info("cache-selection-computed", {
     durationMs: elapsedMs(cacheLookupStartedAt),
     cacheMode,
+    gr05Enabled,
     cacheCandidates: cacheCandidates?.length ?? 0,
     hasAnyCache,
     cacheHit,
+    shouldGenerateRequestedVariant,
     requestedVoiceId,
     selectedVoiceId,
     voiceOverriddenByCache,
+    variantCount,
+    variantGenerationReason,
   });
 
-  if (cacheMode === "prefer_requested_voice_with_budget_guard" && hasAnyCache && !cacheHit) {
-    const allowBudgetGuardRegeneration = await getConfigValue<boolean>(
-      authContext.serviceClient,
-      "voice_generation_allowed_on_cache_hit",
-      false
-    );
-    logger.info("cache-budget-guard-evaluated", {
-      allowBudgetGuardRegeneration,
-      hasAnyCache,
-      cacheHit,
-    });
-
-    if (!allowBudgetGuardRegeneration) {
-      logger.warn("cache-budget-guard-denied-regeneration", {
-        requestedVoiceId,
-        cacheMode,
-      });
-      return problem({
-        type: "https://postcast.app/problems/cache-policy-denied-regenerate",
-        title: "Cache policy denied regenerate",
-        status: 409,
-        detail: "Cache policy does not allow generating a new voice variant for cached content.",
-        instance: `urn:postcast:req:${requestId}`,
-      });
-    }
-  }
-
   const quotaLookupStartedAt = performance.now();
+  const quotaReservationCacheHit = hasAnyCache && !shouldGenerateRequestedVariant;
   const quotaReservation = authContext.isAnonymous
     ? await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_anonymous_generation_quota", {
         p_device_id: anonymousDeviceId,
         p_request_id: canonicalRequestId,
         p_reddit_url_hash: redditUrlHash,
-        p_is_cache_hit: hasAnyCache,
+        p_is_cache_hit: quotaReservationCacheHit,
       })
     : await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_generation_quota", {
         p_user_id: authContext.userId,
         p_request_id: canonicalRequestId,
         p_reddit_url_hash: redditUrlHash,
-        p_is_cache_hit: hasAnyCache,
+        p_is_cache_hit: quotaReservationCacheHit,
       });
 
   if (quotaReservation.error || !quotaReservation.data) {
@@ -995,11 +1817,11 @@ Deno.serve(async (request) => {
       errorHint: quotaReservation.error?.hint ?? null,
     });
     return problem({
-      type: "https://postcast.app/problems/quota-check-failed",
+      type: "urn:parsecast:problems:quota-check-failed",
       title: "Quota check failed",
       status: 500,
       detail: quotaReservation.error?.message ?? "Could not reserve generation quota.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -1009,11 +1831,11 @@ Deno.serve(async (request) => {
       durationMs: elapsedMs(quotaLookupStartedAt),
     });
     return problem({
-      type: "https://postcast.app/problems/quota-check-failed",
+      type: "urn:parsecast:problems:quota-check-failed",
       title: "Quota check failed",
       status: 500,
       detail: "Quota function returned no result.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -1036,37 +1858,52 @@ Deno.serve(async (request) => {
       dailyLimit: quota.dailyLimit,
     });
     return problem({
-      type: "https://postcast.app/problems/quota-hard-cap-reached",
+      type: "urn:parsecast:problems:quota-hard-cap-reached",
       title: "Daily generation limit reached",
       status: 429,
       detail: `Daily limit reached (${quota.dailyLimit}).`,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
       retryAfterSeconds,
       code: quota.denialReason ?? "quota-hard-cap-reached",
     });
   }
 
-  if (cacheHit && !voiceGenerationAllowedOnCacheHit) {
+  if (cacheHit && selectedCachedEpisode && !shouldGenerateRequestedVariant) {
+    const cachedEpisode = selectedCachedEpisode;
+    const cacheProvenanceResult = inferCacheHitProvenance(requestedVoiceId, cachedEpisode.voice_id);
+    const accessTimestamp = new Date().toISOString();
     logger.info("cache-hit-returning-cached-episode", {
-      selectedEpisodeId: selectedCachedEpisode?.id ?? null,
-      selectedVoiceId,
+      selectedEpisodeId: cachedEpisode.id,
+      selectedVoiceId: cachedEpisode.voice_id,
       requestedVoiceId,
       voiceOverriddenByCache,
+      cacheProvenance: cacheProvenanceResult,
+      storageTier: cachedEpisode.storage_tier,
+      storageBucket: cachedEpisode.storage_bucket,
+      storagePath: cachedEpisode.storage_path,
     });
 
     const { error: cacheHitCountUpdateError } = await authContext.serviceClient
       .from("episodes")
-      .update({ cache_hit_count: (selectedCachedEpisode?.cache_hit_count ?? 0) + 1 })
-      .eq("id", selectedCachedEpisode?.id);
+      .update({
+        cache_hit_count: (cachedEpisode.cache_hit_count ?? 0) + 1,
+        last_accessed_at: accessTimestamp,
+        last_cache_hit_at: accessTimestamp,
+      })
+      .eq("id", cachedEpisode.id);
 
     if (cacheHitCountUpdateError) {
       logger.warn("cache-hit-count-update-failed", {
-        episodeId: selectedCachedEpisode?.id ?? null,
+        episodeId: cachedEpisode.id,
         errorMessage: cacheHitCountUpdateError.message,
         errorCode: cacheHitCountUpdateError.code ?? null,
         errorDetails: cacheHitCountUpdateError.details ?? null,
         errorHint: cacheHitCountUpdateError.hint ?? null,
       });
+    } else {
+      cachedEpisode.cache_hit_count = (cachedEpisode.cache_hit_count ?? 0) + 1;
+      cachedEpisode.last_accessed_at = accessTimestamp;
+      cachedEpisode.last_cache_hit_at = accessTimestamp;
     }
 
     const { error: generationEventError } = authContext.isAnonymous
@@ -1077,7 +1914,9 @@ Deno.serve(async (request) => {
           cache_result: "hit",
           http_status: 200,
           latency_ms: 0,
-          model_used: selectedCachedEpisode?.generation_model ?? geminiTtsModel,
+          model_used: cachedEpisode.generation_model ?? generationModelId,
+          storage_tier: cachedEpisode.storage_tier,
+          cache_provenance: cacheProvenanceResult,
         })
       : await authContext.serviceClient.from("generation_events").insert({
           user_id: authContext.userId,
@@ -1086,7 +1925,9 @@ Deno.serve(async (request) => {
           cache_result: "hit",
           http_status: 200,
           latency_ms: 0,
-          model_used: selectedCachedEpisode?.generation_model ?? geminiTtsModel,
+          model_used: cachedEpisode.generation_model ?? generationModelId,
+          storage_tier: cachedEpisode.storage_tier,
+          cache_provenance: cacheProvenanceResult,
         });
 
     if (generationEventError) {
@@ -1099,19 +1940,39 @@ Deno.serve(async (request) => {
       });
     }
 
-    const response: EpisodeSuccessResponse = {
-      success: true,
+    const canonicalUrlForResponse = redditPost?.canonicalUrl ?? canonicalResolution.canonicalUrl;
+    const fallbackCreatedAt = new Date().toISOString();
+    const responseEpisode = toEpisodeSummaryRecord({
+      id: cachedEpisode.id,
+      canonicalUrl: canonicalUrlForResponse,
+      redditUrlHash,
+      subreddit: cachedEpisode.subreddit ?? redditPost?.subreddit ?? "r/unknown",
+      title: cachedEpisode.title ?? redditPost?.title ?? "Unknown",
+      sourcePostId: cachedEpisode.source_post_id ?? redditPost?.sourcePostId ?? null,
+      sourceAuthor: cachedEpisode.source_author ?? redditPost?.author ?? "unknown",
+      audioUrl: cachedEpisode.audio_url ?? "",
+      audioMimeType: cachedEpisode.audio_mime_type ?? "audio/wav",
+      durationSeconds: cachedEpisode.duration_seconds ?? null,
+      voiceId: cachedEpisode.voice_id ?? requestedVoiceId,
+      generationModel: cachedEpisode.generation_model ?? generationModelId,
+      generationPromptVersion: cachedEpisode.generation_prompt_version ?? PROMPT_VERSION,
+      contentFingerprint: cachedEpisode.content_fingerprint ?? null,
+      storageTier: cachedEpisode.storage_tier ?? "hot",
+      storageBucket: cachedEpisode.storage_bucket ?? DEFAULT_STORAGE_BUCKET,
+      storagePath: cachedEpisode.storage_path ?? null,
+      cacheProvenance: cachedEpisode.cache_provenance ?? cacheProvenanceResult,
+      variantGenerationReason: cachedEpisode.variant_generation_reason ?? null,
+      cacheHitCount: cachedEpisode.cache_hit_count ?? 0,
+      lastAccessedAt: cachedEpisode.last_accessed_at ?? accessTimestamp,
+      lastCacheHitAt: cachedEpisode.last_cache_hit_at ?? accessTimestamp,
+      createdAt: cachedEpisode.created_at ?? fallbackCreatedAt,
+    });
+
+    const response = buildSuccessResponse({
       cache: "hit",
-      episode: {
-        id: selectedCachedEpisode?.id ?? "",
-        title: selectedCachedEpisode?.title ?? "Unknown",
-        subreddit: selectedCachedEpisode?.subreddit ?? normalized.subreddit,
-        audioUrl: selectedCachedEpisode?.audio_url ?? "",
-        durationSeconds: selectedCachedEpisode?.duration_seconds ?? null,
-        voiceId: selectedCachedEpisode?.voice_id ?? requestedVoiceId,
-        generationModel: selectedCachedEpisode?.generation_model ?? geminiTtsModel,
-        createdAt: selectedCachedEpisode?.created_at ?? new Date().toISOString(),
-      },
+      canonicalUrl: canonicalUrlForResponse,
+      redditUrlHash,
+      episode: responseEpisode,
       usage: {
         usedToday: quota.usedToday,
         dailyLimit: quota.dailyLimit,
@@ -1121,10 +1982,19 @@ Deno.serve(async (request) => {
       cachePolicy: {
         mode: cacheMode,
         requestedVoiceId,
-        selectedVoiceId: selectedCachedEpisode?.voice_id ?? requestedVoiceId,
+        selectedVoiceId: responseEpisode.voice_id ?? requestedVoiceId,
         voiceOverriddenByCache,
       },
-    };
+      cacheProvenance: {
+        result: cacheProvenanceResult,
+        requestedVoiceId,
+        selectedVoiceId: responseEpisode.voice_id,
+        hadExistingStory: hasAnyCache,
+        storageTier: responseEpisode.storage_tier,
+        storageBucket: responseEpisode.storage_bucket,
+        storagePath: responseEpisode.storage_path ?? null,
+      },
+    });
 
     logger.info("request-success", {
       cache: "hit",
@@ -1133,10 +2003,42 @@ Deno.serve(async (request) => {
       requestedVoiceId,
       selectedVoiceId: response.cachePolicy.selectedVoiceId,
       voiceOverriddenByCache,
+      cacheProvenance: response.cacheProvenance.result,
+      storageTier: response.cacheProvenance.storageTier,
     });
 
     return json(response, 200, {
-      "x-postcast-request-id": requestId,
+      "x-parsecast-request-id": requestId,
+    });
+  }
+
+  if (!redditPost) {
+    const redditFetch = await fetchRedditPostForGeneration(canonicalResolution.canonicalUrl, requestId, logger);
+    if (redditFetch.response || !redditFetch.data) {
+      logger.warn("reddit-fetch-unavailable", {
+        canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
+      });
+      return (
+        redditFetch.response ??
+        problem({
+          type: "urn:parsecast:problems:upstream-reddit-unavailable",
+          title: "Reddit fetch failed",
+          status: 502,
+          detail: "Could not resolve Reddit post for generation.",
+          instance: `urn:parsecast:req:${requestId}`,
+        })
+      );
+    }
+    redditPost = redditFetch.data;
+  }
+
+  if (!redditPost) {
+    return problem({
+      type: "urn:parsecast:problems:upstream-reddit-unavailable",
+      title: "Reddit fetch failed",
+      status: 502,
+      detail: "Resolved Reddit payload is unavailable for generation.",
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -1146,70 +2048,86 @@ Deno.serve(async (request) => {
       voiceGenerationAllowedOnCacheHit,
     });
     return problem({
-      type: "https://postcast.app/problems/server-config",
+      type: "urn:parsecast:problems:server-config",
       title: "Missing server configuration",
       status: 500,
       detail: "GEMINI_API_KEY is missing.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
+  const canonicalUrlForResponse = redditPost.canonicalUrl;
+  const generationStorageTier = normalizeStorageTier(
+    await getConfigValue<string>(authContext.serviceClient, "storage_generation_tier", "hot"),
+    "hot"
+  );
+  const generationStorageBucket =
+    generationStorageTier === "hot"
+      ? storageHotBucket
+      : generationStorageTier === "warm"
+        ? storageWarmBucket
+        : storageArchiveBucket;
+  const generationProvenance: CacheProvenance = archiveMissRegeneration
+    ? "archive_miss_regenerated"
+    : hasAnyCache || shouldGenerateRequestedVariant
+      ? "variant_generated"
+      : "canonical_generated";
+  const resolvedVariantGenerationReason =
+    variantGenerationReason ?? (generationProvenance === "canonical_generated" ? null : "requested-voice-missing");
   const generationStartedAt = performance.now();
-
-  let redditData: RedditPostPayload;
-  try {
-    redditData = await fetchRedditPost(normalized.canonicalUrl, logger);
-  } catch (error) {
-    logger.error("request-reddit-fetch-failed", {
-      canonicalUrl: sanitizeUrl(normalized.canonicalUrl),
-      redditUrlHashPrefix: redditUrlHash.slice(0, 12),
-      error: errorToLog(error),
-    });
-    return problem({
-      type: "https://postcast.app/problems/upstream-reddit-unavailable",
-      title: "Reddit fetch failed",
-      status: 502,
-      detail: error instanceof Error ? error.message : "Unknown reddit fetch error.",
-      instance: `urn:postcast:req:${requestId}`,
-    });
-  }
 
   let audioData: GeminiAudioPayload;
   try {
-    audioData = await callGeminiAudio(geminiApiKey, redditData.body, requestedVoiceId, geminiTtsModel, logger);
+    audioData = await callGeminiAudio(
+      geminiApiKey,
+      redditPost,
+      requestedVoiceId,
+      geminiTextModel,
+      geminiTtsModel,
+      logger
+    );
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown Gemini error.";
     logger.error("request-gemini-failed", {
       detail,
       redditUrlHashPrefix: redditUrlHash.slice(0, 12),
       error: errorToLog(error),
+      textModel: geminiTextModel,
       ttsModel: geminiTtsModel,
       requestedVoiceId,
     });
     return problem({
       type:
         detail === "upstream-gemini-timeout"
-          ? "https://postcast.app/problems/upstream-gemini-timeout"
-          : "https://postcast.app/problems/gemini-generation",
+          ? "urn:parsecast:problems:upstream-gemini-timeout"
+          : "urn:parsecast:problems:gemini-generation",
       title: "Gemini generation failed",
       status: detail === "upstream-gemini-timeout" ? 504 : 500,
       detail,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
   const extension = extensionForMimeType(audioData.mimeType);
-  const path = `${redditUrlHash}-${requestedVoiceId.toLowerCase()}.${extension}`;
+  const path = buildStoragePath({
+    storageTier: generationStorageTier,
+    redditUrlHash,
+    voiceId: requestedVoiceId,
+    modelId: geminiTtsModel,
+    promptVersion: PROMPT_VERSION,
+    extension,
+  });
   logger.info("storage-upload-start", {
-    bucket: "audio_cache",
+    bucket: generationStorageBucket,
     path,
+    storageTier: generationStorageTier,
     contentType: audioData.mimeType,
     byteLength: audioData.bytes.byteLength,
   });
 
   const uploadStartedAt = performance.now();
   const { error: uploadError } = await authContext.serviceClient.storage
-    .from("audio_cache")
+    .from(generationStorageBucket)
     .upload(path, audioData.bytes, {
       contentType: audioData.mimeType,
       upsert: true,
@@ -1218,25 +2136,27 @@ Deno.serve(async (request) => {
   if (uploadError) {
     logger.error("storage-upload-failed", {
       durationMs: elapsedMs(uploadStartedAt),
-      bucket: "audio_cache",
+      bucket: generationStorageBucket,
       path,
       errorMessage: uploadError.message,
     });
     return problem({
-      type: "https://postcast.app/problems/storage-upload",
+      type: "urn:parsecast:problems:storage-upload",
       title: "Storage upload failed",
       status: 500,
       detail: uploadError.message,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
   logger.info("storage-upload-success", {
     durationMs: elapsedMs(uploadStartedAt),
     path,
+    storageTier: generationStorageTier,
   });
 
-  const { data: publicUrlData } = authContext.serviceClient.storage.from("audio_cache").getPublicUrl(path);
+  const { data: publicUrlData } = authContext.serviceClient.storage.from(generationStorageBucket).getPublicUrl(path);
   logger.debug("storage-public-url-created", {
+    bucket: generationStorageBucket,
     path,
     publicUrl: sanitizeUrl(publicUrlData.publicUrl),
   });
@@ -1245,55 +2165,192 @@ Deno.serve(async (request) => {
   const { data: insertedEpisode, error: insertEpisodeError } = await authContext.serviceClient
     .from("episodes")
     .insert({
-      reddit_url: normalized.canonicalUrl,
+      reddit_url: canonicalUrlForResponse,
       reddit_url_hash: redditUrlHash,
-      subreddit: normalized.subreddit,
-      title: redditData.title,
-      source_post_id: redditData.postId,
-      source_author: redditData.author,
+      subreddit: redditPost.subreddit,
+      title: redditPost.title,
+      source_post_id: redditPost.sourcePostId,
+      source_author: redditPost.author,
       audio_url: publicUrlData.publicUrl,
       audio_mime_type: audioData.mimeType,
       duration_seconds: null,
       voice_id: requestedVoiceId,
-      generation_model: geminiTtsModel,
+      generation_model: generationModelId,
       generation_prompt_version: PROMPT_VERSION,
-      content_fingerprint: `${redditUrlHash}:${requestedVoiceId}`,
+      content_fingerprint: `${redditUrlHash}:${requestedVoiceId}:${geminiTextModel}:${geminiTtsModel}:${PROMPT_VERSION}`,
+      storage_tier: generationStorageTier,
+      storage_bucket: generationStorageBucket,
+      storage_path: path,
+      cache_provenance: generationProvenance,
+      variant_generation_reason: resolvedVariantGenerationReason,
       cache_hit_count: 0,
+      last_accessed_at: new Date().toISOString(),
+      last_cache_hit_at: null,
     })
     .select("*")
     .single<EpisodeRecord>();
-
+  let resolvedEpisode = insertedEpisode ?? null;
   if (insertEpisodeError || !insertedEpisode) {
-    logger.error("episode-insert-failed", {
+    const collisionDetails = `${insertEpisodeError?.details ?? ""} ${insertEpisodeError?.message ?? ""}`.toLowerCase();
+    const isUniqueCollision = insertEpisodeError?.code === "23505";
+    if (!isUniqueCollision) {
+      logger.error("episode-insert-failed", {
+        durationMs: elapsedMs(episodeInsertStartedAt),
+        errorMessage: insertEpisodeError?.message ?? "Unknown episode insert error.",
+        errorCode: insertEpisodeError?.code ?? null,
+        errorDetails: insertEpisodeError?.details ?? null,
+        errorHint: insertEpisodeError?.hint ?? null,
+      });
+      return problem({
+        type: "urn:parsecast:problems:episode-insert",
+        title: "Episode insert failed",
+        status: 500,
+        detail: insertEpisodeError?.message ?? "Unknown episode insert error.",
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
+
+    logger.warn("episode-insert-hash-collision", {
       durationMs: elapsedMs(episodeInsertStartedAt),
-      errorMessage: insertEpisodeError?.message ?? "Unknown episode insert error.",
+      redditUrlHashPrefix: redditUrlHash.slice(0, 12),
+      errorMessage: insertEpisodeError?.message ?? null,
       errorCode: insertEpisodeError?.code ?? null,
-      errorDetails: insertEpisodeError?.details ?? null,
-      errorHint: insertEpisodeError?.hint ?? null,
+      collisionDetails,
     });
+
+    const cacheLookupAfterCollisionStartedAt = performance.now();
+    const { data: variantCollisionEpisode, error: variantCollisionLookupError } = await authContext.serviceClient
+      .from("episodes")
+      .select("*")
+      .eq("reddit_url_hash", redditUrlHash)
+      .eq("voice_id", requestedVoiceId)
+      .eq("generation_model", generationModelId)
+      .eq("generation_prompt_version", PROMPT_VERSION)
+      .order("created_at", { ascending: false })
+      .limit(1)
+      .maybeSingle<EpisodeRecord>();
+
+    let collisionEpisode = variantCollisionEpisode ?? null;
+    let collisionLookupError = variantCollisionLookupError;
+    if (!collisionEpisode) {
+      const fallbackLookup = await authContext.serviceClient
+        .from("episodes")
+        .select("*")
+        .eq("reddit_url_hash", redditUrlHash)
+        .order("created_at", { ascending: false })
+        .limit(1)
+        .maybeSingle<EpisodeRecord>();
+      collisionEpisode = fallbackLookup.data ?? null;
+      collisionLookupError = fallbackLookup.error;
+    }
+
+    if (collisionLookupError || !collisionEpisode) {
+      logger.error("episode-collision-lookup-failed", {
+        durationMs: elapsedMs(cacheLookupAfterCollisionStartedAt),
+        redditUrlHashPrefix: redditUrlHash.slice(0, 12),
+        errorMessage: collisionLookupError?.message ?? "No episode found after collision.",
+        errorCode: collisionLookupError?.code ?? null,
+        errorDetails: collisionLookupError?.details ?? null,
+        errorHint: collisionLookupError?.hint ?? null,
+      });
+      return problem({
+        type: "urn:parsecast:problems:episode-insert",
+        title: "Episode insert failed",
+        status: 500,
+        detail: insertEpisodeError?.message ?? "Could not recover from episode insert collision.",
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
+
+    resolvedEpisode = collisionEpisode;
+  }
+
+  if (!resolvedEpisode) {
     return problem({
-      type: "https://postcast.app/problems/episode-insert",
+      type: "urn:parsecast:problems:episode-insert",
       title: "Episode insert failed",
       status: 500,
-      detail: insertEpisodeError?.message ?? "Unknown episode insert error.",
-      instance: `urn:postcast:req:${requestId}`,
+      detail: "Episode insert returned no record.",
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
-  logger.info("episode-insert-success", {
+
+  logger.info("episode-persisted-success", {
     durationMs: elapsedMs(episodeInsertStartedAt),
-    episodeId: insertedEpisode.id,
-    postId: insertedEpisode.source_post_id,
-    voiceId: insertedEpisode.voice_id,
+    episodeId: resolvedEpisode.id,
+    postId: resolvedEpisode.source_post_id,
+    voiceId: resolvedEpisode.voice_id,
+    storageTier: resolvedEpisode.storage_tier,
+    cacheProvenance: resolvedEpisode.cache_provenance,
   });
+
+  const recoveredFromHashCollision = Boolean(insertEpisodeError && !insertedEpisode);
+  const responseCacheResult: "hit" | "miss" = recoveredFromHashCollision ? "hit" : "miss";
+  const selectedResponseVoiceId = resolvedEpisode.voice_id;
+  const voiceOverriddenByRecoveredCache = selectedResponseVoiceId !== requestedVoiceId;
+  const responseStorageTier = resolvedEpisode.storage_tier ?? generationStorageTier;
+  const responseStorageBucket = resolvedEpisode.storage_bucket ?? generationStorageBucket;
+  const responseStoragePath = resolvedEpisode.storage_path ?? path;
+  const responseCacheProvenance: CacheProvenance =
+    responseCacheResult === "hit"
+      ? inferCacheHitProvenance(requestedVoiceId, selectedResponseVoiceId)
+      : resolvedEpisode.cache_provenance ?? generationProvenance;
+
+  if (recoveredFromHashCollision) {
+    const recoveredAccessTimestamp = new Date().toISOString();
+    const { error: recoveredCacheHitUpdateError } = await authContext.serviceClient
+      .from("episodes")
+      .update({
+        cache_hit_count: (resolvedEpisode.cache_hit_count ?? 0) + 1,
+        last_accessed_at: recoveredAccessTimestamp,
+        last_cache_hit_at: recoveredAccessTimestamp,
+      })
+      .eq("id", resolvedEpisode.id);
+
+    if (recoveredCacheHitUpdateError) {
+      logger.warn("recovered-cache-hit-count-update-failed", {
+        episodeId: resolvedEpisode.id,
+        errorMessage: recoveredCacheHitUpdateError.message,
+        errorCode: recoveredCacheHitUpdateError.code ?? null,
+        errorDetails: recoveredCacheHitUpdateError.details ?? null,
+        errorHint: recoveredCacheHitUpdateError.hint ?? null,
+      });
+    } else {
+      resolvedEpisode.cache_hit_count = (resolvedEpisode.cache_hit_count ?? 0) + 1;
+      resolvedEpisode.last_accessed_at = recoveredAccessTimestamp;
+      resolvedEpisode.last_cache_hit_at = recoveredAccessTimestamp;
+    }
+  } else if (!resolvedEpisode.last_accessed_at) {
+    resolvedEpisode.last_accessed_at = new Date().toISOString();
+  }
+
+  if (
+    !resolvedEpisode.cache_provenance ||
+    resolvedEpisode.cache_provenance === "canonical_generated" ||
+    resolvedEpisode.cache_provenance === "variant_generated" ||
+    resolvedEpisode.cache_provenance === "archive_miss_regenerated"
+  ) {
+    resolvedEpisode.cache_provenance = responseCacheProvenance;
+  }
+
+  if (!resolvedEpisode.storage_tier) {
+    resolvedEpisode.storage_tier = responseStorageTier;
+  }
+  if (!resolvedEpisode.storage_bucket) {
+    resolvedEpisode.storage_bucket = responseStorageBucket;
+  }
+  if (!resolvedEpisode.storage_path) {
+    resolvedEpisode.storage_path = responseStoragePath;
+  }
 
   if (!authContext.isAnonymous) {
     const { error: libraryUpsertError } = await authContext.serviceClient.from("user_library").upsert({
       user_id: authContext.userId,
-      episode_id: insertedEpisode.id,
+      episode_id: resolvedEpisode.id,
     });
     if (libraryUpsertError) {
       logger.warn("user-library-upsert-failed", {
-        episodeId: insertedEpisode.id,
+        episodeId: resolvedEpisode.id,
         errorMessage: libraryUpsertError.message,
         errorCode: libraryUpsertError.code ?? null,
         errorDetails: libraryUpsertError.details ?? null,
@@ -1348,7 +2405,7 @@ Deno.serve(async (request) => {
     }
   } else {
     logger.debug("profile-backed-postprocess-skipped-anonymous", {
-      episodeId: insertedEpisode.id,
+      episodeId: resolvedEpisode.id,
     });
   }
 
@@ -1358,24 +2415,28 @@ Deno.serve(async (request) => {
         device_id: anonymousDeviceId,
         request_id: canonicalRequestId,
         reddit_url_hash: redditUrlHash,
-        cache_result: "miss",
+        cache_result: responseCacheResult,
         http_status: 200,
         latency_ms: latencyMs,
-        model_used: geminiTtsModel,
+        model_used: generationModelId,
+        storage_tier: responseStorageTier,
+        cache_provenance: responseCacheProvenance,
       })
     : await authContext.serviceClient.from("generation_events").insert({
         user_id: authContext.userId,
         request_id: canonicalRequestId,
         reddit_url_hash: redditUrlHash,
-        cache_result: "miss",
+        cache_result: responseCacheResult,
         http_status: 200,
         latency_ms: latencyMs,
-        model_used: geminiTtsModel,
+        model_used: generationModelId,
+        storage_tier: responseStorageTier,
+        cache_provenance: responseCacheProvenance,
       });
 
   if (generationEventInsertError) {
     logger.warn(authContext.isAnonymous ? "anonymous-generation-event-insert-failed" : "generation-event-insert-failed", {
-      cache: "miss",
+      cache: responseCacheResult,
       errorMessage: generationEventInsertError.message,
       errorCode: generationEventInsertError.code ?? null,
       errorDetails: generationEventInsertError.details ?? null,
@@ -1383,19 +2444,11 @@ Deno.serve(async (request) => {
     });
   }
 
-  const response: EpisodeSuccessResponse = {
-    success: true,
-    cache: "miss",
-    episode: {
-      id: insertedEpisode.id,
-      title: insertedEpisode.title,
-      subreddit: insertedEpisode.subreddit,
-      audioUrl: insertedEpisode.audio_url,
-      durationSeconds: insertedEpisode.duration_seconds,
-      voiceId: insertedEpisode.voice_id,
-      generationModel: insertedEpisode.generation_model,
-      createdAt: insertedEpisode.created_at,
-    },
+  const response = buildSuccessResponse({
+    cache: responseCacheResult,
+    canonicalUrl: canonicalUrlForResponse,
+    redditUrlHash,
+    episode: resolvedEpisode,
     usage: {
       usedToday: quota.usedToday,
       dailyLimit: quota.dailyLimit,
@@ -1405,20 +2458,31 @@ Deno.serve(async (request) => {
     cachePolicy: {
       mode: cacheMode,
       requestedVoiceId,
-      selectedVoiceId: requestedVoiceId,
-      voiceOverriddenByCache: false,
+      selectedVoiceId: selectedResponseVoiceId,
+      voiceOverriddenByCache: voiceOverriddenByRecoveredCache,
     },
-  };
+    cacheProvenance: {
+      result: responseCacheProvenance,
+      requestedVoiceId,
+      selectedVoiceId: selectedResponseVoiceId,
+      hadExistingStory: hasAnyCache,
+      storageTier: responseStorageTier,
+      storageBucket: responseStorageBucket,
+      storagePath: responseStoragePath ?? null,
+    },
+  });
 
   logger.info("request-success", {
-    cache: "miss",
+    cache: responseCacheResult,
     totalDurationMs: elapsedMs(requestStartedAt),
     generationDurationMs: latencyMs,
-    episodeId: insertedEpisode.id,
-    modelUsed: geminiTtsModel,
+    episodeId: resolvedEpisode.id,
+    modelUsed: generationModelId,
+    cacheProvenance: response.cacheProvenance.result,
+    storageTier: response.cacheProvenance.storageTier,
   });
 
   return json(response, 200, {
-    "x-postcast-request-id": requestId,
+    "x-parsecast-request-id": requestId,
   });
 });

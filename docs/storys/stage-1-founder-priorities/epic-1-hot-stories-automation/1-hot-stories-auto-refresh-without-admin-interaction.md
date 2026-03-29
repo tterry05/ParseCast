@@ -6,7 +6,7 @@
 - Priority: 1 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-01
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a listener opening the app for discovery, I want Hot Stories to refresh automatically every few days without admin intervention, so that the feed stays fresh without manual operations.

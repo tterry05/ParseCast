@@ -1,14 +1,14 @@
-# ThreadCast Finalized Enterprise Specification (FAANG-Level)
+# ThreadCast Finalized Enterprise Specification
 
 ## Query Type
-Technical Deep-dive (architecture + implementation specification + operationalization), derived from your saved draft spec and expanded into a production-grade enterprise design.[^1]
+Technical deep-dive (architecture + implementation specification + operationalization), derived from the project draft spec and expanded into a production-grade enterprise design.[^1]
 
 ## Executive Summary
-This report converts the saved ThreadCast draft into a full enterprise specification spanning architecture, security, operations, SRE, compliance, monetization, QA, and rollout governance, while preserving the core product intent (Reddit URL to AI-generated narrated audio episode).[^1]
+This report converts the ThreadCast draft into a full enterprise specification spanning architecture, security, operations, SRE, compliance, monetization, QA, and rollout governance, while preserving the core product intent (Reddit URL to AI-generated narrated audio episode).[^1]
 The finalized design remains aligned to Expo Router + strict TypeScript + Supabase + Gemini audio generation + RevenueCat + AdMob, but introduces hardened controls: idempotent ingest, deterministic cache keys, RLS rigor, problem-details error contracts, and full observability baselines.[^1][^2][^5][^7][^10][^11][^12][^22]
 The system is specified as a reliability-managed service with explicit SLIs/SLOs, incident playbooks, rollback choreography, and error-budget governance suitable for multi-region scale and cost-aware operations.[^19]
 Security posture is elevated to enterprise norms through zero-trust assumptions, least privilege, abuse controls, JWT validation hardening, CSP guidance, and OWASP-aligned API threat mitigations.[^16][^17][^25][^26][^28]
-A detailed implementation catalog (200+ deeply specified steps) is included, each with design detail, concrete deliverables, verification gates, and failure policies so an engineering org (or autonomous coding system) can execute predictably.[^1]
+A detailed implementation catalog (200+ deeply specified steps) is included, each with design detail, concrete deliverables, verification gates, and failure policies so an engineering org can execute predictably.[^1]
 
 ## Scope of This Finalized Spec
 In scope:
@@ -24,7 +24,7 @@ Out of scope (explicitly):
 
 ## Source Baseline Reviewed
 Primary internal source:
-- `C:\Users\tommy\OneDrive\Desktop\Projects\PostCast\spec.md` (saved draft spec, lines 2-150).[^1]
+- `spec.md` (project draft spec, lines 2-150).[^1]
 Primary external standards and implementation references:
 - Expo Router and SDK references.[^2][^3][^4]
 - Supabase Auth/Functions/RLS/Secrets/Storage fundamentals.[^5][^6][^7][^8][^9]
@@ -115,7 +115,7 @@ Primary external standards and implementation references:
 - JWT usage follows RFC 7519 and hardening guidance from RFC 8725 (algorithm validation, claim verification, trust boundaries).[^24][^25]
 
 ## Finalized Data Model Specification
-The following DDL is normative for v1.1 baseline and extends your saved draft with operational metadata while preserving original intent.[^1]
+The following DDL is normative for v1.1 baseline and extends the project draft with operational metadata while preserving original intent.[^1]
 
 ```sql
 -- Profiles
@@ -214,11 +214,11 @@ Success response:
 Error response (RFC 9457 problem details):
 ```json
 {
-  "type": "https://threadcast.app/problems/quota-exceeded",
+  "type": "urn:parsecast:problems:quota-exceeded",
   "title": "Daily generation limit reached",
   "status": 429,
   "detail": "Free-tier users are limited to 3 generations/day",
-  "instance": "urn:threadcast:req:uuid",
+  "instance": "urn:parsecast:req:uuid",
   "retryAfterSeconds": 7342
 }
 ```
@@ -1406,7 +1406,7 @@ The following catalog is intentionally exhaustive and execution-ready. Each step
 
 ## Confidence Assessment
 ### High Confidence (verified directly from supplied/internal and official references)
-- Core product direction, stack choices, and initial execution flow are directly grounded in your saved spec.[^1]
+- Core product direction, stack choices, and initial execution flow are directly grounded in the project spec.[^1]
 - Expo routing/audio capabilities and Supabase auth/functions/storage/RLS patterns are supported by referenced docs.[^2][^3][^4][^5][^6][^7][^8][^9]
 - Gemini speech generation controls (`responseModalities` with audio, voice config) are documented and suitable for your intended flow.[^10]
 - RevenueCat/AdMob integration prerequisites and caveats are confirmed by official docs and SDK references.[^11][^12][^13][^14][^30]
@@ -1416,12 +1416,12 @@ The following catalog is intentionally exhaustive and execution-ready. Each step
 - Some schema extensions (audit/event tables, added metadata fields) are architectural recommendations beyond the original draft but consistent with enterprise operability needs.
 - Cost thresholds and cache-hit targets are informed by standard optimization strategy and should be calibrated to real traffic and model pricing data.
 ### Assumptions Made
-- The saved `spec.md` is treated as authoritative project intent for v1 baseline.[^1]
-- Current platform docs fetched during this session are accepted as the operative references for implementation details.
-- No contradictory private/internal constraints were provided beyond the saved spec.
+- `spec.md` is treated as authoritative project intent for v1 baseline.[^1]
+- Current platform documentation listed in footnotes is treated as the operative reference for implementation details.
+- No contradictory private/internal constraints were provided beyond the project spec.
 
 ## Footnotes
-[^1]: `C:\Users\tommy\OneDrive\Desktop\Projects\PostCast\spec.md:2-150` (saved ThreadCast draft specification).
+[^1]: `spec.md:2-150` (ThreadCast draft specification).
 [^2]: `https://docs.expo.dev/router/introduction/` (Expo Router introduction; file-based routing and universal navigation model).
 [^3]: `https://docs.expo.dev/versions/latest/sdk/router/` (Expo Router SDK reference and app-config plugin properties).
 [^4]: `https://docs.expo.dev/versions/latest/sdk/audio/` (Expo audio playback/background behavior, lock-screen, and config plugin guidance).

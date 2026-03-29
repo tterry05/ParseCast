@@ -1,8 +1,8 @@
-# PostCast Audience Segmentation & Messaging Blueprint
+# ParseCast Audience Segmentation & Messaging Blueprint
 
 ## 1) Product understanding (for marketing accuracy)
 
-PostCast is a mobile app that converts Reddit posts into narrated audio episodes with a cache-first backend and a short path from input to playback.
+ParseCast is a mobile app that converts Reddit posts into narrated audio episodes with a cache-first backend and a short path from input to playback.
 
 ### Product truths to anchor all messaging
 
@@ -62,7 +62,7 @@ Curation-heavy users who want “what’s worth listening to this week,” plus 
 
 ## 4) Positioning statement
 
-**For people who love Reddit but can’t always read it, PostCast is the fastest way to turn Reddit stories into audio—so you can keep up hands-free, discover weekly curated picks, and build your own listening library.**
+**For people who love Reddit but can’t always read it, ParseCast is the fastest way to turn Reddit stories into audio—so you can keep up hands-free, discover weekly curated picks, and build your own listening library.**
 
 ## 5) Messaging pillars
 

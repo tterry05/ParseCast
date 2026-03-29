@@ -6,7 +6,7 @@
 - Priority: 2 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-06
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a anonymous user evaluating account creation, I want a dedicated account page instead of inline settings auth, so that the flow is simpler and less confusing.

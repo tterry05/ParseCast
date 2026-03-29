@@ -6,7 +6,7 @@
 - Priority: 2 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-10
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a Hot Stories tab user, I want automatic refresh behavior when opening the page, so that I do not rely on a button that may not produce new content.

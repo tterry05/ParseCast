@@ -6,7 +6,7 @@
 - Priority: 3 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-08
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a home-screen user, I want a cleaner header without unexplained PC badge, so that the UI feels less cluttered and less confusing.

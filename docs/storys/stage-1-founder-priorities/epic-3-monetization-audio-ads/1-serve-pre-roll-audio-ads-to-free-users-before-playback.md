@@ -6,7 +6,7 @@
 - Priority: 1 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-03
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a free-tier listener, I want a short audio ad before story playback starts, so that free listening remains viable while monetizing responsibly.

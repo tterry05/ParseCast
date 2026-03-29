@@ -1,0 +1,20 @@
+import { jest } from "@jest/globals";
+import { __resetExpoAvMock } from "./mocks/expo-av";
+import { __resetExpoCryptoMock } from "./mocks/expo-crypto";
+import { __resetExpoFileSystemMock } from "./mocks/expo-file-system";
+import { __resetPurchasesMock } from "./mocks/react-native-purchases";
+
+jest.mock("react-native-reanimated", () => {
+  const reanimated = require("react-native-reanimated/mock");
+  reanimated.default.call = () => {
+    return undefined;
+  };
+  return reanimated;
+});
+
+beforeEach(() => {
+  __resetExpoAvMock();
+  __resetExpoCryptoMock();
+  __resetExpoFileSystemMock();
+  __resetPurchasesMock();
+});

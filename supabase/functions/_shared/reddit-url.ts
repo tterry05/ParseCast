@@ -2,6 +2,7 @@ export interface NormalizedRedditUrl {
   canonicalUrl: string;
   subreddit: string | null;
   postId: string | null;
+  isShareLink: boolean;
 }
 
 const REDDIT_HOSTS = new Set(["reddit.com", "www.reddit.com", "old.reddit.com", "m.reddit.com", "new.reddit.com"]);
@@ -12,9 +13,10 @@ const SUBREDDIT_PATTERN = /^[a-z0-9_]{2,32}$/i;
 interface ParsedPath {
   subreddit: string | null;
   postId: string | null;
+  isShareLink: boolean;
 }
 
-function isRedditHostname(hostname: string): boolean {
+export function isRedditHostname(hostname: string): boolean {
   const normalized = hostname.toLowerCase();
   return REDDIT_HOSTS.has(normalized) || REDDIT_SHORT_HOSTS.has(normalized);
 }
@@ -49,7 +51,7 @@ function normalizePostIdToken(token: string): string | null {
   if (!POST_ID_PATTERN.test(cleaned)) {
     return null;
   }
-  return cleaned.toLowerCase();
+  return cleaned;
 }
 
 function normalizeSubredditToken(token: string): string | null {
@@ -66,20 +68,30 @@ function normalizeSubredditToken(token: string): string | null {
 
 function parseRedditPath(pathSegments: string[]): ParsedPath {
   if (pathSegments.length === 0) {
-    return { subreddit: null, postId: null };
+    return { subreddit: null, postId: null, isShareLink: false };
   }
 
   const lower = pathSegments.map((segment) => segment.toLowerCase());
+  
   if (lower[0] === "r") {
     const subreddit = normalizeSubredditToken(pathSegments[1] ?? "");
     if (!subreddit) {
-      return { subreddit: null, postId: null };
+      return { subreddit: null, postId: null, isShareLink: false };
     }
 
-    if (lower[2] === "comments" || lower[2] === "s") {
+    if (lower[2] === "comments") {
       return {
         subreddit: `r/${subreddit}`,
         postId: normalizePostIdToken(pathSegments[3] ?? ""),
+        isShareLink: false,
+      };
+    }
+
+    if (lower[2] === "s") {
+      return {
+        subreddit: `r/${subreddit}`,
+        postId: normalizePostIdToken(pathSegments[3] ?? ""),
+        isShareLink: true,
       };
     }
 
@@ -88,12 +100,14 @@ function parseRedditPath(pathSegments: string[]): ParsedPath {
       return {
         subreddit: `r/${subreddit}`,
         postId: directId,
+        isShareLink: false,
       };
     }
 
     return {
       subreddit: `r/${subreddit}`,
       postId: null,
+      isShareLink: false,
     };
   }
 
@@ -101,6 +115,15 @@ function parseRedditPath(pathSegments: string[]): ParsedPath {
     return {
       subreddit: null,
       postId: normalizePostIdToken(pathSegments[1] ?? ""),
+      isShareLink: false,
+    };
+  }
+
+  if (lower[0] === "s") {
+    return {
+      subreddit: null,
+      postId: normalizePostIdToken(pathSegments[1] ?? ""),
+      isShareLink: true,
     };
   }
 
@@ -109,10 +132,11 @@ function parseRedditPath(pathSegments: string[]): ParsedPath {
     return {
       subreddit: null,
       postId: normalizePostIdToken(onlySegment),
+      isShareLink: false,
     };
   }
 
-  return { subreddit: null, postId: null };
+  return { subreddit: null, postId: null, isShareLink: false };
 }
 
 function looksLikeRedditHostInput(input: string): boolean {
@@ -156,6 +180,7 @@ export function normalizeRedditUrl(inputUrl: string): NormalizedRedditUrl {
 
   let subreddit: string | null = null;
   let postId: string | null = null;
+  let isShareLink = false;
   const parsedUrl = tryParseInputUrl(trimmedInput);
 
   if (parsedUrl) {
@@ -167,10 +192,12 @@ export function normalizeRedditUrl(inputUrl: string): NormalizedRedditUrl {
     if (REDDIT_SHORT_HOSTS.has(normalizedHostname)) {
       const shortSegments = toPathSegments(parsedUrl.pathname);
       postId = normalizePostIdToken(shortSegments[0] ?? "");
+      isShareLink = false;
     } else {
       const parsedPath = parseRedditPath(toPathSegments(parsedUrl.pathname));
       subreddit = parsedPath.subreddit;
       postId = parsedPath.postId;
+      isShareLink = parsedPath.isShareLink;
     }
   } else {
     const withoutQuery = (trimmedInput.split(/[?#]/, 1)[0] ?? "").trim();
@@ -183,6 +210,7 @@ export function normalizeRedditUrl(inputUrl: string): NormalizedRedditUrl {
       const parsedPath = parseRedditPath(toPathSegments(withoutQuery));
       subreddit = parsedPath.subreddit;
       postId = parsedPath.postId;
+      isShareLink = parsedPath.isShareLink;
     }
 
     if (!postId) {
@@ -198,5 +226,6 @@ export function normalizeRedditUrl(inputUrl: string): NormalizedRedditUrl {
     canonicalUrl: buildCanonicalUrl(subreddit, postId),
     subreddit,
     postId,
+    isShareLink,
   };
 }

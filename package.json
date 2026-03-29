@@ -1,15 +1,22 @@
 {
-  "name": "postcast",
-  "displayName": "PostCast",
+  "name": "parsecast",
+  "displayName": "ParseCast",
   "main": "expo-router/entry",
   "version": "0.1.0",
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
     "ios": "expo run:ios",
+    "eas:build:android": "npx --yes eas-cli@latest build -p android --profile production",
+    "eas:build:android:ci": "npx --yes eas-cli@latest build -p android --profile production --non-interactive",
+    "eas:build:list": "npx --yes eas-cli@latest build:list",
+    "test": "jest",
+    "test:watch": "jest --watch",
+    "test:coverage": "jest --coverage",
+    "test:smoke": "jest --runInBand --runTestsByPath test/src/test-harness.smoke.test.tsx",
     "typecheck": "tsc --noEmit",
     "grant-admin": "tsx scripts/grant-admin.ts",
-    "supabase:deploy:functions": "npx --yes supabase functions deploy generate-audio --no-verify-jwt && npx --yes supabase functions deploy usage-quota --no-verify-jwt && npx --yes supabase functions deploy config-client --no-verify-jwt && npx --yes supabase functions deploy hot-stories-current --no-verify-jwt && npx --yes supabase functions deploy search-story --no-verify-jwt && npx --yes supabase functions deploy submit-story --no-verify-jwt && npx --yes supabase functions deploy admin-config-update --no-verify-jwt && npx --yes supabase functions deploy admin-feature-flag-update --no-verify-jwt && npx --yes supabase functions deploy admin-curation-run-now --no-verify-jwt && npx --yes supabase functions deploy admin-curation-publish --no-verify-jwt && npx --yes supabase functions deploy admin-voice-policy-update --no-verify-jwt && npx --yes supabase functions deploy admin-rate-policy-update --no-verify-jwt && npx --yes supabase functions deploy admin-safety-rules-update --no-verify-jwt && npx --yes supabase functions deploy admin-kill-switch-toggle --no-verify-jwt"
+    "supabase:deploy:functions": "npx --yes supabase functions deploy generate-audio --no-verify-jwt && npx --yes supabase functions deploy usage-quota --no-verify-jwt && npx --yes supabase functions deploy config-client --no-verify-jwt && npx --yes supabase functions deploy hot-stories-current --no-verify-jwt && npx --yes supabase functions deploy search-story --no-verify-jwt && npx --yes supabase functions deploy submit-story --no-verify-jwt && npx --yes supabase functions deploy playback-ad-decision --no-verify-jwt && npx --yes supabase functions deploy playback-ad-event --no-verify-jwt && npx --yes supabase functions deploy admin-config-update --no-verify-jwt && npx --yes supabase functions deploy admin-feature-flag-update --no-verify-jwt && npx --yes supabase functions deploy admin-curation-run-now --no-verify-jwt && npx --yes supabase functions deploy admin-curation-publish --no-verify-jwt && npx --yes supabase functions deploy admin-voice-policy-update --no-verify-jwt && npx --yes supabase functions deploy admin-rate-policy-update --no-verify-jwt && npx --yes supabase functions deploy admin-safety-rules-update --no-verify-jwt && npx --yes supabase functions deploy admin-kill-switch-toggle --no-verify-jwt"
   },
   "dependencies": {
     "@react-navigation/native": "^7.1.33",
@@ -33,7 +40,13 @@
     "zustand": "^5.0.8"
   },
   "devDependencies": {
+    "@testing-library/react-native": "^13.3.3",
+    "@types/jest": "29.5.14",
     "@types/react": "~19.2.2",
+    "@types/react-native": "^0.72.8",
+    "jest": "~29.7.0",
+    "jest-expo": "~55.0.11",
+    "react-test-renderer": "19.2.0",
     "tsx": "^4.20.6",
     "typescript": "~5.9.2"
   },

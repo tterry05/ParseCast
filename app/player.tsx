@@ -28,7 +28,8 @@ export default function PlayerScreen() {
   
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
-  const { isReady, isPlaying, loading, togglePlayback, seekBy } = usePlayer();
+  const audioError = useAudioStore((state) => state.errorMessage);
+  const { isReady, isPlaying, loading, playbackMessage, togglePlayback, seekBy } = usePlayer();
   const [iconUrl, setIconUrl] = useState<string | null>(null);
 
   const duration = progress.durationMillis > 0 ? Math.round(progress.durationMillis / 1000) : episode?.durationSeconds ?? 0;
@@ -87,6 +88,8 @@ export default function PlayerScreen() {
           <Text style={styles.subtitle} numberOfLines={1}>
             {toSubredditLabel(episode?.subreddit)}
           </Text>
+          {playbackMessage ? <Text style={styles.playbackMessage}>{playbackMessage}</Text> : null}
+          {audioError ? <Text style={styles.errorMessage}>{audioError}</Text> : null}
         </View>
 
         {/* Progress */}
@@ -102,7 +105,7 @@ export default function PlayerScreen() {
 
         {/* Controls */}
         <View style={styles.controlsContainer}>
-          <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl}>
+          <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
              <Text style={[styles.controlText, { color: palette.textPrimary }]}>-15</Text>
           </Pressable>
           
@@ -118,7 +121,7 @@ export default function PlayerScreen() {
             )}
           </Pressable>
 
-          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady}>
+          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
             <Text style={[styles.controlText, { color: palette.textPrimary }]}>+15</Text>
           </Pressable>
         </View>
@@ -180,6 +183,16 @@ const createStyles = (palette: AppPalette) =>
     subtitle: {
       fontSize: 18,
       color: palette.textSecondary,
+    },
+    playbackMessage: {
+      marginTop: spacing.xs,
+      fontSize: 14,
+      color: palette.textSecondary,
+    },
+    errorMessage: {
+      marginTop: spacing.xs,
+      fontSize: 14,
+      color: "#ff5f56",
     },
     progressContainer: {
       marginBottom: spacing.xl,

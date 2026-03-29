@@ -6,7 +6,7 @@
 - Priority: 2 (1 = highest, 10 = lowest)
 - Story Type: Founder Direct Ask
 - Source Feature: GR-09
-- Status: Ready
+- Status: Done
 
 ## User Story
 As a user without a direct Reddit URL, I want to search by title, choose subreddit, and use best/hot sorting, so that I can find stories to listen to directly in-app.

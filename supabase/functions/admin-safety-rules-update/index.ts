@@ -18,11 +18,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://postcast.app/problems/method-not-allowed",
+      type: "urn:parsecast:problems:method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -37,11 +37,11 @@ Deno.serve(async (request) => {
     (!Number.isInteger(payload.minimumTextLength) || payload.minimumTextLength < 0)
   ) {
     return problem({
-      type: "https://postcast.app/problems/config-validation-failed",
+      type: "urn:parsecast:problems:config-validation-failed",
       title: "Safety rule validation failed",
       status: 400,
       detail: "minimumTextLength must be a non-negative integer when provided.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -55,11 +55,11 @@ Deno.serve(async (request) => {
 
   if (updates.length === 0) {
     return problem({
-      type: "https://postcast.app/problems/config-validation-failed",
+      type: "urn:parsecast:problems:config-validation-failed",
       title: "Safety rule validation failed",
       status: 400,
       detail: "At least one safety rule field must be provided.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -86,11 +86,11 @@ Deno.serve(async (request) => {
 
     if (error) {
       return problem({
-        type: "https://postcast.app/problems/config-update-failed",
+        type: "urn:parsecast:problems:config-update-failed",
         title: "Safety rules update failed",
         status: 500,
         detail: error.message,
-        instance: `urn:postcast:req:${requestId}`,
+        instance: `urn:parsecast:req:${requestId}`,
       });
     }
   }
@@ -112,7 +112,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-postcast-request-id": requestId,
+      "x-parsecast-request-id": requestId,
     }
   );
 });
