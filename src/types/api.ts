@@ -4,6 +4,7 @@ export interface GenerateAudioRequest {
   redditUrl: string;
   voiceId: VoiceId;
   requestId?: string;
+  reddit: GenerateAudioInternalRequest["reddit"];
 }
 
 export interface GenerateAudioInternalRequest {
@@ -36,12 +37,7 @@ export interface GenerateAudioSuccessResponse {
     canonicalUrl: string;
     redditUrlHash: string;
   };
-  usage?: {
-    usedToday: number;
-    dailyLimit: number;
-    remaining: number;
-    resetAt: string;
-  };
+  usage?: UsageQuotaResponse;
   cachePolicy?: {
     mode: "return_cached_any_voice" | "match_requested_voice" | "prefer_requested_voice_with_budget_guard";
     requestedVoiceId: VoiceId;
@@ -64,9 +60,11 @@ export interface ProblemDetails {
 }
 
 export interface UsageQuotaResponse {
-  usedToday: number;
-  dailyLimit: number;
-  remaining: number;
+  charsUsedToday: number;
+  baseCharLimit: number;
+  adRewardChars: number;
+  totalBudgetChars: number;
+  remainingChars: number;
   resetAt: string;
 }
 
@@ -124,20 +122,31 @@ export type PlaybackAdEventName =
   | "preroll_requested"
   | "preroll_played"
   | "preroll_failed"
-  | "content_playback_started";
+  | "content_playback_started"
+  | "generation_reward_ad_requested"
+  | "generation_reward_ad_loaded"
+  | "generation_reward_ad_failed"
+  | "generation_reward_ad_completed";
 
 export interface PlaybackAdEventRequest {
   requestId?: string;
   eventName: PlaybackAdEventName;
-  episodeId: string;
+  episodeId?: string;
   adId?: string;
   reason?: string;
   elapsedMs?: number;
+  rewardRequestId?: string;
+  rewardChars?: number;
+  adNetwork?: string;
+  adUnitId?: string;
+  placement?: string;
 }
 
 export interface PlaybackAdEventResponse {
   requestId: string;
   accepted: boolean;
+  rewardApplied?: boolean;
+  quota?: UsageQuotaResponse;
 }
 
 export interface HotStoryItem {
@@ -251,3 +260,4 @@ export type ApiResult<TData> =
       data: null;
       error: ProblemDetails;
     };
+

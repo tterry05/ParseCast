@@ -3,6 +3,8 @@ import { jest } from "@jest/globals";
 interface RuntimeConfigMock {
   supabaseUrl: string;
   supabaseAnonKey: string;
+  hcaptchaSiteKey: string;
+  hcaptchaBaseUrl: string;
   admobAndroidAppId: string;
   admobIosAppId: string;
   admobAndroidBannerId: string;
@@ -42,6 +44,8 @@ const NATIVE_REVENUECAT_UNAVAILABLE_PREFIX = "RevenueCat native module is unavai
 const baseRuntimeConfig: RuntimeConfigMock = {
   supabaseUrl: "https://supabase.example.com",
   supabaseAnonKey: "supabase-anon-key",
+  hcaptchaSiteKey: "",
+  hcaptchaBaseUrl: "",
   admobAndroidAppId: "android-app-id",
   admobIosAppId: "ios-app-id",
   admobAndroidBannerId: "android-banner-id",

@@ -83,13 +83,16 @@ export function useGenerateAudio(): GenerationState {
         if (result.data.usage && profile) {
           setProfile({
             ...profile,
-            dailyCount: result.data.usage.usedToday,
-            dailyLimit: result.data.usage.dailyLimit,
+            dailyCharsUsed: result.data.usage.charsUsedToday,
+            dailyCharLimit: result.data.usage.baseCharLimit,
+            adRewardChars: result.data.usage.adRewardChars,
             lastResetAt: result.data.usage.resetAt,
             quota: {
-              usedToday: result.data.usage.usedToday,
-              dailyLimit: result.data.usage.dailyLimit,
-              remaining: result.data.usage.remaining,
+              charsUsedToday: result.data.usage.charsUsedToday,
+              baseCharLimit: result.data.usage.baseCharLimit,
+              adRewardChars: result.data.usage.adRewardChars,
+              totalBudgetChars: result.data.usage.totalBudgetChars,
+              remainingChars: result.data.usage.remainingChars,
               resetAt: result.data.usage.resetAt,
             },
           });

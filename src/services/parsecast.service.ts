@@ -31,7 +31,6 @@ import { runtimeConfig } from "@/src/config/runtime";
 import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.service";
 import { supabase } from "@/src/services/supabase";
 import { canonicalizeAndHashRedditUrl } from "@/src/utils";
-import { normalizeRedditUrl } from "@/src/utils/reddit-url";
 
 function isProblemDetails(value: unknown): value is ProblemDetails {
   if (!value || typeof value !== "object") {
@@ -218,20 +217,31 @@ export function mapEpisodeRow(row: EpisodeRow): Episode {
 }
 
 export function mapProfileRow(row: ProfileRow): UserProfile {
-  const remaining = Math.max(0, row.daily_limit - row.daily_count);
+  const charsUsedToday = row.daily_chars_used ?? row.daily_count;
+  const baseCharLimit = row.daily_char_limit ?? row.daily_limit;
+  const adRewardChars = row.ad_reward_chars ?? 0;
+  const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
+  const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
+
   return {
     id: row.id,
     role: row.role === "owner" || row.role === "admin" ? row.role : "user",
     planTier: row.plan_tier,
     dailyCount: row.daily_count,
     dailyLimit: row.daily_limit,
+    dailyCharsUsed: charsUsedToday,
+    dailyCharLimit: baseCharLimit,
+    adRewardChars,
+    adRewardCounter: row.ad_reward_counter ?? 0,
     lastResetAt: row.last_reset_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     quota: {
-      usedToday: row.daily_count,
-      dailyLimit: row.daily_limit,
-      remaining,
+      charsUsedToday,
+      baseCharLimit,
+      adRewardChars,
+      totalBudgetChars,
+      remainingChars,
       resetAt: row.last_reset_at,
     },
     libraryItemCount: row.library_item_count,
@@ -253,12 +263,17 @@ export interface IAudioService {
   submitStory(request: SubmitStoryRequest): Promise<ApiResult<SubmitStoryResponse>>;
   requestPlaybackAdDecision(request: PrerollDecisionRequest): Promise<ApiResult<PlaybackAdDecisionResponse>>;
   trackPlaybackAdEvent(request: PlaybackAdEventRequest): Promise<ApiResult<PlaybackAdEventResponse>>;
+  claimGenerationReward(request: {
+    rewardRequestId: string;
+    rewardChars: number;
+    adNetwork?: string;
+    adUnitId?: string;
+    placement?: string;
+  }): Promise<ApiResult<PlaybackAdEventResponse>>;
 }
 
-type RedditMediaType = "self" | "image" | "video" | "link" | "gallery" | "unknown";
-
 interface RedditGenerationMediaHints {
-  mediaType: RedditMediaType;
+  mediaType: "self" | "image" | "video" | "link" | "gallery" | "unknown";
   hasMedia: boolean;
   hasImage: boolean;
   hasVideo: boolean;
@@ -276,315 +291,7 @@ interface RedditPostForGeneration {
   mediaHints: RedditGenerationMediaHints;
 }
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === "object";
-}
-
-function readStringField(record: Record<string, unknown>, key: string): string | null {
-  const value = record[key];
-  return typeof value === "string" ? value : null;
-}
-
-function readBooleanField(record: Record<string, unknown>, key: string): boolean | null {
-  const value = record[key];
-  return typeof value === "boolean" ? value : null;
-}
-
-function normalizeSubredditLabel(raw: string | null): string | null {
-  if (!raw) {
-    return null;
-  }
-
-  const cleaned = raw.trim().replace(/^r\//i, "");
-  if (!/^[a-z0-9_]{2,32}$/i.test(cleaned)) {
-    return null;
-  }
-
-  return `r/${cleaned.toLowerCase()}`;
-}
-
-function normalizeSourcePostId(raw: string | null): string | null {
-  if (!raw) {
-    return null;
-  }
-
-  const cleaned = raw.trim().replace(/^t3_/i, "");
-  if (!/^[a-z0-9]{3,32}$/i.test(cleaned)) {
-    return null;
-  }
-
-  return cleaned;
-}
-
-function resolveMediaType(params: {
-  postHint: string | null;
-  hasImage: boolean;
-  hasVideo: boolean;
-  hasGallery: boolean;
-  outboundUrl: string | null;
-}): RedditMediaType {
-  const normalizedHint = params.postHint?.toLowerCase() ?? null;
-
-  if (params.hasGallery) {
-    return "gallery";
-  }
-  if (params.hasVideo || normalizedHint === "hosted:video" || normalizedHint === "rich:video") {
-    return "video";
-  }
-  if (params.hasImage || normalizedHint === "image") {
-    return "image";
-  }
-  if (normalizedHint === "self") {
-    return "self";
-  }
-  if (normalizedHint === "link" || Boolean(params.outboundUrl)) {
-    return "link";
-  }
-
-  return "unknown";
-}
-
-function parseRedditPostRecord(payload: unknown): Record<string, unknown> | null {
-  const listingCandidate = Array.isArray(payload) ? payload[0] : payload;
-  if (!isRecord(listingCandidate)) {
-    return null;
-  }
-
-  const listingData = listingCandidate.data;
-  if (!isRecord(listingData)) {
-    return null;
-  }
-
-  const children = listingData.children;
-  if (!Array.isArray(children) || children.length === 0) {
-    return null;
-  }
-
-  const firstChild = children[0];
-  if (!isRecord(firstChild) || !isRecord(firstChild.data)) {
-    return null;
-  }
-
-  return firstChild.data;
-}
-
-const REDDIT_COMMENTS_URL_PATTERN = /https:\/\/www\.reddit\.com\/(?:r\/[a-z0-9_]+\/)?comments\/[a-z0-9]+\/?/i;
-const ESCAPED_REDDIT_COMMENTS_URL_PATTERN =
-  /https:\\\/\\\/www\.reddit\.com\\\/(?:r\\\/[a-z0-9_]+\\\/)?comments\\\/[a-z0-9]+\\\/?/i;
-
-function normalizeCanonicalPostUrlCandidate(rawUrl: string): string | null {
-  const trimmed = rawUrl.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
-
-  const decoded = trimmed.replace(/\\\//g, "/");
-  try {
-    const normalized = normalizeRedditUrl(decoded);
-    if (!normalized.postId || normalized.isShareLink) {
-      return null;
-    }
-    return normalized.canonicalUrl;
-  } catch {
-    return null;
-  }
-}
-
-function extractCanonicalPostUrlFromShareHtml(html: string): string | null {
-  const canonicalMatch = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i);
-  if (canonicalMatch?.[1]) {
-    const canonicalUrl = normalizeCanonicalPostUrlCandidate(canonicalMatch[1]);
-    if (canonicalUrl) {
-      return canonicalUrl;
-    }
-  }
-
-  const commentsMatch = html.match(REDDIT_COMMENTS_URL_PATTERN);
-  if (commentsMatch?.[0]) {
-    const commentsUrl = normalizeCanonicalPostUrlCandidate(commentsMatch[0]);
-    if (commentsUrl) {
-      return commentsUrl;
-    }
-  }
-
-  const escapedCommentsMatch = html.match(ESCAPED_REDDIT_COMMENTS_URL_PATTERN);
-  if (escapedCommentsMatch?.[0]) {
-    const escapedCommentsUrl = normalizeCanonicalPostUrlCandidate(escapedCommentsMatch[0]);
-    if (escapedCommentsUrl) {
-      return escapedCommentsUrl;
-    }
-  }
-
-  return null;
-}
-
-function looksLikeRedditShareToken(postId: string): boolean {
-  return /[A-Z]/.test(postId) || postId.length > 8;
-}
-
 export class AudioService implements IAudioService {
-  private async resolveShareUrlToCanonicalPostUrl(params: {
-    postId: string;
-    subreddit: string | null;
-  }): Promise<string | null> {
-    const shareCandidateUrls = new Set<string>([`https://www.reddit.com/s/${params.postId}/`]);
-    if (params.subreddit) {
-      shareCandidateUrls.add(`https://www.reddit.com/${params.subreddit}/s/${params.postId}/`);
-    }
-
-    let lastShareError: Error | null = null;
-    for (const shareCandidateUrl of shareCandidateUrls) {
-      try {
-        const response = await fetch(shareCandidateUrl, {
-          headers: {
-            Accept: "text/html",
-            "User-Agent": "ParseCast/1.0",
-          },
-        });
-        if (!response.ok) {
-          continue;
-        }
-
-        const redirectedCanonicalUrl = normalizeCanonicalPostUrlCandidate(response.url);
-        if (redirectedCanonicalUrl) {
-          return redirectedCanonicalUrl;
-        }
-
-        const html = await response.text();
-        const canonicalFromHtml = extractCanonicalPostUrlFromShareHtml(html);
-        if (canonicalFromHtml) {
-          return canonicalFromHtml;
-        }
-      } catch (error) {
-        lastShareError = error instanceof Error ? error : new Error("Unknown Reddit share link resolution error.");
-      }
-    }
-
-    if (lastShareError) {
-      throw lastShareError;
-    }
-
-    return null;
-  }
-
-  private async fetchRedditJson(url: string): Promise<RedditPostForGeneration> {
-    const jsonUrl = url.endsWith(".json") ? url : `${url.replace(/\/$/, "")}.json`;
-    const response = await fetch(jsonUrl, {
-      headers: {
-        Accept: "application/json",
-        "User-Agent": "ParseCast/1.0",
-      },
-    });
-
-    if (!response.ok) {
-      throw new Error(`Failed to fetch Reddit data (${response.status} ${response.statusText || "unknown"}).`);
-    }
-
-    const payload = await response.json();
-    const post = parseRedditPostRecord(payload);
-    if (!post) {
-      throw new Error("Could not find post data in Reddit JSON response.");
-    }
-
-    const title = readStringField(post, "title")?.trim() ?? "";
-    const selfText = readStringField(post, "selftext")?.trim() ?? "";
-    const author = readStringField(post, "author")?.trim() ?? "";
-    const subredditFromPost =
-      normalizeSubredditLabel(readStringField(post, "subreddit_name_prefixed")) ??
-      normalizeSubredditLabel(readStringField(post, "subreddit"));
-    const sourcePostId = normalizeSourcePostId(readStringField(post, "id"));
-    const postHint = readStringField(post, "post_hint")?.trim().toLowerCase() ?? null;
-    const hasVideo = readBooleanField(post, "is_video") ?? false;
-    const hasGallery = readBooleanField(post, "is_gallery") ?? false;
-    const isNsfw = readBooleanField(post, "over_18") ?? false;
-    const domain = readStringField(post, "domain")?.trim() || null;
-    const outboundUrl = readStringField(post, "url_overridden_by_dest")?.trim() || readStringField(post, "url")?.trim() || null;
-
-    const preview = post.preview;
-    const hasPreviewImage = isRecord(preview) && Array.isArray(preview.images) && preview.images.length > 0;
-    const mediaMetadata = post.media_metadata;
-    const hasMediaMetadata = isRecord(mediaMetadata) && Object.keys(mediaMetadata).length > 0;
-    const hasImage = hasPreviewImage || hasMediaMetadata || postHint === "image";
-
-    const mediaType = resolveMediaType({
-      postHint,
-      hasImage,
-      hasVideo,
-      hasGallery,
-      outboundUrl,
-    });
-
-    return {
-      title: title || "Untitled Reddit post",
-      body: selfText || title || "",
-      author: author || "unknown",
-      subreddit: subredditFromPost || "r/unknown",
-      sourcePostId: sourcePostId ?? undefined,
-      mediaHints: {
-        mediaType,
-        hasMedia: hasImage || hasVideo || hasGallery || Boolean(outboundUrl),
-        hasImage,
-        hasVideo,
-        isNsfw,
-        domain: domain ?? undefined,
-        outboundUrl: outboundUrl ?? undefined,
-      },
-    };
-  }
-
-  private async fetchRedditPostForGeneration(params: {
-    canonicalUrl: string;
-    subreddit: string | null;
-    postId: string | null;
-    isShareLink: boolean;
-  }): Promise<RedditPostForGeneration> {
-    const candidateUrls = new Set<string>([params.canonicalUrl]);
-    if (params.postId) {
-      candidateUrls.add(`https://www.reddit.com/by_id/t3_${params.postId}`);
-    }
-
-    const shouldAttemptShareResolution = Boolean(
-      params.postId && (params.isShareLink || looksLikeRedditShareToken(params.postId))
-    );
-    let shareResolvedCanonicalUrl: string | null = null;
-    if (shouldAttemptShareResolution && params.postId) {
-      shareResolvedCanonicalUrl = await this.resolveShareUrlToCanonicalPostUrl({
-        postId: params.postId,
-        subreddit: params.subreddit,
-      });
-      if (shareResolvedCanonicalUrl) {
-        candidateUrls.add(shareResolvedCanonicalUrl);
-      }
-
-      candidateUrls.add(
-        params.subreddit
-          ? `https://www.reddit.com/${params.subreddit}/comments/${params.postId}/`
-          : `https://www.reddit.com/comments/${params.postId}/`
-      );
-    }
-
-    let lastError: Error | null = null;
-    for (const candidateUrl of candidateUrls) {
-      try {
-        const redditPost = await this.fetchRedditJson(candidateUrl);
-        return {
-          ...redditPost,
-          subreddit: redditPost.subreddit || params.subreddit || "r/unknown",
-          sourcePostId: redditPost.sourcePostId ?? params.postId ?? undefined,
-        };
-      } catch (error) {
-        lastError = error instanceof Error ? error : new Error("Unknown Reddit fetch error.");
-      }
-    }
-
-    if (shouldAttemptShareResolution && !shareResolvedCanonicalUrl) {
-      throw new Error(
-        "Could not resolve this Reddit share link. Open the post in Reddit, copy the full /comments/... URL, and try again."
-      );
-    }
-
-    throw lastError ?? new Error("Unable to fetch Reddit post content.");
-  }
   async generateAudio(request: GenerateAudioRequest): Promise<ApiResult<GenerateAudioSuccessResponse>> {
     if (!runtimeConfig.supabaseUrl || !runtimeConfig.supabaseAnonKey) {
       return {
@@ -602,15 +309,30 @@ export class AudioService implements IAudioService {
     let canonicalized: Awaited<ReturnType<typeof canonicalizeAndHashRedditUrl>>;
     try {
       canonicalized = await canonicalizeAndHashRedditUrl(request.redditUrl);
-      redditData = await this.fetchRedditPostForGeneration(canonicalized.normalized);
+      redditData = {
+        title: request.reddit.title,
+        body: request.reddit.body,
+        author: request.reddit.author ?? "unknown",
+        subreddit: request.reddit.subreddit ?? canonicalized.normalized.subreddit ?? "r/unknown",
+        ...(request.reddit.sourcePostId ? { sourcePostId: request.reddit.sourcePostId } : {}),
+        mediaHints: {
+          mediaType: request.reddit.mediaHints?.mediaType ?? "unknown",
+          hasMedia: request.reddit.mediaHints?.hasMedia ?? false,
+          hasImage: request.reddit.mediaHints?.hasImage ?? false,
+          hasVideo: request.reddit.mediaHints?.hasVideo ?? false,
+          isNsfw: request.reddit.mediaHints?.isNsfw ?? false,
+          ...(request.reddit.mediaHints?.domain ? { domain: request.reddit.mediaHints.domain } : {}),
+          ...(request.reddit.mediaHints?.outboundUrl ? { outboundUrl: request.reddit.mediaHints.outboundUrl } : {}),
+        },
+      };
     } catch (error) {
       return {
         data: null,
         error: mapProblem(
           400,
-          "Reddit fetch failed",
-          error instanceof Error ? error.message : "Could not fetch Reddit post content.",
-          "urn:parsecast:problems:upstream-reddit-unavailable"
+          "Invalid Reddit input",
+          error instanceof Error ? error.message : "Could not normalize Reddit input.",
+          "urn:parsecast:problems:invalid-request"
         ),
       };
     }
@@ -890,6 +612,24 @@ export class AudioService implements IAudioService {
     return { data, error: null };
   }
 
+  async claimGenerationReward(request: {
+    rewardRequestId: string;
+    rewardChars: number;
+    adNetwork?: string;
+    adUnitId?: string;
+    placement?: string;
+  }): Promise<ApiResult<PlaybackAdEventResponse>> {
+    return this.trackPlaybackAdEvent({
+      eventName: "generation_reward_ad_completed",
+      rewardRequestId: request.rewardRequestId,
+      rewardChars: request.rewardChars,
+      adNetwork: request.adNetwork,
+      adUnitId: request.adUnitId,
+      placement: request.placement,
+      reason: "rewarded-ad-completed",
+    });
+  }
+
   async findCachedEpisode(redditUrl: string): Promise<Episode | null> {
     const canonicalized = await canonicalizeAndHashRedditUrl(redditUrl);
 
@@ -909,12 +649,12 @@ export class AudioService implements IAudioService {
 }
 
 export interface IProfileService {
-  bootstrapAnonymousProfile(): Promise<UserProfile>;
-  bootstrapSession(): Promise<BootstrapSessionResult>;
+  bootstrapAnonymousProfile(captchaToken?: string): Promise<UserProfile>;
+  bootstrapSession(captchaToken?: string): Promise<BootstrapSessionResult>;
   repairSession(maxAttempts?: number): Promise<SessionRepairResult>;
   refreshProfile(userId: string): Promise<UserProfile>;
-  signInWithEmail(email: string, password: string): Promise<UserProfile>;
-  signUpWithEmail(email: string, password: string): Promise<UserProfile>;
+  signInWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile>;
+  signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile>;
   signOut(): Promise<void>;
 }
 
@@ -1014,12 +754,12 @@ function delay(ms: number): Promise<void> {
 }
 
 export class ProfileService implements IProfileService {
-  async bootstrapAnonymousProfile(): Promise<UserProfile> {
-    const bootstrap = await this.bootstrapSession();
+  async bootstrapAnonymousProfile(captchaToken?: string): Promise<UserProfile> {
+    const bootstrap = await this.bootstrapSession(captchaToken);
     return bootstrap.profile;
   }
 
-  async bootstrapSession(): Promise<BootstrapSessionResult> {
+  async bootstrapSession(captchaToken?: string): Promise<BootstrapSessionResult> {
     if (!runtimeConfig.supabaseUrl || !runtimeConfig.supabaseAnonKey) {
       throw new Error("Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.");
     }
@@ -1078,7 +818,7 @@ export class ProfileService implements IProfileService {
       throw new Error(repairResult.failureReason);
     }
 
-    const anonymousSession = await this.bootstrapAnonymousSession();
+    const anonymousSession = await this.bootstrapAnonymousSession(captchaToken);
     return {
       profile: anonymousSession.profile,
       isAnonymous: true,
@@ -1175,12 +915,19 @@ export class ProfileService implements IProfileService {
     return this.ensureProfile(userId, userIsAnonymous);
   }
 
-  async signInWithEmail(email: string, password: string): Promise<UserProfile> {
+  async signInWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile> {
     const trimmedEmail = email.trim().toLowerCase();
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email: trimmedEmail,
-      password,
-    });
+    const signInCredentials = captchaToken
+      ? {
+          email: trimmedEmail,
+          password,
+          options: { captchaToken },
+        }
+      : {
+          email: trimmedEmail,
+          password,
+        };
+    const { data, error } = await supabase.auth.signInWithPassword(signInCredentials);
 
     if (error || !data.user) {
       throw new Error(error?.message ?? "Unable to sign in.");
@@ -1189,12 +936,19 @@ export class ProfileService implements IProfileService {
     return this.ensureProfile(data.user.id, false);
   }
 
-  async signUpWithEmail(email: string, password: string): Promise<UserProfile> {
+  async signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile> {
     const trimmedEmail = email.trim().toLowerCase();
-    const { data, error } = await supabase.auth.signUp({
-      email: trimmedEmail,
-      password,
-    });
+    const signUpCredentials = captchaToken
+      ? {
+          email: trimmedEmail,
+          password,
+          options: { captchaToken },
+        }
+      : {
+          email: trimmedEmail,
+          password,
+        };
+    const { data, error } = await supabase.auth.signUp(signUpCredentials);
 
     if (error || !data.user) {
       throw new Error(error?.message ?? "Unable to create account.");
@@ -1214,8 +968,13 @@ export class ProfileService implements IProfileService {
     }
   }
 
-  private async bootstrapAnonymousSession(): Promise<{ profile: UserProfile }> {
-    const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously();
+  private async bootstrapAnonymousSession(captchaToken?: string): Promise<{ profile: UserProfile }> {
+    const anonymousCredentials = captchaToken
+      ? {
+          options: { captchaToken },
+        }
+      : undefined;
+    const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously(anonymousCredentials);
     if (signInError || !signInData.user) {
       const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
       if (isAnonymousProviderDisabled(signInErrorMessage)) {
@@ -1291,15 +1050,21 @@ export class ProfileService implements IProfileService {
       id: userId,
       role: "user",
       planTier: "free",
-      dailyCount: data.usedToday,
-      dailyLimit: data.dailyLimit,
+      dailyCount: 0,
+      dailyLimit: 0,
+      dailyCharsUsed: data.charsUsedToday,
+      dailyCharLimit: data.baseCharLimit,
+      adRewardChars: data.adRewardChars,
+      adRewardCounter: 0,
       lastResetAt: null,
       createdAt: null,
       updatedAt: null,
       quota: {
-        usedToday: data.usedToday,
-        dailyLimit: data.dailyLimit,
-        remaining: data.remaining,
+        charsUsedToday: data.charsUsedToday,
+        baseCharLimit: data.baseCharLimit,
+        adRewardChars: data.adRewardChars,
+        totalBudgetChars: data.totalBudgetChars,
+        remainingChars: data.remainingChars,
         resetAt: data.resetAt,
       },
       libraryItemCount: 0,
@@ -1586,3 +1351,4 @@ const supportedVoices: VoiceId[] = ["Puck", "Kore", "Lapetus", "Sulafat", "Umbri
 export function getSupportedVoices(): VoiceId[] {
   return supportedVoices;
 }
+

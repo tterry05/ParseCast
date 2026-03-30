@@ -2,10 +2,14 @@ import { runtimeConfig } from "@/src/config/runtime";
 
 type GoogleMobileAdsModule = typeof import("react-native-google-mobile-ads");
 type InterstitialAd = import("react-native-google-mobile-ads").InterstitialAd;
+type RewardedAd = import("react-native-google-mobile-ads").RewardedAd;
+type MobileAdsRewardedAdEventType = import("react-native-google-mobile-ads").RewardedAdEventType;
+type MobileAdsAdEventType = import("react-native-google-mobile-ads").AdEventType;
 
 const NATIVE_ADS_UNAVAILABLE_PREFIX = "RN Google Mobile Ads native module is unavailable in this app binary.";
 const DEV_TEST_BANNER_UNIT_ID = "ca-app-pub-3940256099942544/6300978111";
 const DEV_TEST_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712";
+const DEV_TEST_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
 const FULL_BANNER_SIZE = "FULL_BANNER" as const;
 
 interface LoadedGoogleMobileAdsModule {
@@ -60,6 +64,18 @@ function getInterstitialUnitId(): string {
   return runtimeConfig.admobAndroidInterstitialId;
 }
 
+function getRewardedUnitId(): string {
+  if (__DEV__) {
+    return DEV_TEST_REWARDED_UNIT_ID;
+  }
+
+  if (process.env.EXPO_OS === "ios") {
+    return runtimeConfig.admobIosRewardedId;
+  }
+
+  return runtimeConfig.admobAndroidRewardedId;
+}
+
 let adsInitialized = false;
 
 export async function initializeAds(): Promise<AdInitializationState> {
@@ -89,6 +105,7 @@ export async function initializeAds(): Promise<AdInitializationState> {
 export interface AdPlacementConfig {
   bannerUnitId: string;
   interstitialUnitId: string;
+  rewardedUnitId: string;
   bannerSize: typeof FULL_BANNER_SIZE;
 }
 
@@ -96,6 +113,7 @@ export function getAdPlacementConfig(): AdPlacementConfig {
   return {
     bannerUnitId: getBannerUnitId(),
     interstitialUnitId: getInterstitialUnitId(),
+    rewardedUnitId: getRewardedUnitId(),
     bannerSize: FULL_BANNER_SIZE,
   };
 }
@@ -107,4 +125,124 @@ export function createInterstitialAd(): InterstitialAd {
   }
 
   return loaded.module.InterstitialAd.createForAdRequest(getInterstitialUnitId());
+}
+
+export interface RewardedAdEventTypes {
+  adEventType: MobileAdsAdEventType;
+  rewardedAdEventType: MobileAdsRewardedAdEventType;
+}
+
+export function getRewardedAdEventTypes(): RewardedAdEventTypes {
+  const loaded = loadGoogleMobileAdsModule();
+  if (!loaded.module) {
+    throw new Error(loaded.reason ?? NATIVE_ADS_UNAVAILABLE_PREFIX);
+  }
+
+  return {
+    adEventType: loaded.module.AdEventType,
+    rewardedAdEventType: loaded.module.RewardedAdEventType,
+  };
+}
+
+export function createRewardedAd(): RewardedAd {
+  const loaded = loadGoogleMobileAdsModule();
+  if (!loaded.module) {
+    throw new Error(loaded.reason ?? NATIVE_ADS_UNAVAILABLE_PREFIX);
+  }
+
+  return loaded.module.RewardedAd.createForAdRequest(getRewardedUnitId());
+}
+
+export interface RewardedAdOutcome {
+  completed: boolean;
+  adNetwork: string;
+  adUnitId: string;
+  errorReason?: string;
+}
+
+const REWARDED_AD_TIMEOUT_MS = 60000;
+
+export async function showRewardedAd(): Promise<RewardedAdOutcome> {
+  const rewarded = createRewardedAd();
+  const eventTypes = getRewardedAdEventTypes();
+  const adUnitId = getRewardedUnitId();
+
+  return await new Promise<RewardedAdOutcome>((resolve) => {
+    let settled = false;
+    let loaded = false;
+
+    const cleanupFns: Array<() => void> = [];
+    const settle = (outcome: RewardedAdOutcome): void => {
+      if (settled) {
+        return;
+      }
+      settled = true;
+      clearTimeout(timeoutId);
+      for (const cleanup of cleanupFns) {
+        cleanup();
+      }
+      resolve(outcome);
+    };
+
+    const timeoutId = setTimeout(() => {
+      settle({
+        completed: false,
+        adNetwork: "admob",
+        adUnitId,
+        errorReason: "Rewarded ad timed out.",
+      });
+    }, REWARDED_AD_TIMEOUT_MS);
+
+    cleanupFns.push(
+      rewarded.addAdEventListener(eventTypes.rewardedAdEventType.LOADED, () => {
+        loaded = true;
+        try {
+          rewarded.show();
+        } catch (error) {
+          settle({
+            completed: false,
+            adNetwork: "admob",
+            adUnitId,
+            errorReason: error instanceof Error ? error.message : "Failed to show rewarded ad.",
+          });
+        }
+      }),
+      rewarded.addAdEventListener(eventTypes.rewardedAdEventType.EARNED_REWARD, () => {
+        settle({
+          completed: true,
+          adNetwork: "admob",
+          adUnitId,
+        });
+      }),
+      rewarded.addAdEventListener(eventTypes.adEventType.ERROR, (error) => {
+        settle({
+          completed: false,
+          adNetwork: "admob",
+          adUnitId,
+          errorReason: error instanceof Error ? error.message : "Rewarded ad failed.",
+        });
+      }),
+      rewarded.addAdEventListener(eventTypes.adEventType.CLOSED, () => {
+        if (!settled) {
+          settle({
+            completed: false,
+            adNetwork: "admob",
+            adUnitId,
+            errorReason: loaded ? "Rewarded ad closed before reward." : "Rewarded ad closed.",
+          });
+        }
+      })
+    );
+
+    try {
+      rewarded.load();
+    } catch (error) {
+      settle({
+        completed: false,
+        adNetwork: "admob",
+        adUnitId,
+        errorReason: error instanceof Error ? error.message : "Failed to load rewarded ad.",
+      });
+    }
+  });
 }

@@ -3,9 +3,11 @@ export type PlanTier = "free" | "pro";
 export type AudioQuality = "standard" | "high" | "premium";
 
 export interface UsageQuota {
-  usedToday: number;
-  dailyLimit: number;
-  remaining: number;
+  charsUsedToday: number;
+  baseCharLimit: number;
+  adRewardChars: number;
+  totalBudgetChars: number;
+  remainingChars: number;
   resetAt: string | null;
 }
 
@@ -15,6 +17,10 @@ export interface UserProfile {
   planTier: PlanTier;
   dailyCount: number;
   dailyLimit: number;
+  dailyCharsUsed: number;
+  dailyCharLimit: number;
+  adRewardChars: number;
+  adRewardCounter: number;
   lastResetAt: string | null;
   createdAt: string | null;
   updatedAt: string | null;
@@ -27,3 +33,4 @@ export interface UserProfile {
   preferredAudioQuality: AudioQuality;
   downloadQuotaBytes: number;
 }
+

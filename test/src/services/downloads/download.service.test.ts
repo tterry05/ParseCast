@@ -1,8 +1,11 @@
-import type { SupabaseHarness } from "../../../mocks/supabase-harness";
-import { DownloadService } from "../../../../src/services/downloads/download.service";
-import type { DownloadProgress, StorageQuota } from "../../../../src/types/downloads";
-import type { Episode } from "../../../../src/types/episode";
 import { Directory, File } from "expo-file-system";
+import { DownloadService } from "../../../../src/services/downloads/download.service";
+import type {
+  DownloadProgress,
+  StorageQuota,
+} from "../../../../src/types/downloads";
+import type { Episode } from "../../../../src/types/episode";
+import type { SupabaseHarness } from "../../../mocks/supabase-harness";
 
 interface SupabaseMockModule {
   __harness: SupabaseHarness;
@@ -25,9 +28,8 @@ interface ProfileQuotaRow {
 
 jest.mock("@/src/services/supabase", () => {
   // eslint-disable-next-line @typescript-eslint/no-require-imports
-  const { createSupabaseHarness } = require(
-    "../../../mocks/supabase-harness"
-  ) as typeof import("../../../mocks/supabase-harness");
+  const { createSupabaseHarness } =
+    require("../../../mocks/supabase-harness") as typeof import("../../../mocks/supabase-harness");
   const harness = createSupabaseHarness();
 
   return {
@@ -43,7 +45,7 @@ jest.mock("@/src/services/supabase", () => {
 });
 
 const { __harness: mockSupabaseHarness } = jest.requireMock(
-  "@/src/services/supabase"
+  "@/src/services/supabase",
 ) as SupabaseMockModule;
 
 function createEpisode(overrides: Partial<Episode> = {}): Episode {
@@ -67,7 +69,7 @@ function createEpisode(overrides: Partial<Episode> = {}): Episode {
 }
 
 function createDownloadedEpisodeRow(
-  overrides: Partial<DownloadedEpisodeRow> = {}
+  overrides: Partial<DownloadedEpisodeRow> = {},
 ): DownloadedEpisodeRow {
   return {
     id: "download-1",
@@ -81,7 +83,9 @@ function createDownloadedEpisodeRow(
   };
 }
 
-function createQuotaRow(overrides: Partial<ProfileQuotaRow> = {}): ProfileQuotaRow {
+function createQuotaRow(
+  overrides: Partial<ProfileQuotaRow> = {},
+): ProfileQuotaRow {
   return {
     total_downloads_bytes: 200,
     download_quota_bytes: 1000,
@@ -104,7 +108,7 @@ async function flushAsyncWork(): Promise<void> {
 
 async function seedDownloadedEpisode(
   service: DownloadService,
-  row: DownloadedEpisodeRow
+  row: DownloadedEpisodeRow,
 ): Promise<void> {
   mockSupabaseHarness.queueAuthUser(row.user_id);
   mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "select", {
@@ -163,7 +167,10 @@ describe("download.service", () => {
     ]);
 
     const [query] = mockSupabaseHarness.getExecutedQueries();
-    expect(query?.filters).toContainEqual({ column: "user_id", value: row.user_id });
+    expect(query?.filters).toContainEqual({
+      column: "user_id",
+      value: row.user_id,
+    });
   });
 
   it("clears downloads when no user is authenticated", async () => {
@@ -188,7 +195,9 @@ describe("download.service", () => {
       error: { message: "db unavailable" },
     });
 
-    await expect(service.loadDownloadedEpisodes()).rejects.toThrow("Failed to load downloads: db unavailable");
+    await expect(service.loadDownloadedEpisodes()).rejects.toThrow(
+      "Failed to load downloads: db unavailable",
+    );
   });
 
   it("returns empty quota for anonymous users", async () => {
@@ -272,7 +281,10 @@ describe("download.service", () => {
 
     const result = await service.canDownload(100);
 
-    expect(result).toEqual({ allowed: false, reason: "Pro subscription required" });
+    expect(result).toEqual({
+      allowed: false,
+      reason: "Pro subscription required",
+    });
   });
 
   it("canDownload rejects when storage quota is exceeded", async () => {
@@ -282,13 +294,19 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 950, download_quota_bytes: 1000 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 950,
+        download_quota_bytes: 1000,
+      }),
       error: null,
     });
 
     const result = await service.canDownload(100);
 
-    expect(result).toEqual({ allowed: false, reason: "Storage quota exceeded" });
+    expect(result).toEqual({
+      allowed: false,
+      reason: "Storage quota exceeded",
+    });
   });
 
   it("canDownload allows when entitlement and quota checks pass", async () => {
@@ -298,7 +316,10 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 100, download_quota_bytes: 1000 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 100,
+        download_quota_bytes: 1000,
+      }),
       error: null,
     });
 
@@ -325,7 +346,10 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 0, download_quota_bytes: 0 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 0,
+        download_quota_bytes: 0,
+      }),
       error: null,
     });
     mockSupabaseHarness.queueAuthUser("user-1");
@@ -345,7 +369,10 @@ describe("download.service", () => {
 
     const insertQuery = mockSupabaseHarness
       .getExecutedQueries()
-      .find((query) => query.table === "downloaded_episodes" && query.operation === "insert");
+      .find(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "insert",
+      );
 
     expect(insertQuery).toBeDefined();
     expect(isRecord(insertQuery?.payload)).toBe(true);
@@ -355,7 +382,9 @@ describe("download.service", () => {
 
     expect(insertQuery.payload.user_id).toBe("user-1");
     expect(insertQuery.payload.episode_id).toBe(episode.id);
-    expect(insertQuery.payload.local_file_uri).toBe(`file://document/downloads/${episode.id}.mp3`);
+    expect(insertQuery.payload.local_file_uri).toBe(
+      `file://document/downloads/${episode.id}.mp3`,
+    );
   });
 
   it("marks progress as failed and deletes local file when insert fails", async () => {
@@ -367,7 +396,10 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 0, download_quota_bytes: 0 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 0,
+        download_quota_bytes: 0,
+      }),
       error: null,
     });
     mockSupabaseHarness.queueAuthUser("user-1");
@@ -376,7 +408,9 @@ describe("download.service", () => {
       error: { message: "insert failed" },
     });
 
-    await expect(service.downloadEpisode(episode)).rejects.toThrow("insert failed");
+    await expect(service.downloadEpisode(episode)).rejects.toThrow(
+      "insert failed",
+    );
 
     expect(new File(destinationPath).exists).toBe(false);
     const progress = service.getProgress(episode.id);
@@ -397,11 +431,16 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 0, download_quota_bytes: 0 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 0,
+        download_quota_bytes: 0,
+      }),
       error: null,
     });
 
-    await expect(service.downloadEpisode(episode)).rejects.toThrow("network down");
+    await expect(service.downloadEpisode(episode)).rejects.toThrow(
+      "network down",
+    );
 
     const progress = service.getProgress(episode.id);
     expect(progress?.status).toBe("failed");
@@ -425,11 +464,16 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 0, download_quota_bytes: 0 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 0,
+        download_quota_bytes: 0,
+      }),
       error: null,
     });
 
-    await expect(service.downloadEpisode(episode)).rejects.toThrow("Downloaded file not found");
+    await expect(service.downloadEpisode(episode)).rejects.toThrow(
+      "Downloaded file not found",
+    );
 
     const progress = service.getProgress(episode.id);
     expect(progress?.status).toBe("failed");
@@ -439,7 +483,11 @@ describe("download.service", () => {
     expect(
       mockSupabaseHarness
         .getExecutedQueries()
-        .find((query) => query.table === "downloaded_episodes" && query.operation === "insert")
+        .find(
+          (query) =>
+            query.table === "downloaded_episodes" &&
+            query.operation === "insert",
+        ),
     ).toBeUndefined();
   });
 
@@ -451,12 +499,17 @@ describe("download.service", () => {
     mockSupabaseHarness.queueRpcResponse({ data: true, error: null });
     mockSupabaseHarness.queueAuthUser("user-1");
     mockSupabaseHarness.queueQueryResponse("profiles", "select", {
-      data: createQuotaRow({ total_downloads_bytes: 0, download_quota_bytes: 0 }),
+      data: createQuotaRow({
+        total_downloads_bytes: 0,
+        download_quota_bytes: 0,
+      }),
       error: null,
     });
     mockSupabaseHarness.queueAuthUser(null);
 
-    await expect(service.downloadEpisode(episode)).rejects.toThrow("Not authenticated");
+    await expect(service.downloadEpisode(episode)).rejects.toThrow(
+      "Not authenticated",
+    );
 
     expect(new File(`document/downloads/${episode.id}.mp3`).exists).toBe(false);
     expect(service.getProgress(episode.id)?.status).toBe("failed");
@@ -464,7 +517,11 @@ describe("download.service", () => {
     expect(
       mockSupabaseHarness
         .getExecutedQueries()
-        .find((query) => query.table === "downloaded_episodes" && query.operation === "insert")
+        .find(
+          (query) =>
+            query.table === "downloaded_episodes" &&
+            query.operation === "insert",
+        ),
     ).toBeUndefined();
   });
 
@@ -473,7 +530,9 @@ describe("download.service", () => {
     const episode = createEpisode();
 
     mockSupabaseHarness.queueAuthUser(null);
-    await expect(service.downloadEpisode(episode)).rejects.toThrow("Not authenticated");
+    await expect(service.downloadEpisode(episode)).rejects.toThrow(
+      "Not authenticated",
+    );
 
     expect(service.getProgress(episode.id)).toBeNull();
     expect(service.isDownloaded(episode.id)).toBe(false);
@@ -489,7 +548,9 @@ describe("download.service", () => {
     const authCallsBefore = mockSupabaseHarness.authGetUser.mock.calls.length;
     await service.downloadEpisode(episode);
 
-    expect(mockSupabaseHarness.authGetUser.mock.calls.length).toBe(authCallsBefore);
+    expect(mockSupabaseHarness.authGetUser.mock.calls.length).toBe(
+      authCallsBefore,
+    );
     expect(service.getDownloadedEpisodes()).toHaveLength(1);
   });
 
@@ -514,8 +575,14 @@ describe("download.service", () => {
 
     const deleteQuery = mockSupabaseHarness
       .getExecutedQueries()
-      .find((query) => query.table === "downloaded_episodes" && query.operation === "delete");
-    expect(deleteQuery?.filters).toContainEqual({ column: "id", value: row.id });
+      .find(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "delete",
+      );
+    expect(deleteQuery?.filters).toContainEqual({
+      column: "id",
+      value: row.id,
+    });
   });
 
   it("deleteDownload surfaces database errors and keeps in-memory mapping", async () => {
@@ -532,7 +599,9 @@ describe("download.service", () => {
       error: new Error("delete failed") as unknown as { message: string },
     });
 
-    await expect(service.deleteDownload(row.episode_id)).rejects.toThrow("delete failed");
+    await expect(service.deleteDownload(row.episode_id)).rejects.toThrow(
+      "delete failed",
+    );
 
     expect(service.isDownloaded(row.episode_id)).toBe(true);
     expect(localFile.exists).toBe(false);
@@ -551,19 +620,27 @@ describe("download.service", () => {
       throw new Error("unlink denied");
     });
 
-    await expect(service.deleteDownload(row.episode_id)).rejects.toThrow("unlink denied");
+    await expect(service.deleteDownload(row.episode_id)).rejects.toThrow(
+      "unlink denied",
+    );
     expect(service.isDownloaded(row.episode_id)).toBe(true);
     expect(
       mockSupabaseHarness
         .getExecutedQueries()
-        .find((query) => query.table === "downloaded_episodes" && query.operation === "delete")
+        .find(
+          (query) =>
+            query.table === "downloaded_episodes" &&
+            query.operation === "delete",
+        ),
     ).toBeUndefined();
   });
 
   it("deleteDownload rejects unknown episodes", async () => {
     const service = await createService();
 
-    await expect(service.deleteDownload("missing-episode")).rejects.toThrow("Download not found.");
+    await expect(service.deleteDownload("missing-episode")).rejects.toThrow(
+      "Download not found.",
+    );
   });
 
   it("markAccessed no-ops for unknown episodes", async () => {
@@ -574,7 +651,11 @@ describe("download.service", () => {
     expect(
       mockSupabaseHarness
         .getExecutedQueries()
-        .find((query) => query.table === "downloaded_episodes" && query.operation === "update")
+        .find(
+          (query) =>
+            query.table === "downloaded_episodes" &&
+            query.operation === "update",
+        ),
     ).toBeUndefined();
   });
 
@@ -593,15 +674,25 @@ describe("download.service", () => {
 
     await service.markAccessed(row.episode_id);
 
-    const episode = service.getDownloadedEpisodes().find((item) => item.episodeId === row.episode_id);
+    const episode = service
+      .getDownloadedEpisodes()
+      .find((item) => item.episodeId === row.episode_id);
     expect(episode).toBeDefined();
     expect(episode?.lastAccessedAt).not.toBe(row.last_accessed_at);
-    expect(new Date(episode?.lastAccessedAt ?? "").toString()).not.toBe("Invalid Date");
+    expect(new Date(episode?.lastAccessedAt ?? "").toString()).not.toBe(
+      "Invalid Date",
+    );
 
     const updateQuery = mockSupabaseHarness
       .getExecutedQueries()
-      .find((query) => query.table === "downloaded_episodes" && query.operation === "update");
-    expect(updateQuery?.filters).toContainEqual({ column: "id", value: row.id });
+      .find(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "update",
+      );
+    expect(updateQuery?.filters).toContainEqual({
+      column: "id",
+      value: row.id,
+    });
   });
 
   it("markAccessed keeps local state unchanged when persistence fails", async () => {
@@ -619,7 +710,9 @@ describe("download.service", () => {
 
     await service.markAccessed(row.episode_id);
 
-    const episode = service.getDownloadedEpisodes().find((item) => item.episodeId === row.episode_id);
+    const episode = service
+      .getDownloadedEpisodes()
+      .find((item) => item.episodeId === row.episode_id);
     expect(episode?.lastAccessedAt).toBe(row.last_accessed_at);
   });
 
@@ -646,8 +739,14 @@ describe("download.service", () => {
     });
     await service.loadDownloadedEpisodes();
 
-    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", { data: null, error: null });
-    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", { data: null, error: null });
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
 
     const freed = await service.cleanupOldDownloads(150);
 
@@ -656,9 +755,18 @@ describe("download.service", () => {
 
     const deleteQueries = mockSupabaseHarness
       .getExecutedQueries()
-      .filter((query) => query.table === "downloaded_episodes" && query.operation === "delete");
-    expect(deleteQueries[0]?.filters).toContainEqual({ column: "id", value: oldRow.id });
-    expect(deleteQueries[1]?.filters).toContainEqual({ column: "id", value: newRow.id });
+      .filter(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "delete",
+      );
+    expect(deleteQueries[0]?.filters).toContainEqual({
+      column: "id",
+      value: oldRow.id,
+    });
+    expect(deleteQueries[1]?.filters).toContainEqual({
+      column: "id",
+      value: newRow.id,
+    });
   });
 
   it("cleanupOldDownloads stops once target bytes are satisfied", async () => {
@@ -684,7 +792,10 @@ describe("download.service", () => {
     });
     await service.loadDownloadedEpisodes();
 
-    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", { data: null, error: null });
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
 
     const freed = await service.cleanupOldDownloads(50);
 

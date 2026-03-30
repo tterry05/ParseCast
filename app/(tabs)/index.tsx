@@ -22,6 +22,7 @@ import { useLibrary, useSaveToLibrary } from "@/src/features/library";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { DEFAULT_HOME_ROLLOUT_FLAGS, readHomeRolloutFlags, type HomeRolloutFlagsState } from "@/src/config";
 import { AudioService, subredditIconService } from "@/src/services";
+import { showRewardedAd } from "@/src/services/monetization";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type {
@@ -39,6 +40,7 @@ const SEARCH_DEBOUNCE_MS = 350;
 const SEARCH_MIN_QUERY_LENGTH = 3;
 const SEARCH_CACHE_TTL_MS = 45_000;
 const SEARCH_CACHE_MAX_ENTRIES = 24;
+const GENERATION_REWARD_FALLBACK_CHARS = 8000;
 
 interface StoryCard {
   id: string;
@@ -216,6 +218,7 @@ export default function HomeScreen() {
 
   const [redditUrl, setRedditUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [rewardLoading, setRewardLoading] = useState(false);
   const [hotStories, setHotStories] = useState<StoryCard[]>([]);
   const [isRefreshingStories, setIsRefreshingStories] = useState(false);
   const [featureFlags, setFeatureFlags] = useState<HomeRolloutFlagsState>(DEFAULT_HOME_ROLLOUT_FLAGS);
@@ -239,6 +242,7 @@ export default function HomeScreen() {
 
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
+  const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const authFeatureFlags = useUserStore((state) => state.featureFlags);
   const accountRouteAvailable = authFeatureFlags.gr06Enabled || __DEV__;
@@ -264,6 +268,8 @@ export default function HomeScreen() {
   const requiresMoreSearchInput =
     trimmedSearchQuery.length > 0 && trimmedSearchQuery.length < SEARCH_MIN_QUERY_LENGTH;
   const canRetrySearch = trimmedSearchQuery.length >= SEARCH_MIN_QUERY_LENGTH && !searchState.loading;
+  const hasQuotaReachedError = problem?.code === "quota-char-budget-reached";
+  const canWatchRewardAd = hasQuotaReachedError && !rewardLoading && !!profile;
 
   const fetchClientConfig = useCallback(async () => {
     const result = await audioService.getClientConfig();
@@ -639,12 +645,12 @@ export default function HomeScreen() {
             Works with full links, short `redd.it` links, `/r/.../s/...`, or just the post ID.
           </Text>
 
-          <View style={styles.metaRow}>
-            <Text style={styles.metaChip}>Voice {voicePreference}</Text>
-            <Text style={styles.metaChip}>
-              Quota {profile?.quota.usedToday ?? 0}/{profile?.quota.dailyLimit ?? 50}
-            </Text>
-          </View>
+            <View style={styles.metaRow}>
+              <Text style={styles.metaChip}>Voice {voicePreference}</Text>
+              <Text style={styles.metaChip}>
+                Chars {profile?.quota.remainingChars ?? 0}/{profile?.quota.totalBudgetChars ?? 20000} left
+              </Text>
+            </View>
 
           {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
           {activeErrorMessage ? <Text style={styles.errorText}>{activeErrorMessage}</Text> : null}

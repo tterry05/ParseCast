@@ -11,7 +11,7 @@ module.exports = {
     "^@/(.*)$": "<rootDir>/$1",
     "^expo-file-system$": "<rootDir>/test/mocks/expo-file-system.ts",
     "^expo-crypto$": "<rootDir>/test/mocks/expo-crypto.ts",
-    "^expo-av$": "<rootDir>/test/mocks/expo-av.ts",
+    "^expo-audio$": "<rootDir>/test/mocks/expo-audio.ts",
     "^react-native-google-mobile-ads$": "<rootDir>/test/mocks/react-native-google-mobile-ads.ts",
     "^react-native-purchases$": "<rootDir>/test/mocks/react-native-purchases.ts",
   },

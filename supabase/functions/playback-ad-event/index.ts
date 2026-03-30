@@ -1,26 +1,57 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
+import { getConfigValue } from "../_shared/config.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 type PlaybackAdEventName =
   | "preroll_requested"
   | "preroll_played"
   | "preroll_failed"
-  | "content_playback_started";
+  | "content_playback_started"
+  | "generation_reward_ad_requested"
+  | "generation_reward_ad_loaded"
+  | "generation_reward_ad_failed"
+  | "generation_reward_ad_completed";
+
+interface RewardQuotaRpcRow {
+  chars_used_today?: number;
+  char_limit?: number;
+  ad_reward_chars?: number;
+  total_budget?: number;
+  remaining?: number;
+  reset_at?: string;
+  reward_applied?: boolean;
+}
 
 interface PlaybackAdEventRequest {
   requestId?: string;
   eventName: PlaybackAdEventName;
-  episodeId: string;
+  episodeId?: string;
   adId?: string;
   reason?: string;
   elapsedMs?: number;
+  rewardRequestId?: string;
+  rewardChars?: number;
+  adNetwork?: string;
+  adUnitId?: string;
+  placement?: string;
+}
+
+interface UsageQuotaResponse {
+  charsUsedToday: number;
+  baseCharLimit: number;
+  adRewardChars: number;
+  totalBudgetChars: number;
+  remainingChars: number;
+  resetAt: string;
 }
 
 interface PlaybackAdEventResponse {
   requestId: string;
   accepted: boolean;
+  rewardApplied?: boolean;
+  quota?: UsageQuotaResponse;
 }
 
 function parseOptionalString(value: unknown): string | null {
@@ -37,7 +68,11 @@ function parseEventName(value: unknown): PlaybackAdEventName | null {
     value === "preroll_requested" ||
     value === "preroll_played" ||
     value === "preroll_failed" ||
-    value === "content_playback_started"
+    value === "content_playback_started" ||
+    value === "generation_reward_ad_requested" ||
+    value === "generation_reward_ad_loaded" ||
+    value === "generation_reward_ad_failed" ||
+    value === "generation_reward_ad_completed"
   ) {
     return value;
   }
@@ -56,6 +91,36 @@ function parseElapsedMs(value: unknown): number | null {
 
 function toCanonicalRequestId(value: unknown): string {
   return parseOptionalString(value) ?? crypto.randomUUID();
+}
+
+function normalizeRewardQuota(row: RewardQuotaRpcRow | null): { rewardApplied: boolean; quota: UsageQuotaResponse } | null {
+  if (!row) {
+    return null;
+  }
+
+  if (
+    typeof row.chars_used_today !== "number" ||
+    typeof row.char_limit !== "number" ||
+    typeof row.ad_reward_chars !== "number" ||
+    typeof row.total_budget !== "number" ||
+    typeof row.remaining !== "number" ||
+    typeof row.reset_at !== "string" ||
+    typeof row.reward_applied !== "boolean"
+  ) {
+    return null;
+  }
+
+  return {
+    rewardApplied: row.reward_applied,
+    quota: {
+      charsUsedToday: row.chars_used_today,
+      baseCharLimit: row.char_limit,
+      adRewardChars: row.ad_reward_chars,
+      totalBudgetChars: row.total_budget,
+      remainingChars: row.remaining,
+      resetAt: row.reset_at,
+    },
+  };
 }
 
 Deno.serve(async (request) => {
@@ -94,21 +159,49 @@ Deno.serve(async (request) => {
   }
 
   const eventName = parseEventName(payload.eventName);
-  const episodeId = parseOptionalString(payload.episodeId);
-  if (!eventName || !episodeId) {
+  if (!eventName) {
     return problem({
       type: "urn:parsecast:problems:invalid-request",
       title: "Invalid request",
       status: 400,
-      detail: "eventName and episodeId are required.",
+      detail: "eventName is required.",
       instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
   const canonicalRequestId = toCanonicalRequestId(payload.requestId);
+  const episodeId = parseOptionalString(payload.episodeId);
   const adId = parseOptionalString(payload.adId);
   const reason = parseOptionalString(payload.reason);
   const elapsedMs = parseElapsedMs(payload.elapsedMs);
+  const rewardRequestId = parseOptionalString(payload.rewardRequestId);
+  const adNetwork = parseOptionalString(payload.adNetwork);
+  const adUnitId = parseOptionalString(payload.adUnitId);
+  const placement = parseOptionalString(payload.placement);
+
+  let rewardChars: number | null = null;
+  if (typeof payload.rewardChars === "number" && Number.isFinite(payload.rewardChars)) {
+    const rounded = Math.round(payload.rewardChars);
+    if (rounded > 0) {
+      rewardChars = rounded;
+    }
+  }
+
+  const isRewardEvent =
+    eventName === "generation_reward_ad_requested" ||
+    eventName === "generation_reward_ad_loaded" ||
+    eventName === "generation_reward_ad_failed" ||
+    eventName === "generation_reward_ad_completed";
+
+  if (!isRewardEvent && !episodeId) {
+    return problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail: "episodeId is required for playback ad events.",
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
 
   let actorType: "user" | "anonymous" = "user";
   let actorKey = authContext.userId;
@@ -125,10 +218,55 @@ Deno.serve(async (request) => {
     anonymousDeviceId = requiredAnonymousDeviceId;
   }
 
+  let rewardResult: { rewardApplied: boolean; quota: UsageQuotaResponse } | null = null;
+  if (eventName === "generation_reward_ad_completed") {
+    const canonicalRewardRequestId = rewardRequestId ?? canonicalRequestId;
+    const configuredRewardChars = Math.max(
+      1,
+      Math.round(await getConfigValue<number>(authContext.serviceClient, "ad_reward_char_increment", 8000))
+    );
+    const resolvedRewardChars = rewardChars ?? configuredRewardChars;
+
+    const { data: rewardRows, error: rewardError } = await authContext.serviceClient.rpc<RewardQuotaRpcRow>(
+      "reward_generation_char_quota",
+      {
+        p_actor_type: actorType,
+        p_user_id: authContext.isAnonymous ? null : authContext.userId,
+        p_device_id: anonymousDeviceId,
+        p_request_id: canonicalRewardRequestId,
+        p_reward_chars: resolvedRewardChars,
+        p_ad_network: adNetwork,
+        p_ad_unit_id: adUnitId,
+        p_placement: placement,
+      }
+    );
+
+    if (rewardError || !rewardRows) {
+      return problem({
+        type: "urn:parsecast:problems:reward-quota-update-failed",
+        title: "Reward could not be applied",
+        status: 500,
+        detail: rewardError?.message ?? "Reward quota RPC returned no data.",
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
+
+    rewardResult = normalizeRewardQuota(rewardRows[0] ?? null);
+    if (!rewardResult) {
+      return problem({
+        type: "urn:parsecast:problems:reward-quota-update-failed",
+        title: "Reward could not be applied",
+        status: 500,
+        detail: "Reward quota RPC returned an invalid payload.",
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
+  }
+
   const insertPayload: Record<string, unknown> = {
     request_id: canonicalRequestId,
     event_name: eventName,
-    episode_id: episodeId,
+    episode_id: episodeId ?? rewardRequestId ?? `generation-reward:${canonicalRequestId}`,
     actor_type: actorType,
     actor_key: actorKey,
     user_id: authContext.isAnonymous ? null : authContext.userId,
@@ -156,6 +294,12 @@ Deno.serve(async (request) => {
   const response: PlaybackAdEventResponse = {
     requestId: canonicalRequestId,
     accepted: true,
+    ...(rewardResult
+      ? {
+          rewardApplied: rewardResult.rewardApplied,
+          quota: rewardResult.quota,
+        }
+      : {}),
   };
 
   return json(response, 200, {

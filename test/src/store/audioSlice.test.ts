@@ -1,8 +1,8 @@
 import { createStore } from "zustand/vanilla";
 
 import { createAudioSlice } from "../../../src/store/audioSlice";
-import { createUserSlice } from "../../../src/store/userSlice";
 import type { AppStore } from "../../../src/store/store.types";
+import { createUserSlice } from "../../../src/store/userSlice";
 import type { Episode } from "../../../src/types/episode";
 
 const createTestStore = () =>
@@ -13,7 +13,8 @@ const createTestStore = () =>
 
 const episodeFixture: Episode = {
   id: "episode-1",
-  redditUrl: "https://www.reddit.com/r/reactnative/comments/abc123/example_post/",
+  redditUrl:
+    "https://www.reddit.com/r/reactnative/comments/abc123/example_post/",
   redditUrlHash: "hash-abc123",
   subreddit: "r/reactnative",
   title: "Example post",
@@ -34,18 +35,26 @@ describe("audioSlice", () => {
 
     expect(store.getState().status).toBe("idle");
     expect(store.getState().currentEpisode).toBeNull();
-    expect(store.getState().progress).toEqual({ positionMillis: 0, durationMillis: 0 });
+    expect(store.getState().progress).toEqual({
+      positionMillis: 0,
+      durationMillis: 0,
+    });
     expect(store.getState().isBackgroundEnabled).toBe(true);
 
     store.getState().setStatus("loading");
     store.getState().setCurrentEpisode(episodeFixture);
-    store.getState().setProgress({ positionMillis: 12_500, durationMillis: 240_000 });
+    store
+      .getState()
+      .setProgress({ positionMillis: 12_500, durationMillis: 240_000 });
     store.getState().setBackgroundEnabled(false);
 
     const state = store.getState();
     expect(state.status).toBe("loading");
     expect(state.currentEpisode).toEqual(episodeFixture);
-    expect(state.progress).toEqual({ positionMillis: 12_500, durationMillis: 240_000 });
+    expect(state.progress).toEqual({
+      positionMillis: 12_500,
+      durationMillis: 240_000,
+    });
     expect(state.isBackgroundEnabled).toBe(false);
   });
 
@@ -74,7 +83,9 @@ describe("audioSlice", () => {
 
     store.getState().setStatus("playing");
     store.getState().setCurrentEpisode(episodeFixture);
-    store.getState().setProgress({ positionMillis: 3_500, durationMillis: 210_000 });
+    store
+      .getState()
+      .setProgress({ positionMillis: 3_500, durationMillis: 210_000 });
     store.getState().setBackgroundEnabled(false);
     store.getState().setAudioError("Unexpected failure");
 
@@ -82,7 +93,10 @@ describe("audioSlice", () => {
 
     expect(store.getState().status).toBe("idle");
     expect(store.getState().currentEpisode).toBeNull();
-    expect(store.getState().progress).toEqual({ positionMillis: 0, durationMillis: 0 });
+    expect(store.getState().progress).toEqual({
+      positionMillis: 0,
+      durationMillis: 0,
+    });
     expect(store.getState().isBackgroundEnabled).toBe(true);
     expect(store.getState().errorMessage).toBeNull();
   });

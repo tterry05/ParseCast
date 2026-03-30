@@ -9,9 +9,12 @@ Set these in `.env.local`:
 ```env
 EXPO_PUBLIC_SUPABASE_URL=
 EXPO_PUBLIC_SUPABASE_ANON_KEY=
+EXPO_PUBLIC_HCAPTCHA_SITE_KEY=
+# Optional, defaults to https://hcaptcha.com
+EXPO_PUBLIC_HCAPTCHA_BASE_URL=
 ```
 
-These are required for anonymous auth bootstrap, profile sync, and edge-function calls.
+These are required for captcha-gated anonymous auth bootstrap, profile sync, and edge-function calls.
 
 ## 2) Required for Supabase Edge Functions
 

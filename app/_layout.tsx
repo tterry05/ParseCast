@@ -41,6 +41,18 @@ function RootLayoutNav() {
                 presentation: "modal",
               }}
             />
+            <Stack.Screen
+              name="privacy-policy"
+              options={{
+                title: "Privacy Policy",
+              }}
+            />
+            <Stack.Screen
+              name="terms-and-conditions"
+              options={{
+                title: "Terms & Conditions",
+              }}
+            />
             <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
           </Stack>
           <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />

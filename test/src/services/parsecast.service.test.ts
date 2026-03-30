@@ -44,6 +44,10 @@ function createProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     plan_tier: "free",
     daily_count: 2,
     daily_limit: 5,
+    daily_chars_used: 4000,
+    daily_char_limit: 20000,
+    ad_reward_chars: 0,
+    ad_reward_counter: 0,
     last_reset_at: "2026-01-05T00:00:00.000Z",
     ads_impression_count: 0,
     interstitial_counter: 0,
@@ -93,6 +97,10 @@ describe("mapProfileRow", () => {
       role: "admin",
       daily_count: 3,
       daily_limit: 10,
+      daily_chars_used: 9_000,
+      daily_char_limit: 20_000,
+      ad_reward_chars: 8_000,
+      ad_reward_counter: 1,
       preferred_voice: "Nova",
       preferred_playback_speed: 1.25,
       preferred_audio_quality: "high",
@@ -106,6 +114,10 @@ describe("mapProfileRow", () => {
       planTier: row.plan_tier,
       dailyCount: row.daily_count,
       dailyLimit: row.daily_limit,
+      dailyCharsUsed: row.daily_chars_used,
+      dailyCharLimit: row.daily_char_limit,
+      adRewardChars: row.ad_reward_chars,
+      adRewardCounter: row.ad_reward_counter,
       lastResetAt: row.last_reset_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
@@ -116,9 +128,11 @@ describe("mapProfileRow", () => {
       preferredAudioQuality: "high",
       downloadQuotaBytes: row.download_quota_bytes,
       quota: {
-        usedToday: row.daily_count,
-        dailyLimit: row.daily_limit,
-        remaining: 7,
+        charsUsedToday: row.daily_chars_used,
+        baseCharLimit: row.daily_char_limit,
+        adRewardChars: row.ad_reward_chars,
+        totalBudgetChars: row.daily_char_limit + row.ad_reward_chars,
+        remainingChars: row.daily_char_limit + row.ad_reward_chars - row.daily_chars_used,
         resetAt: row.last_reset_at,
       },
     });
@@ -141,11 +155,12 @@ describe("mapProfileRow", () => {
 
   it("clamps quota remaining to zero when usage exceeds limit", () => {
     const row = createProfileRow({
-      daily_count: 12,
-      daily_limit: 5,
+      daily_chars_used: 30_000,
+      daily_char_limit: 20_000,
+      ad_reward_chars: 5_000,
     });
 
-    expect(mapProfileRow(row).quota.remaining).toBe(0);
+    expect(mapProfileRow(row).quota.remainingChars).toBe(0);
   });
 
   it("applies defaults when nullable preference columns are unset", () => {

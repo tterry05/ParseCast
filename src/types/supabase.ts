@@ -6,6 +6,10 @@ export interface ProfileRow {
   plan_tier: "free" | "pro";
   daily_count: number;
   daily_limit: number;
+  daily_chars_used: number;
+  daily_char_limit: number;
+  ad_reward_chars: number;
+  ad_reward_counter: number;
   last_reset_at: string;
   ads_impression_count: number;
   interstitial_counter: number;
@@ -85,3 +89,4 @@ export interface Database {
     CompositeTypes: Record<string, never>;
   };
 }
+

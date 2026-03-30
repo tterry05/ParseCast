@@ -33,6 +33,12 @@ docs/
 │   ├── IMPLEMENTATION_GUIDE.md      # Complete technical reference
 │   └── IMPLEMENTATION_SUMMARY.md    # What was built
 │
+├── legal/                # Legal policies and Play Store readiness docs
+│   ├── README.md
+│   ├── privacy-policy.md
+│   ├── terms-and-conditions.md
+│   └── google-play-launch-checklist.md
+│
 └── README.md            # This file
 ```
 
@@ -46,6 +52,7 @@ docs/
 - [Marketing Operating Kit](./marketing/README.md)
 - [Premium Features Overview](./premium-features/README.md)
 - [Quick Start Guide](./premium-features/QUICKSTART.md) - Setup in 10 minutes
+- [Legal Docs + Play Launch Checklist](./legal/README.md)
 
 ### For Developers
 - [Supabase Update Workflow](./supabase/WORKFLOW.md)
@@ -59,6 +66,9 @@ docs/
 - [Pricing Strategy](./premium-features/README.md#pricing-strategy)
 - [Audience Segmentation & Messaging](./marketing/audience-segmentation-and-messaging.md)
 - [GTM Plan & Launch Experiments](./marketing/go-to-market-and-launch-experiments.md)
+- [Privacy Policy](./legal/privacy-policy.md)
+- [Terms & Conditions](./legal/terms-and-conditions.md)
+- [Google Play Launch Checklist](./legal/google-play-launch-checklist.md)
 
 ## What's Documented
 

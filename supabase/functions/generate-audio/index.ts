@@ -14,7 +14,6 @@ import {
 import { normalizeRedditUrl, type NormalizedRedditUrl } from "../_shared/reddit-url.ts";
 
 interface GenerateAudioRequest {
-  redditUrl?: string;
   reddit?: {
     canonicalUrl: string;
     title: string;
@@ -56,9 +55,11 @@ interface ValidatedRedditPayload {
 
 interface QuotaReservationResult {
   allowed: boolean;
-  usedToday: number;
-  dailyLimit: number;
-  remaining: number;
+  charsUsedToday: number;
+  baseCharLimit: number;
+  adRewardChars: number;
+  totalBudgetChars: number;
+  remainingChars: number;
   resetAt: string;
   denialReason: string | null;
   countedAsUsage: boolean;
@@ -66,10 +67,15 @@ interface QuotaReservationResult {
 
 interface QuotaReservationRpcRow {
   allowed?: boolean;
-  usedToday?: number;
-  used_today?: number;
-  dailyLimit?: number;
-  daily_limit?: number;
+  charsUsedToday?: number;
+  chars_used_today?: number;
+  baseCharLimit?: number;
+  char_limit?: number;
+  adRewardChars?: number;
+  ad_reward_chars?: number;
+  totalBudgetChars?: number;
+  total_budget?: number;
+  remainingChars?: number;
   remaining?: number;
   resetAt?: string;
   reset_at?: string;
@@ -108,9 +114,11 @@ interface EpisodeSuccessResponse {
     createdAt: string;
   };
   usage: {
-    usedToday: number;
-    dailyLimit: number;
-    remaining: number;
+    charsUsedToday: number;
+    baseCharLimit: number;
+    adRewardChars: number;
+    totalBudgetChars: number;
+    remainingChars: number;
     resetAt: string;
   };
   cachePolicy: {
@@ -214,9 +222,11 @@ function buildSuccessResponse(params: {
   redditUrlHash: string;
   episode: EpisodeRecord;
   usage: {
-    usedToday: number;
-    dailyLimit: number;
-    remaining: number;
+    charsUsedToday: number;
+    baseCharLimit: number;
+    adRewardChars: number;
+    totalBudgetChars: number;
+    remainingChars: number;
     resetAt: string;
   };
   cachePolicy: {
@@ -317,9 +327,36 @@ function normalizeQuotaReservationResult(row: QuotaReservationRpcRow | null): Qu
   }
 
   const allowed = typeof row.allowed === "boolean" ? row.allowed : null;
-  const usedToday = typeof row.usedToday === "number" ? row.usedToday : row.used_today;
-  const dailyLimit = typeof row.dailyLimit === "number" ? row.dailyLimit : row.daily_limit;
-  const remaining = typeof row.remaining === "number" ? row.remaining : null;
+  const charsUsedToday =
+    typeof row.charsUsedToday === "number"
+      ? row.charsUsedToday
+      : typeof row.chars_used_today === "number"
+        ? row.chars_used_today
+        : null;
+  const baseCharLimit =
+    typeof row.baseCharLimit === "number"
+      ? row.baseCharLimit
+      : typeof row.char_limit === "number"
+        ? row.char_limit
+        : null;
+  const adRewardChars =
+    typeof row.adRewardChars === "number"
+      ? row.adRewardChars
+      : typeof row.ad_reward_chars === "number"
+        ? row.ad_reward_chars
+        : null;
+  const totalBudgetChars =
+    typeof row.totalBudgetChars === "number"
+      ? row.totalBudgetChars
+      : typeof row.total_budget === "number"
+        ? row.total_budget
+        : null;
+  const remainingChars =
+    typeof row.remainingChars === "number"
+      ? row.remainingChars
+      : typeof row.remaining === "number"
+        ? row.remaining
+        : null;
   const resetAt = typeof row.resetAt === "string" ? row.resetAt : row.reset_at;
   const denialReason = row.denialReason ?? row.denial_reason ?? null;
   const countedAsUsage =
@@ -331,9 +368,11 @@ function normalizeQuotaReservationResult(row: QuotaReservationRpcRow | null): Qu
 
   if (
     allowed === null ||
-    typeof usedToday !== "number" ||
-    typeof dailyLimit !== "number" ||
-    remaining === null ||
+    charsUsedToday === null ||
+    baseCharLimit === null ||
+    adRewardChars === null ||
+    totalBudgetChars === null ||
+    remainingChars === null ||
     typeof resetAt !== "string" ||
     countedAsUsage === null
   ) {
@@ -342,9 +381,11 @@ function normalizeQuotaReservationResult(row: QuotaReservationRpcRow | null): Qu
 
   return {
     allowed,
-    usedToday,
-    dailyLimit,
-    remaining,
+    charsUsedToday,
+    baseCharLimit,
+    adRewardChars,
+    totalBudgetChars,
+    remainingChars,
     resetAt,
     denialReason,
     countedAsUsage,
@@ -1077,32 +1118,7 @@ function resolveCanonicalUrl(
   requestId: string,
   logger: RequestLogger
 ): { canonicalUrl: string | null; redditPost: ValidatedRedditPayload | null; response: Response | null } {
-  if (payload.reddit) {
-    const validated = validateRedditPayload(payload.reddit, requestId, logger);
-    if (validated.response || !validated.data) {
-      return {
-        canonicalUrl: null,
-        redditPost: null,
-        response:
-          validated.response ??
-          problem({
-            type: "urn:parsecast:problems:invalid-request",
-            title: "Invalid request",
-            status: 400,
-            detail: "reddit payload is invalid.",
-            instance: `urn:parsecast:req:${requestId}`,
-          }),
-      };
-    }
-    return {
-      canonicalUrl: validated.data.canonicalUrl,
-      redditPost: validated.data,
-      response: null,
-    };
-  }
-
-  const rawRedditUrl = payload.redditUrl;
-  if (!rawRedditUrl || rawRedditUrl.trim().length === 0) {
+  if (!payload.reddit) {
     return {
       canonicalUrl: null,
       redditPost: null,
@@ -1110,265 +1126,32 @@ function resolveCanonicalUrl(
         type: "urn:parsecast:problems:invalid-request",
         title: "Invalid request",
         status: 400,
-        detail: "Either reddit payload object or redditUrl string is required.",
+        detail: "reddit payload object is required. Client must resolve Reddit post content before generation.",
         instance: `urn:parsecast:req:${requestId}`,
       }),
     };
   }
 
-  try {
-    const normalized = normalizeRedditUrl(rawRedditUrl.trim());
-    return {
-      canonicalUrl: normalized.canonicalUrl,
-      redditPost: null,
-      response: null,
-    };
-  } catch (error) {
-    logger.warn("invalid-reddit-url", {
-      redditUrl: sanitizeUrl(rawRedditUrl),
-      error: errorToLog(error),
-    });
+  const validated = validateRedditPayload(payload.reddit, requestId, logger);
+  if (validated.response || !validated.data) {
     return {
       canonicalUrl: null,
       redditPost: null,
-      response: problem({
-        type: "urn:parsecast:problems:invalid-request",
-        title: "Invalid request",
-        status: 400,
-        detail: "redditUrl must be a valid Reddit post URL.",
-        instance: `urn:parsecast:req:${requestId}`,
-      }),
+      response:
+        validated.response ??
+        problem({
+          type: "urn:parsecast:problems:invalid-request",
+          title: "Invalid request",
+          status: 400,
+          detail: "reddit payload is invalid.",
+          instance: `urn:parsecast:req:${requestId}`,
+        }),
     };
   }
-}
-
-function normalizeSubredditFromRedditRecord(subredditPrefixed: string | null, subreddit: string | null): string {
-  const normalizedPrefixed = normalizeSubredditLabel(subredditPrefixed);
-  if (normalizedPrefixed) {
-    return normalizedPrefixed;
-  }
-
-  const normalizedSubreddit = normalizeSubredditLabel(subreddit);
-  if (normalizedSubreddit) {
-    return normalizedSubreddit;
-  }
-
-  return "r/unknown";
-}
-
-function parseRedditListingPostData(payload: unknown): Record<string, unknown> | null {
-  const listingCandidate = Array.isArray(payload) ? payload[0] : payload;
-  if (!isRecord(listingCandidate)) {
-    return null;
-  }
-
-  const listingData = listingCandidate.data;
-  if (!isRecord(listingData)) {
-    return null;
-  }
-
-  const children = listingData.children;
-  if (!Array.isArray(children) || children.length === 0) {
-    return null;
-  }
-
-  const child = children[0];
-  if (!isRecord(child)) {
-    return null;
-  }
-
-  const postData = child.data;
-  return isRecord(postData) ? postData : null;
-}
-
-function mediaTypeFromRedditPostData(postData: Record<string, unknown>): ValidatedRedditPayload["mediaHints"]["mediaType"] {
-  const postHint = readOptionalString(postData, "post_hint")?.toLowerCase() ?? null;
-  const isVideo = postData.is_video === true;
-  const isGallery = postData.is_gallery === true;
-  const hasImage =
-    readOptionalString(postData, "thumbnail") !== null ||
-    isRecord(postData.preview) ||
-    postHint === "image";
-  const outboundUrl = readOptionalString(postData, "url_overridden_by_dest");
-
-  if (isGallery) {
-    return "gallery";
-  }
-  if (isVideo || postHint === "hosted:video" || postHint === "rich:video") {
-    return "video";
-  }
-  if (hasImage) {
-    return "image";
-  }
-  if (postHint === "self") {
-    return "self";
-  }
-  if (postHint === "link" || outboundUrl) {
-    return "link";
-  }
-
-  return "unknown";
-}
-
-function resolveRedditBody(postData: Record<string, unknown>, title: string): string {
-  const selfText = readOptionalString(postData, "selftext");
-  if (selfText) {
-    return selfText;
-  }
-
-  const linkedUrl = readOptionalString(postData, "url_overridden_by_dest");
-  if (linkedUrl) {
-    return `Linked post: ${linkedUrl}`;
-  }
-
-  return `No post body was provided. Narrate based on title: ${title}`;
-}
-
-async function fetchRedditPostForGeneration(
-  canonicalUrl: string,
-  requestId: string,
-  logger: RequestLogger
-): Promise<{ data: ValidatedRedditPayload | null; response: Response | null }> {
-  const canonicalWithSlash = canonicalUrl.endsWith("/") ? canonicalUrl : `${canonicalUrl}/`;
-  const redditJsonUrl = `${canonicalWithSlash}.json?raw_json=1&limit=1`;
-  const fetchStartedAt = performance.now();
-  logger.info("reddit-fetch-start", {
-    canonicalUrl: sanitizeUrl(canonicalUrl),
-    redditJsonUrl: sanitizeUrl(redditJsonUrl),
-  });
-
-  let response: Response;
-  try {
-    response = await fetch(redditJsonUrl, {
-      method: "GET",
-      headers: {
-        accept: "application/json",
-        "user-agent": "ParseCastEdge/1.0",
-      },
-    });
-  } catch (error) {
-    logger.error("reddit-fetch-network-failed", {
-      durationMs: elapsedMs(fetchStartedAt),
-      canonicalUrl: sanitizeUrl(canonicalUrl),
-      error: errorToLog(error),
-    });
-    return {
-      data: null,
-      response: problem({
-        type: "urn:parsecast:problems:upstream-reddit-unavailable",
-        title: "Reddit fetch failed",
-        status: 502,
-        detail: "Could not reach Reddit to resolve the post payload.",
-        instance: `urn:parsecast:req:${requestId}`,
-      }),
-    };
-  }
-
-  const responsePreview = await readResponsePreview(response);
-  const contentType = response.headers.get("content-type");
-  logger.info("reddit-fetch-response", {
-    durationMs: elapsedMs(fetchStartedAt),
-    status: response.status,
-    statusText: response.statusText,
-    ok: response.ok,
-    contentType,
-    responseShape: classifyResponsePreview(contentType, responsePreview),
-    diagnosticHeaders: pickDiagnosticHeaders(response.headers),
-    responsePreview,
-  });
-
-  if (!response.ok) {
-    return {
-      data: null,
-      response: problem({
-        type: "urn:parsecast:problems:upstream-reddit-unavailable",
-        title: "Reddit fetch failed",
-        status: response.status === 429 ? 429 : 502,
-        detail: `Reddit returned ${response.status}.`,
-        instance: `urn:parsecast:req:${requestId}`,
-      }),
-    };
-  }
-
-  let payload: unknown;
-  try {
-    payload = await response.json();
-  } catch (error) {
-    logger.error("reddit-fetch-parse-failed", {
-      durationMs: elapsedMs(fetchStartedAt),
-      error: errorToLog(error),
-    });
-    return {
-      data: null,
-      response: problem({
-        type: "urn:parsecast:problems:upstream-reddit-unavailable",
-        title: "Reddit fetch failed",
-        status: 502,
-        detail: "Reddit returned an invalid JSON payload.",
-        instance: `urn:parsecast:req:${requestId}`,
-      }),
-    };
-  }
-
-  const postData = parseRedditListingPostData(payload);
-  if (!postData) {
-    return {
-      data: null,
-      response: problem({
-        type: "urn:parsecast:problems:upstream-reddit-unavailable",
-        title: "Reddit fetch failed",
-        status: 502,
-        detail: "Reddit payload did not include a post.",
-        instance: `urn:parsecast:req:${requestId}`,
-      }),
-    };
-  }
-
-  const title = readOptionalString(postData, "title");
-  if (!title) {
-    return {
-      data: null,
-      response: problem({
-        type: "urn:parsecast:problems:upstream-reddit-unavailable",
-        title: "Reddit fetch failed",
-        status: 502,
-        detail: "Reddit payload did not include a post title.",
-        instance: `urn:parsecast:req:${requestId}`,
-      }),
-    };
-  }
-
-  const normalizedCanonical = normalizeRedditUrl(canonicalUrl);
-  const author = readOptionalString(postData, "author") ?? "unknown";
-  const sourcePostId = normalizeSourcePostId(readOptionalString(postData, "id")) ?? normalizedCanonical.postId ?? null;
-  const mediaType = mediaTypeFromRedditPostData(postData);
-  const outboundUrl = readOptionalString(postData, "url_overridden_by_dest");
-  const domain = readOptionalString(postData, "domain");
-  const hasVideo = postData.is_video === true || mediaType === "video";
-  const hasImage = mediaType === "image" || mediaType === "gallery";
-  const hasMedia = mediaType !== "unknown";
 
   return {
-    data: {
-      canonicalUrl: normalizedCanonical.canonicalUrl,
-      title,
-      body: resolveRedditBody(postData, title),
-      author,
-      subreddit: normalizeSubredditFromRedditRecord(
-        readOptionalString(postData, "subreddit_name_prefixed"),
-        readOptionalString(postData, "subreddit")
-      ),
-      sourcePostId,
-      mediaHints: {
-        mediaType,
-        hasMedia,
-        hasImage,
-        hasVideo,
-        isNsfw: postData.over_18 === true,
-        domain,
-        outboundUrl,
-      },
-    },
+    canonicalUrl: validated.data.canonicalUrl,
+    redditPost: validated.data,
     response: null,
   };
 }
@@ -1436,13 +1219,7 @@ Deno.serve(async (request) => {
   if (canonicalResolution.response || !canonicalResolution.canonicalUrl) {
     logger.warn("invalid-reddit-input", {
       hasRedditPayload: Boolean(payload.reddit),
-      hasRedditUrl: typeof payload.redditUrl === "string",
-      canonicalUrl:
-        payload.reddit && isRecord(payload.reddit)
-          ? sanitizeUrl(String(payload.reddit.canonicalUrl ?? ""))
-          : payload.redditUrl
-            ? sanitizeUrl(payload.redditUrl)
-            : null,
+      canonicalUrl: payload.reddit && isRecord(payload.reddit) ? sanitizeUrl(String(payload.reddit.canonicalUrl ?? "")) : null,
     });
     return (
       canonicalResolution.response ??
@@ -1456,26 +1233,37 @@ Deno.serve(async (request) => {
     );
   }
 
-  let redditPost = canonicalResolution.redditPost;
+  const redditPost = canonicalResolution.redditPost;
+  if (!redditPost) {
+    return problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail: "reddit payload object is required.",
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
 
   const canonicalRequestId =
     clientRequestId && clientRequestId.trim().length > 0 ? clientRequestId.trim() : requestId;
+  const inputChars = Math.max(1, redditPost.title.length + redditPost.body.length);
 
   logger.info("received-client-post", {
     canonicalRequestId,
-    title: redditPost?.title ?? null,
-    textLength: redditPost?.body.length ?? null,
+    title: redditPost.title,
+    textLength: redditPost.body.length,
+    inputChars,
     canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
-    subreddit: redditPost?.subreddit ?? null,
-    sourcePostId: redditPost?.sourcePostId ?? null,
-    mediaType: redditPost?.mediaHints.mediaType ?? null,
-    hasMedia: redditPost?.mediaHints.hasMedia ?? null,
+    subreddit: redditPost.subreddit,
+    sourcePostId: redditPost.sourcePostId,
+    mediaType: redditPost.mediaHints.mediaType,
+    hasMedia: redditPost.mediaHints.hasMedia,
   });
 
   const redditUrlHash = await sha256Hex(canonicalResolution.canonicalUrl);
   logger.info("request-reddit-url-hashed", {
     canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
-    subreddit: redditPost?.subreddit ?? null,
+    subreddit: redditPost.subreddit,
     redditUrlHashPrefix: redditUrlHash.slice(0, 12),
   });
 
@@ -1542,6 +1330,14 @@ Deno.serve(async (request) => {
     ),
     5000
   );
+  const freePostCharCap = normalizePositiveInteger(
+    await getConfigValue<number>(authContext.serviceClient, "free_post_char_cap", 20000),
+    20000
+  );
+  const proPostCharCap = normalizePositiveInteger(
+    await getConfigValue<number>(authContext.serviceClient, "pro_post_char_cap", 2147483647),
+    2147483647
+  );
 
   const requestedVoiceId = voiceId?.trim().length ? voiceId.trim() : defaultVoice;
   logger.info("request-config-resolved", {
@@ -1560,6 +1356,8 @@ Deno.serve(async (request) => {
     storageWarmBucket,
     storageArchiveBucket,
     storageProbeTimeoutMs,
+    freePostCharCap,
+    proPostCharCap,
   });
 
   let activePlanTier: "free" | "pro" = "free";
@@ -1636,6 +1434,24 @@ Deno.serve(async (request) => {
     logger.info("anonymous-session-profile-bypass", {
       userId: authContext.userId,
       hasAnonymousDeviceId: Boolean(anonymousDeviceId),
+    });
+  }
+
+  const maxInputChars = activePlanTier === "pro" ? proPostCharCap : freePostCharCap;
+  if (inputChars > maxInputChars) {
+    logger.warn("input-char-cap-exceeded", {
+      activePlanTier,
+      inputChars,
+      maxInputChars,
+      canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
+    });
+    return problem({
+      type: "urn:parsecast:problems:input-char-cap-exceeded",
+      title: "Post is too long for this plan",
+      status: 413,
+      detail: `Input is ${inputChars} characters but this plan allows up to ${maxInputChars}.`,
+      instance: `urn:parsecast:req:${requestId}`,
+      code: "input-char-cap-exceeded",
     });
   }
 
@@ -1794,16 +1610,18 @@ Deno.serve(async (request) => {
   const quotaLookupStartedAt = performance.now();
   const quotaReservationCacheHit = hasAnyCache && !shouldGenerateRequestedVariant;
   const quotaReservation = authContext.isAnonymous
-    ? await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_anonymous_generation_quota", {
+    ? await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_anonymous_generation_char_quota", {
         p_device_id: anonymousDeviceId,
         p_request_id: canonicalRequestId,
         p_reddit_url_hash: redditUrlHash,
+        p_input_chars: inputChars,
         p_is_cache_hit: quotaReservationCacheHit,
       })
-    : await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_generation_quota", {
+    : await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_generation_char_quota", {
         p_user_id: authContext.userId,
         p_request_id: canonicalRequestId,
         p_reddit_url_hash: redditUrlHash,
+        p_input_chars: inputChars,
         p_is_cache_hit: quotaReservationCacheHit,
       });
 
@@ -1842,9 +1660,11 @@ Deno.serve(async (request) => {
   logger.info("quota-check-success", {
     durationMs: elapsedMs(quotaLookupStartedAt),
     allowed: quota.allowed,
-    usedToday: quota.usedToday,
-    dailyLimit: quota.dailyLimit,
-    remaining: quota.remaining,
+    charsUsedToday: quota.charsUsedToday,
+    baseCharLimit: quota.baseCharLimit,
+    adRewardChars: quota.adRewardChars,
+    totalBudgetChars: quota.totalBudgetChars,
+    remainingChars: quota.remainingChars,
     resetAt: quota.resetAt,
     denialReason: quota.denialReason,
     countedAsUsage: quota.countedAsUsage,
@@ -1855,16 +1675,17 @@ Deno.serve(async (request) => {
     logger.warn("quota-denied", {
       retryAfterSeconds,
       denialReason: quota.denialReason,
-      dailyLimit: quota.dailyLimit,
+      totalBudgetChars: quota.totalBudgetChars,
+      remainingChars: quota.remainingChars,
     });
     return problem({
-      type: "urn:parsecast:problems:quota-hard-cap-reached",
-      title: "Daily generation limit reached",
+      type: "urn:parsecast:problems:quota-char-budget-reached",
+      title: "Character budget reached",
       status: 429,
-      detail: `Daily limit reached (${quota.dailyLimit}).`,
+      detail: `Character budget reached (${quota.totalBudgetChars} total; ${quota.charsUsedToday} used).`,
       instance: `urn:parsecast:req:${requestId}`,
       retryAfterSeconds,
-      code: quota.denialReason ?? "quota-hard-cap-reached",
+      code: quota.denialReason ?? "quota-char-budget-reached",
     });
   }
 
@@ -1974,9 +1795,11 @@ Deno.serve(async (request) => {
       redditUrlHash,
       episode: responseEpisode,
       usage: {
-        usedToday: quota.usedToday,
-        dailyLimit: quota.dailyLimit,
-        remaining: quota.remaining,
+        charsUsedToday: quota.charsUsedToday,
+        baseCharLimit: quota.baseCharLimit,
+        adRewardChars: quota.adRewardChars,
+        totalBudgetChars: quota.totalBudgetChars,
+        remainingChars: quota.remainingChars,
         resetAt: quota.resetAt,
       },
       cachePolicy: {
@@ -2009,36 +1832,6 @@ Deno.serve(async (request) => {
 
     return json(response, 200, {
       "x-parsecast-request-id": requestId,
-    });
-  }
-
-  if (!redditPost) {
-    const redditFetch = await fetchRedditPostForGeneration(canonicalResolution.canonicalUrl, requestId, logger);
-    if (redditFetch.response || !redditFetch.data) {
-      logger.warn("reddit-fetch-unavailable", {
-        canonicalUrl: sanitizeUrl(canonicalResolution.canonicalUrl),
-      });
-      return (
-        redditFetch.response ??
-        problem({
-          type: "urn:parsecast:problems:upstream-reddit-unavailable",
-          title: "Reddit fetch failed",
-          status: 502,
-          detail: "Could not resolve Reddit post for generation.",
-          instance: `urn:parsecast:req:${requestId}`,
-        })
-      );
-    }
-    redditPost = redditFetch.data;
-  }
-
-  if (!redditPost) {
-    return problem({
-      type: "urn:parsecast:problems:upstream-reddit-unavailable",
-      title: "Reddit fetch failed",
-      status: 502,
-      detail: "Resolved Reddit payload is unavailable for generation.",
-      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -2450,9 +2243,11 @@ Deno.serve(async (request) => {
     redditUrlHash,
     episode: resolvedEpisode,
     usage: {
-      usedToday: quota.usedToday,
-      dailyLimit: quota.dailyLimit,
-      remaining: quota.remaining,
+      charsUsedToday: quota.charsUsedToday,
+      baseCharLimit: quota.baseCharLimit,
+      adRewardChars: quota.adRewardChars,
+      totalBudgetChars: quota.totalBudgetChars,
+      remainingChars: quota.remainingChars,
       resetAt: quota.resetAt,
     },
     cachePolicy: {

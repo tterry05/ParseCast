@@ -1,6 +1,8 @@
 import type { PropsWithChildren } from "react";
 import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
+import { BootstrapCaptchaGate } from "@/src/features/bootstrap/components/BootstrapCaptchaGate";
+import { useCaptchaGate } from "@/src/features/bootstrap/hooks/useCaptchaGate";
 import { useBootstrap } from "@/src/features/bootstrap/hooks/useBootstrap";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
@@ -12,18 +14,35 @@ interface BootstrapGateProps extends PropsWithChildren {
 export function BootstrapGate({ children }: BootstrapGateProps) {
   const colorScheme = useColorScheme();
   const palette = colors[colorScheme];
-  const { isLoading, errorMessage } = useBootstrap();
+  const { isLoading, errorMessage, captchaEnabled, bootstrapWithCaptcha } = useBootstrap();
+  const captchaGate = useCaptchaGate();
   const featureFlags = useUserStore((state) => state.featureFlags);
   const authGuidance = useUserStore((state) => state.authDiagnostics.authGuidance);
   const lastSignOutReason = useUserStore((state) => state.authDiagnostics.lastSignOutReason);
   const refreshDiagnostics = useUserStore((state) => state.authDiagnostics.refresh);
   const sessionDiagnosticsEnabled = featureFlags.gr07Enabled || __DEV__;
   const showSessionGuidance = sessionDiagnosticsEnabled && authGuidance && authGuidance.length > 0;
+  const showCaptchaGate = captchaEnabled && captchaGate.enabled && !captchaGate.completed;
 
   return (
     <View style={styles.container}>
       {children}
-      {isLoading ? (
+      {showCaptchaGate ? (
+        <BootstrapCaptchaGate
+          pending={captchaGate.pending}
+          errorMessage={captchaGate.errorMessage}
+          onBeginChallenge={() => {
+            captchaGate.clearError();
+            captchaGate.startChallenge();
+          }}
+          onFailure={captchaGate.handleFailure}
+          onVerified={(result) => {
+            captchaGate.handleVerify(result);
+            bootstrapWithCaptcha(result.token);
+          }}
+        />
+      ) : null}
+      {isLoading && !showCaptchaGate ? (
         <View style={[styles.overlay, { backgroundColor: palette.background }]} testID="bootstrap-loading">
           <View style={[styles.loadingCard, { backgroundColor: palette.surface, borderColor: palette.border }]}>
             <ActivityIndicator size="large" color={palette.accent} />

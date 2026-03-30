@@ -2,7 +2,6 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  NativeModules,
   Platform,
   Pressable,
   ScrollView,
@@ -33,11 +32,11 @@ interface VoiceOptionConfig {
   sampleAsset: number | null;
 }
 
-type ExpoAudioModule = typeof import("expo-av");
-type AudioSound = import("expo-av").Audio.Sound;
+type ExpoAudioModule = typeof import("expo-audio");
+type AudioPlayer = import("expo-audio").AudioPlayer;
+type PlayerSubscription = { remove: () => void };
 
-const EXPO_AV_UNAVAILABLE_PREFIX = "expo-av native module is unavailable in this app binary.";
-const EXPO_AV_NATIVE_MODULE_NAME = "ExponentAV";
+const EXPO_AUDIO_UNAVAILABLE_PREFIX = "expo-audio native module is unavailable in this app binary.";
 
 interface LoadedExpoAudioModule {
   module: ExpoAudioModule | null;
@@ -46,7 +45,7 @@ interface LoadedExpoAudioModule {
 
 const premiumVoices: VoiceId[] = ["Kore", "Lapetus", "Sulafat", "Umbriel"];
 const PREVIEW_UNAVAILABLE_MESSAGE =
-  "Voice preview isn't available in this app build yet. Rebuild the native app to include expo-av support.";
+  "Voice preview isn't available in this app build yet. Rebuild the native app to include expo-audio support.";
 const PREVIEW_PLAYBACK_FAILED_MESSAGE = "Couldn't play this voice preview right now. Please try again.";
 
 function getVoicePreviewSampleAsset(voiceId: VoiceId): number | null {
@@ -72,7 +71,7 @@ function isExpoAudioUnavailableError(error: unknown): boolean {
   }
 
   const normalized = error.message.toLowerCase();
-  return normalized.includes("exponentav") || normalized.includes("expo-av native module") || normalized.includes("cannot find native module");
+  return normalized.includes("expoaudio") || normalized.includes("expo-audio native module") || normalized.includes("cannot find native module");
 }
 
 function toVoicePreviewErrorMessage(error: unknown): string {
@@ -99,20 +98,12 @@ const voiceOptions: VoiceOptionConfig[] = getSupportedVoices().map((voice) => {
 });
 
 function loadExpoAudioModule(): LoadedExpoAudioModule {
-  const expoAvNativeModule = (NativeModules as Record<string, unknown>)[EXPO_AV_NATIVE_MODULE_NAME];
-  if (!expoAvNativeModule) {
-    return {
-      module: null,
-      reason: `${EXPO_AV_UNAVAILABLE_PREFIX} Missing native module "${EXPO_AV_NATIVE_MODULE_NAME}".`,
-    };
-  }
-
   try {
-    const module = require("expo-av") as ExpoAudioModule;
-    if (!module.Audio || !module.Audio.Sound) {
+    const module = require("expo-audio") as ExpoAudioModule;
+    if (!module.createAudioPlayer || !module.setAudioModeAsync) {
       return {
         module: null,
-        reason: `${EXPO_AV_UNAVAILABLE_PREFIX} Audio APIs are not available in this runtime.`,
+        reason: `${EXPO_AUDIO_UNAVAILABLE_PREFIX} Audio APIs are not available in this runtime.`,
       };
     }
 
@@ -123,8 +114,23 @@ function loadExpoAudioModule(): LoadedExpoAudioModule {
     const detail = error instanceof Error ? error.message : "Unknown load error.";
     return {
       module: null,
-      reason: `${EXPO_AV_UNAVAILABLE_PREFIX} ${detail}`,
+      reason: `${EXPO_AUDIO_UNAVAILABLE_PREFIX} ${detail}`,
     };
+  }
+}
+
+function clearPreviewPlayer(
+  playerRef: { current: AudioPlayer | null },
+  subscriptionRef: { current: PlayerSubscription | null }
+): void {
+  if (subscriptionRef.current) {
+    subscriptionRef.current.remove();
+    subscriptionRef.current = null;
+  }
+
+  if (playerRef.current) {
+    playerRef.current.remove();
+    playerRef.current = null;
   }
 }
 
@@ -152,9 +158,12 @@ export default function SettingsScreen() {
   const [previewLoadingVoice, setPreviewLoadingVoice] = useState<VoiceId | null>(null);
   const [activePreviewVoice, setActivePreviewVoice] = useState<VoiceId | null>(null);
   const [previewError, setPreviewError] = useState<string | null>(null);
-  const previewSoundRef = useRef<AudioSound | null>(null);
+  const previewPlayerRef = useRef<AudioPlayer | null>(null);
+  const previewStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
 
-  const quotaRatio = profile ? Math.min(1, profile.quota.usedToday / Math.max(profile.quota.dailyLimit, 1)) : 0;
+  const quotaRatio = profile
+    ? Math.min(1, profile.quota.charsUsedToday / Math.max(profile.quota.totalBudgetChars, 1))
+    : 0;
 
   const adminPlanRows = useMemo(
     () => [
@@ -162,7 +171,9 @@ export default function SettingsScreen() {
       { label: "Current Tier", value: monetization.planTier.toUpperCase() },
       {
         label: "Daily Quota",
-        value: profile ? `${profile.dailyCount} / ${profile.dailyLimit} used` : "Profile unavailable",
+        value: profile
+          ? `${profile.quota.charsUsedToday.toLocaleString()} / ${profile.quota.totalBudgetChars.toLocaleString()} chars used`
+          : "Profile unavailable",
       },
       { label: "Entitlement", value: monetization.entitlements.proAccess },
     ],
@@ -179,15 +190,7 @@ export default function SettingsScreen() {
   );
 
   const stopVoicePreview = useCallback(async () => {
-    if (previewSoundRef.current) {
-      try {
-        await previewSoundRef.current.unloadAsync();
-      } catch {
-        // Ignore unload failures so preview controls never crash the settings screen.
-      } finally {
-        previewSoundRef.current = null;
-      }
-    }
+    clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
     setActivePreviewVoice(null);
   }, []);
 
@@ -260,42 +263,31 @@ export default function SettingsScreen() {
 
     setPreviewLoadingVoice(voiceOption.id);
     try {
-      await loaded.module.Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        shouldDuckAndroid: true,
-        staysActiveInBackground: false,
-        playThroughEarpieceAndroid: false,
+      await loaded.module.setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
+        shouldRouteThroughEarpiece: false,
+        interruptionMode: "duckOthers",
       });
 
-      if (previewSoundRef.current) {
-        try {
-          await previewSoundRef.current.unloadAsync();
-        } catch {
-          // Ignore unload failures and continue with a fresh preview sound instance.
-        } finally {
-          previewSoundRef.current = null;
-        }
-      }
+      clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
 
-      const { sound } = await loaded.module.Audio.Sound.createAsync(
-        voiceOption.sampleAsset,
-        { shouldPlay: true },
-        (status) => {
-          if (status.isLoaded && status.didJustFinish) {
-            void stopVoicePreview();
-          }
-          if (!status.isLoaded && status.error) {
-            setPreviewError(toVoicePreviewErrorMessage(new Error(status.error)));
-            void stopVoicePreview();
-          }
+      const player = loaded.module.createAudioPlayer(voiceOption.sampleAsset, { updateInterval: 100 });
+      const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
+        if (status.didJustFinish) {
+          clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
+          setActivePreviewVoice(null);
         }
-      );
+      });
 
-      previewSoundRef.current = sound;
+      previewPlayerRef.current = player;
+      previewStatusSubscriptionRef.current = statusSubscription;
       setActivePreviewVoice(voiceOption.id);
+      player.play();
     } catch (error) {
       setPreviewError(toVoicePreviewErrorMessage(error));
+      clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
       setActivePreviewVoice(null);
     } finally {
       setPreviewLoadingVoice((current) => (current === voiceOption.id ? null : current));
@@ -434,6 +426,29 @@ export default function SettingsScreen() {
           );
         })}
         {previewError ? <Text style={styles.voicePreviewError}>{previewError}</Text> : null}
+      </View>
+
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Trust & Legal</Text>
+        <Text style={ui.bodyText}>
+          Review ParseCast legal policies and requirements before generating content, subscribing, or publishing to app stores.
+        </Text>
+        <Pressable
+          style={ui.secondaryButton}
+          onPress={() => {
+            router.push("/privacy-policy");
+          }}
+        >
+          <Text style={ui.secondaryButtonText}>Open Privacy Policy</Text>
+        </Pressable>
+        <Pressable
+          style={ui.secondaryButton}
+          onPress={() => {
+            router.push("/terms-and-conditions");
+          }}
+        >
+          <Text style={ui.secondaryButtonText}>Open Terms & Conditions</Text>
+        </Pressable>
       </View>
 
       {isAdmin ? (

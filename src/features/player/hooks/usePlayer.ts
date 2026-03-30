@@ -4,11 +4,12 @@ import { AudioService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { PlaybackAdEventRequest, PrerollAdCreative } from "@/src/types";
 
-type AVPlaybackStatus = import("expo-av").AVPlaybackStatus;
-type ExpoAudioModule = typeof import("expo-av");
-type AudioSound = import("expo-av").Audio.Sound;
+type AudioStatus = import("expo-audio").AudioStatus;
+type ExpoAudioModule = typeof import("expo-audio");
+type AudioPlayer = import("expo-audio").AudioPlayer;
+type PlayerSubscription = { remove: () => void };
 
-const EXPO_AV_UNAVAILABLE_PREFIX = "expo-av native module is unavailable in this app binary.";
+const EXPO_AUDIO_UNAVAILABLE_PREFIX = "expo-audio native module is unavailable in this app binary.";
 const DEFAULT_PREROLL_TIMEOUT_MS = 2500;
 const MAX_PREROLL_TIMEOUT_MS = 15000;
 const AD_PLAYBACK_TIMEOUT_BUFFER_MS = 3000;
@@ -31,19 +32,27 @@ interface PrerollPolicySnapshot {
 
 function loadExpoAudioModule(): LoadedExpoAudioModule {
   try {
+    const module = require("expo-audio") as ExpoAudioModule;
+    if (!module.createAudioPlayer || !module.setAudioModeAsync) {
+      return {
+        module: null,
+        reason: `${EXPO_AUDIO_UNAVAILABLE_PREFIX} Audio APIs are not available in this runtime.`,
+      };
+    }
+
     return {
-      module: require("expo-av") as ExpoAudioModule,
+      module,
     };
   } catch (error) {
     const detail = error instanceof Error ? error.message : "Unknown load error.";
     return {
       module: null,
-      reason: `${EXPO_AV_UNAVAILABLE_PREFIX} ${detail}`,
+      reason: `${EXPO_AUDIO_UNAVAILABLE_PREFIX} ${detail}`,
     };
   }
 }
 
-function mapStatus(status: AVPlaybackStatus): { positionMillis: number; durationMillis: number } {
+function mapStatus(status: AudioStatus): { positionMillis: number; durationMillis: number } {
   if (!status.isLoaded) {
     return {
       positionMillis: 0,
@@ -52,8 +61,8 @@ function mapStatus(status: AVPlaybackStatus): { positionMillis: number; duration
   }
 
   return {
-    positionMillis: status.positionMillis,
-    durationMillis: status.durationMillis ?? 0,
+    positionMillis: Math.round(status.currentTime * 1000),
+    durationMillis: Math.round(status.duration * 1000),
   };
 }
 
@@ -91,40 +100,58 @@ function withTimeout<TValue>(promise: Promise<TValue>, timeoutMs: number, timeou
   });
 }
 
-async function waitForSoundToFinish(sound: AudioSound, timeoutMs: number): Promise<void> {
+function clearPlayer(
+  playerRef: { current: AudioPlayer | null },
+  subscriptionRef: { current: PlayerSubscription | null }
+): void {
+  if (subscriptionRef.current) {
+    subscriptionRef.current.remove();
+    subscriptionRef.current = null;
+  }
+
+  if (playerRef.current) {
+    playerRef.current.remove();
+    playerRef.current = null;
+  }
+}
+
+function clearPlayerWithoutSubscription(playerRef: { current: AudioPlayer | null }): void {
+  if (playerRef.current) {
+    playerRef.current.remove();
+    playerRef.current = null;
+  }
+}
+
+async function waitForPlayerToFinish(player: AudioPlayer, timeoutMs: number): Promise<void> {
   await new Promise<void>((resolve, reject) => {
     let settled = false;
-    const timer = setTimeout(() => {
+    let subscription: PlayerSubscription | null = null;
+
+    const finalize = (callback: () => void): void => {
       if (settled) {
         return;
       }
       settled = true;
-      sound.setOnPlaybackStatusUpdate(null);
-      reject(new Error("Preroll audio playback timed out."));
+      clearTimeout(timer);
+      if (subscription) {
+        subscription.remove();
+      }
+      callback();
+    };
+
+    const timer = setTimeout(() => {
+      finalize(() => reject(new Error("Preroll audio playback timed out.")));
     }, timeoutMs);
 
-    sound.setOnPlaybackStatusUpdate((status) => {
-      if (settled) {
-        return;
-      }
-
-      if (!status.isLoaded) {
-        if (status.error) {
-          settled = true;
-          clearTimeout(timer);
-          sound.setOnPlaybackStatusUpdate(null);
-          reject(new Error(status.error));
-        }
-        return;
-      }
-
+    subscription = player.addListener("playbackStatusUpdate", (status) => {
       if (status.didJustFinish) {
-        settled = true;
-        clearTimeout(timer);
-        sound.setOnPlaybackStatusUpdate(null);
-        resolve();
+        finalize(resolve);
       }
     });
+
+    if (player.currentStatus.didJustFinish) {
+      finalize(resolve);
+    }
   });
 }
 
@@ -149,8 +176,9 @@ export function usePlayer(): PlayerState {
   const markPrerollServed = useUserStore((state) => state.markPrerollServed);
   const syncPrerollDay = useUserStore((state) => state.syncPrerollDay);
 
-  const soundRef = useRef<AudioSound | null>(null);
-  const adSoundRef = useRef<AudioSound | null>(null);
+  const soundRef = useRef<AudioPlayer | null>(null);
+  const soundStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
+  const adSoundRef = useRef<AudioPlayer | null>(null);
   const prerollHandledEpisodeIdRef = useRef<string | null>(null);
   const contentPlaybackEventEpisodeIdRef = useRef<string | null>(null);
   const sessionPlaybackStartsRef = useRef(0);
@@ -172,17 +200,22 @@ export function usePlayer(): PlayerState {
       const loaded = loadExpoAudioModule();
       if (!loaded.module) {
         setStatus("error");
-        setAudioError(loaded.reason ?? EXPO_AV_UNAVAILABLE_PREFIX);
+        setAudioError(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX);
         return;
       }
 
-      await loaded.module.Audio.setAudioModeAsync({
-        allowsRecordingIOS: false,
-        playsInSilentModeIOS: true,
-        shouldDuckAndroid: true,
-        staysActiveInBackground: true,
-        playThroughEarpieceAndroid: false,
-      });
+      try {
+        await loaded.module.setAudioModeAsync({
+          allowsRecording: false,
+          playsInSilentMode: true,
+          shouldPlayInBackground: true,
+          shouldRouteThroughEarpiece: false,
+          interruptionMode: "duckOthers",
+        });
+      } catch (error) {
+        setStatus("error");
+        setAudioError(error instanceof Error ? error.message : "Audio mode configuration failed.");
+      }
     };
 
     void configureAudio();
@@ -191,6 +224,10 @@ export function usePlayer(): PlayerState {
   useEffect(() => {
     const load = async () => {
       if (!currentEpisode?.audioUrl) {
+        clearPlayer(soundRef, soundStatusSubscriptionRef);
+        clearPlayerWithoutSubscription(adSoundRef);
+        setProgress({ positionMillis: 0, durationMillis: 0 });
+        setStatus("idle");
         setPlaybackMessage(null);
         return;
       }
@@ -203,35 +240,25 @@ export function usePlayer(): PlayerState {
       try {
         const loaded = loadExpoAudioModule();
         if (!loaded.module) {
-          throw new Error(loaded.reason ?? EXPO_AV_UNAVAILABLE_PREFIX);
+          throw new Error(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX);
         }
 
-        if (soundRef.current) {
-          await soundRef.current.unloadAsync();
-          soundRef.current = null;
-        }
+        clearPlayer(soundRef, soundStatusSubscriptionRef);
+        clearPlayerWithoutSubscription(adSoundRef);
 
-        if (adSoundRef.current) {
-          await adSoundRef.current.unloadAsync();
-          adSoundRef.current = null;
-        }
-
-        const { sound } = await loaded.module.Audio.Sound.createAsync(
-          { uri: currentEpisode.audioUrl },
-          { shouldPlay: false },
-          (status) => {
-            const progress = mapStatus(status);
-            setProgress(progress);
-            if (!status.isLoaded && status.error) {
-              setStatus("error");
-              setAudioError(status.error);
-            }
+        const player = loaded.module.createAudioPlayer({ uri: currentEpisode.audioUrl }, { updateInterval: 250 });
+        const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
+          setProgress(mapStatus(status));
+          if (status.didJustFinish) {
+            setStatus("paused");
           }
-        );
+        });
 
-        soundRef.current = sound;
+        soundRef.current = player;
+        soundStatusSubscriptionRef.current = statusSubscription;
         prerollHandledEpisodeIdRef.current = null;
         contentPlaybackEventEpisodeIdRef.current = null;
+        setProgress(mapStatus(player.currentStatus));
         setStatus("paused");
       } catch (error) {
         setStatus("error");
@@ -244,15 +271,8 @@ export function usePlayer(): PlayerState {
     void load();
 
     return () => {
-      if (soundRef.current) {
-        void soundRef.current.unloadAsync();
-        soundRef.current = null;
-      }
-
-      if (adSoundRef.current) {
-        void adSoundRef.current.unloadAsync();
-        adSoundRef.current = null;
-      }
+      clearPlayer(soundRef, soundStatusSubscriptionRef);
+      clearPlayerWithoutSubscription(adSoundRef);
     };
   }, [currentEpisode?.audioUrl, setAudioError, setProgress, setStatus]);
 
@@ -266,29 +286,24 @@ export function usePlayer(): PlayerState {
   const playPrerollAd = useCallback(async (ad: PrerollAdCreative): Promise<void> => {
     const loaded = loadExpoAudioModule();
     if (!loaded.module) {
-      throw new Error(loaded.reason ?? EXPO_AV_UNAVAILABLE_PREFIX);
+      throw new Error(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX);
     }
 
-    if (adSoundRef.current) {
-      await adSoundRef.current.unloadAsync();
-      adSoundRef.current = null;
-    }
+    clearPlayerWithoutSubscription(adSoundRef);
 
-    const { sound: adSound } = await loaded.module.Audio.Sound.createAsync(
-      { uri: ad.audioUrl },
-      { shouldPlay: true },
-      undefined
-    );
-    adSoundRef.current = adSound;
+    const adPlayer = loaded.module.createAudioPlayer({ uri: ad.audioUrl }, { updateInterval: 100 });
+    adSoundRef.current = adPlayer;
 
     const expectedDurationMs = Math.max(1000, Math.round(ad.durationSeconds * 1000) + AD_PLAYBACK_TIMEOUT_BUFFER_MS);
     const timeoutMs = Math.min(expectedDurationMs, AD_PLAYBACK_MAX_TIMEOUT_MS);
 
     try {
-      await waitForSoundToFinish(adSound, timeoutMs);
+      const completion = waitForPlayerToFinish(adPlayer, timeoutMs);
+      adPlayer.play();
+      await completion;
     } finally {
-      await adSound.unloadAsync();
-      if (adSoundRef.current === adSound) {
+      adPlayer.remove();
+      if (adSoundRef.current === adPlayer) {
         adSoundRef.current = null;
       }
     }
@@ -423,7 +438,12 @@ export function usePlayer(): PlayerState {
         return;
       }
 
-      await soundRef.current.playAsync();
+      const currentStatus = soundRef.current.currentStatus;
+      if (currentStatus.isLoaded && currentStatus.duration > 0 && currentStatus.currentTime >= currentStatus.duration - 0.05) {
+        await soundRef.current.seekTo(0);
+      }
+
+      soundRef.current.play();
       setStatus("playing");
 
       if (contentPlaybackEventEpisodeIdRef.current !== currentEpisode.id) {
@@ -446,7 +466,7 @@ export function usePlayer(): PlayerState {
     setLoading(true);
     try {
       if (playbackStatus === "playing") {
-        await soundRef.current.pauseAsync();
+        soundRef.current.pause();
         setStatus("paused");
         setPlaybackMessage(null);
       } else {
@@ -472,13 +492,16 @@ export function usePlayer(): PlayerState {
       return;
     }
 
-    const currentStatus = await soundRef.current.getStatusAsync();
+    const currentStatus = soundRef.current.currentStatus;
     if (!currentStatus.isLoaded) {
       return;
     }
 
-    const next = Math.max(0, currentStatus.positionMillis + millis);
-    await soundRef.current.setPositionAsync(next);
+    const currentTimeSeconds = currentStatus.currentTime;
+    const durationSeconds = currentStatus.duration > 0 ? currentStatus.duration : Number.POSITIVE_INFINITY;
+    const next = Math.min(durationSeconds, Math.max(0, currentTimeSeconds + millis / 1000));
+
+    await soundRef.current.seekTo(next);
   }, []);
 
   return {

@@ -13,6 +13,9 @@ Create `.env.local`:
 ```env
 EXPO_PUBLIC_SUPABASE_URL=
 EXPO_PUBLIC_SUPABASE_ANON_KEY=
+EXPO_PUBLIC_HCAPTCHA_SITE_KEY=
+# Optional override (defaults to https://hcaptcha.com)
+EXPO_PUBLIC_HCAPTCHA_BASE_URL=
 ```
 
 RevenueCat/AdMob keys are optional for early testing.
