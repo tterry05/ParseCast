@@ -3,8 +3,8 @@ import { runtimeConfig } from "@/src/config/runtime";
 type GoogleMobileAdsModule = typeof import("react-native-google-mobile-ads");
 type InterstitialAd = import("react-native-google-mobile-ads").InterstitialAd;
 type RewardedAd = import("react-native-google-mobile-ads").RewardedAd;
-type MobileAdsRewardedAdEventType = import("react-native-google-mobile-ads").RewardedAdEventType;
-type MobileAdsAdEventType = import("react-native-google-mobile-ads").AdEventType;
+type MobileAdsRewardedAdEventType = typeof import("react-native-google-mobile-ads").RewardedAdEventType;
+type MobileAdsAdEventType = typeof import("react-native-google-mobile-ads").AdEventType;
 
 const NATIVE_ADS_UNAVAILABLE_PREFIX = "RN Google Mobile Ads native module is unavailable in this app binary.";
 const DEV_TEST_BANNER_UNIT_ID = "ca-app-pub-3940256099942544/6300978111";
@@ -246,3 +246,4 @@ export async function showRewardedAd(): Promise<RewardedAdOutcome> {
     }
   });
 }
+

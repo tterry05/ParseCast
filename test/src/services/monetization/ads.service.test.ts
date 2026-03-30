@@ -20,6 +20,7 @@ type DevGlobal = typeof globalThis & { __DEV__?: boolean };
 
 const DEV_TEST_BANNER_UNIT_ID = "ca-app-pub-3940256099942544/6300978111";
 const DEV_TEST_INTERSTITIAL_UNIT_ID = "ca-app-pub-3940256099942544/1033173712";
+const DEV_TEST_REWARDED_UNIT_ID = "ca-app-pub-3940256099942544/5224354917";
 const NATIVE_ADS_UNAVAILABLE_PREFIX = "RN Google Mobile Ads native module is unavailable in this app binary.";
 
 const baseRuntimeConfig: RuntimeConfigMock = {
@@ -133,6 +134,7 @@ describe("ads.service", () => {
     expect(adsService.getAdPlacementConfig()).toEqual({
       bannerUnitId: DEV_TEST_BANNER_UNIT_ID,
       interstitialUnitId: DEV_TEST_INTERSTITIAL_UNIT_ID,
+      rewardedUnitId: DEV_TEST_REWARDED_UNIT_ID,
       bannerSize: "FULL_BANNER",
     });
   });
@@ -151,6 +153,7 @@ describe("ads.service", () => {
     expect(adsService.getAdPlacementConfig()).toEqual({
       bannerUnitId: "prod-ios-banner",
       interstitialUnitId: "prod-ios-interstitial",
+      rewardedUnitId: undefined,
       bannerSize: "FULL_BANNER",
     });
   });
@@ -264,3 +267,4 @@ describe("ads.service", () => {
     expect(() => adsService.createInterstitialAd()).toThrow(NATIVE_ADS_UNAVAILABLE_PREFIX);
   });
 });
+

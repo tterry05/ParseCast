@@ -4,7 +4,7 @@ export interface GenerateAudioRequest {
   redditUrl: string;
   voiceId: VoiceId;
   requestId?: string;
-  reddit: GenerateAudioInternalRequest["reddit"];
+  reddit?: GenerateAudioInternalRequest["reddit"];
 }
 
 export interface GenerateAudioInternalRequest {
@@ -260,4 +260,5 @@ export type ApiResult<TData> =
       data: null;
       error: ProblemDetails;
     };
+
 
