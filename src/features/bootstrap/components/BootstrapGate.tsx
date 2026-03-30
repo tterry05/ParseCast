@@ -3,6 +3,7 @@ import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
 
 import { useBootstrap } from "@/src/features/bootstrap/hooks/useBootstrap";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useUserStore } from "@/src/store";
 import { colors, spacing } from "@/src/theme";
 
 interface BootstrapGateProps extends PropsWithChildren {
@@ -12,6 +13,12 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
   const colorScheme = useColorScheme();
   const palette = colors[colorScheme];
   const { isLoading, errorMessage } = useBootstrap();
+  const featureFlags = useUserStore((state) => state.featureFlags);
+  const authGuidance = useUserStore((state) => state.authDiagnostics.authGuidance);
+  const lastSignOutReason = useUserStore((state) => state.authDiagnostics.lastSignOutReason);
+  const refreshDiagnostics = useUserStore((state) => state.authDiagnostics.refresh);
+  const sessionDiagnosticsEnabled = featureFlags.gr07Enabled || __DEV__;
+  const showSessionGuidance = sessionDiagnosticsEnabled && authGuidance && authGuidance.length > 0;
 
   return (
     <View style={styles.container}>
@@ -20,7 +27,7 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
         <View style={[styles.overlay, { backgroundColor: palette.background }]} testID="bootstrap-loading">
           <View style={[styles.loadingCard, { backgroundColor: palette.surface, borderColor: palette.border }]}>
             <ActivityIndicator size="large" color={palette.accent} />
-            <Text style={[styles.loadingTitle, { color: palette.textPrimary }]}>Warming up PostCast</Text>
+            <Text style={[styles.loadingTitle, { color: palette.textPrimary }]}>Warming up ParseCast</Text>
             <Text style={[styles.message, { color: palette.textSecondary }]}>
               Syncing profile, quota, and personalized defaults.
             </Text>
@@ -32,6 +39,20 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
           <View style={[styles.errorCard, { backgroundColor: palette.surface, borderColor: palette.danger }]}>
             <Text style={[styles.errorTitle, { color: palette.danger }]}>Unable to initialize app</Text>
             <Text style={[styles.message, { color: palette.textSecondary }]}>{errorMessage}</Text>
+            {showSessionGuidance ? (
+              <View style={[styles.sessionCard, { borderColor: palette.border, backgroundColor: palette.accentMuted }]}>
+                <Text style={[styles.sessionCardTitle, { color: palette.textPrimary }]}>Session repair diagnostics</Text>
+                <Text style={[styles.sessionCardBody, { color: palette.textSecondary }]}>Guidance: {authGuidance}</Text>
+                <Text style={[styles.sessionCardBody, { color: palette.textSecondary }]}>
+                  Refresh attempts: {refreshDiagnostics.attempts} • failures: {refreshDiagnostics.failures}
+                </Text>
+                {lastSignOutReason ? (
+                  <Text style={[styles.sessionCardBody, { color: palette.textSecondary }]}>
+                    Last sign-out reason: {lastSignOutReason}
+                  </Text>
+                ) : null}
+              </View>
+            ) : null}
             <Text style={[styles.guidanceText, { color: palette.textSecondary }]}>
               Check your Supabase env vars and relaunch the app.
             </Text>
@@ -88,5 +109,21 @@ const styles = StyleSheet.create({
     fontSize: 14,
     textAlign: "center",
     textTransform: "uppercase",
+  },
+  sessionCard: {
+    borderRadius: 14,
+    borderWidth: 1,
+    gap: spacing.xxs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  sessionCardTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    textTransform: "uppercase",
+  },
+  sessionCardBody: {
+    fontSize: 13,
+    lineHeight: 18,
   },
 });

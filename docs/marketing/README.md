@@ -1,6 +1,6 @@
-# PostCast Marketing Operating Kit
+# ParseCast Marketing Operating Kit
 
-This folder contains the complete, implementation-ready marketing package for PostCast.
+This folder contains the complete, implementation-ready marketing package for ParseCast.
 
 ## What is included
 

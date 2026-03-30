@@ -21,34 +21,68 @@ export interface AuthContext {
   requestId: string;
 }
 
+interface AuthUserLike {
+  id: string;
+  is_anonymous?: boolean;
+  app_metadata?: {
+    provider?: string;
+    providers?: unknown;
+  };
+  identities?: Array<{
+    provider?: string;
+  }> | null;
+}
+
+function isAnonymousSupabaseUser(user: AuthUserLike): boolean {
+  if (typeof user.is_anonymous === "boolean") {
+    return user.is_anonymous;
+  }
+
+  const provider = user.app_metadata?.provider;
+  if (typeof provider === "string") {
+    return provider.toLowerCase() === "anonymous";
+  }
+
+  const providers = user.app_metadata?.providers;
+  if (Array.isArray(providers)) {
+    return providers.some((candidate) => typeof candidate === "string" && candidate.toLowerCase() === "anonymous");
+  }
+
+  return Array.isArray(user.identities)
+    ? user.identities.some(
+        (identity) => typeof identity?.provider === "string" && identity.provider.toLowerCase() === "anonymous"
+      )
+    : false;
+}
+
 export function requireAnonymousDeviceId(authContext: AuthContext): string | Response {
   if (!authContext.isAnonymous) {
     return problem({
-      type: "https://postcast.app/problems/anonymous-device-id-not-applicable",
+      type: "urn:parsecast:problems:anonymous-device-id-not-applicable",
       title: "Anonymous device identifier is not applicable",
       status: 400,
       detail: "Anonymous device identifiers are only valid for anonymous sessions.",
-      instance: `urn:postcast:req:${authContext.requestId}`,
+      instance: `urn:parsecast:req:${authContext.requestId}`,
     });
   }
 
   if (!authContext.anonymousDeviceId) {
     return problem({
-      type: "https://postcast.app/problems/anonymous-device-id-required",
+      type: "urn:parsecast:problems:anonymous-device-id-required",
       title: "Anonymous device identifier required",
       status: 400,
-      detail: "Missing x-postcast-anonymous-device-id header for anonymous session.",
-      instance: `urn:postcast:req:${authContext.requestId}`,
+      detail: "Missing x-parsecast-anonymous-device-id header for anonymous session.",
+      instance: `urn:parsecast:req:${authContext.requestId}`,
     });
   }
 
   if (!ANONYMOUS_DEVICE_ID_PATTERN.test(authContext.anonymousDeviceId)) {
     return problem({
-      type: "https://postcast.app/problems/anonymous-device-id-invalid",
+      type: "urn:parsecast:problems:anonymous-device-id-invalid",
       title: "Invalid anonymous device identifier",
       status: 400,
-      detail: "x-postcast-anonymous-device-id must be a valid UUID.",
-      instance: `urn:postcast:req:${authContext.requestId}`,
+      detail: "x-parsecast-anonymous-device-id must be a valid UUID.",
+      instance: `urn:parsecast:req:${authContext.requestId}`,
     });
   }
 
@@ -70,12 +104,12 @@ export function readSupabaseEnv(requestId: string): SupabaseEnv | Response {
       hasServiceRoleKey: Boolean(serviceRoleKey),
     });
     return problem({
-      type: "https://postcast.app/problems/server-config",
+      type: "urn:parsecast:problems:server-config",
       title: "Missing server configuration",
       status: 500,
       detail:
         "Supabase environment variables are missing. Expected SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY (or SERVICE_ROLE_KEY).",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -94,7 +128,7 @@ export function readSupabaseEnv(requestId: string): SupabaseEnv | Response {
 
 export async function requireAuthContext(request: Request, requestId: string): Promise<AuthContext | Response> {
   const logger = createRequestLogger("shared-auth", requestId);
-  const anonymousDeviceIdHeader = request.headers.get("x-postcast-anonymous-device-id");
+  const anonymousDeviceIdHeader = request.headers.get("x-parsecast-anonymous-device-id");
   const normalizedAnonymousDeviceId = anonymousDeviceIdHeader?.trim().toLowerCase() ?? null;
   const anonymousDeviceId =
     normalizedAnonymousDeviceId && normalizedAnonymousDeviceId.length > 0 ? normalizedAnonymousDeviceId : null;
@@ -121,11 +155,11 @@ export async function requireAuthContext(request: Request, requestId: string): P
   if (!authorization) {
     logger.warn("auth-context-missing-authorization");
     return problem({
-      type: "https://postcast.app/problems/unauthorized",
+      type: "urn:parsecast:problems:unauthorized",
       title: "Unauthorized",
       status: 401,
       detail: "Missing Authorization header.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -152,17 +186,19 @@ export async function requireAuthContext(request: Request, requestId: string): P
       errorCode: error?.code ?? null,
     });
     return problem({
-      type: "https://postcast.app/problems/unauthorized",
+      type: "urn:parsecast:problems:unauthorized",
       title: "Unauthorized",
       status: 401,
       detail: "JWT validation failed.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
+  const userIsAnonymous = isAnonymousSupabaseUser(user as AuthUserLike);
+
   logger.info("auth-context-ready", {
     userId: user.id,
-    isAnonymous: Boolean((user as { is_anonymous?: boolean }).is_anonymous),
+    isAnonymous: userIsAnonymous,
     hasAnonymousDeviceId: Boolean(anonymousDeviceId),
   });
 
@@ -171,7 +207,7 @@ export async function requireAuthContext(request: Request, requestId: string): P
     authClient,
     serviceClient,
     userId: user.id,
-    isAnonymous: Boolean((user as { is_anonymous?: boolean }).is_anonymous),
+    isAnonymous: userIsAnonymous,
     anonymousDeviceId,
     requestId,
   };
@@ -206,11 +242,11 @@ export async function requireAdminContext(request: Request, requestId: string): 
       errorHint: error.hint ?? null,
     });
     return problem({
-      type: "https://postcast.app/problems/profile-query",
+      type: "urn:parsecast:problems:profile-query",
       title: "Profile query failed",
       status: 500,
       detail: error.message,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -221,11 +257,11 @@ export async function requireAdminContext(request: Request, requestId: string): 
       resolvedRole: profile?.role ?? null,
     });
     return problem({
-      type: "https://postcast.app/problems/admin-forbidden",
+      type: "urn:parsecast:problems:admin-forbidden",
       title: "Admin access required",
       status: 403,
       detail: "Only admin and owner roles can perform this operation.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -265,11 +301,11 @@ export async function requireOwnerContext(request: Request, requestId: string): 
       errorHint: error.hint ?? null,
     });
     return problem({
-      type: "https://postcast.app/problems/profile-query",
+      type: "urn:parsecast:problems:profile-query",
       title: "Profile query failed",
       status: 500,
       detail: error.message,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -279,11 +315,11 @@ export async function requireOwnerContext(request: Request, requestId: string): 
       resolvedRole: profile?.role ?? null,
     });
     const payload: ProblemDetails = {
-      type: "https://postcast.app/problems/owner-action-required",
+      type: "urn:parsecast:problems:owner-action-required",
       title: "Owner role required",
       status: 403,
       detail: "This operation is restricted to owner role.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     };
     return problem(payload);
   }

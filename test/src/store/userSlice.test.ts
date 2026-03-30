@@ -1,0 +1,191 @@
+import { createStore } from "zustand/vanilla";
+
+import { createAudioSlice } from "@/src/store/audioSlice";
+import { createUserSlice } from "@/src/store/userSlice";
+import type { AppStore } from "@/src/store/store.types";
+import type { UserProfile } from "@/src/types/profile";
+
+const createTestStore = () =>
+  createStore<AppStore>()((...args) => ({
+    ...createAudioSlice(...args),
+    ...createUserSlice(...args),
+  }));
+
+const freeProfile: UserProfile = {
+  id: "user-free",
+  role: "user",
+  planTier: "free",
+  dailyCount: 1,
+  dailyLimit: 5,
+  lastResetAt: "2026-02-01T00:00:00.000Z",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-02-01T01:00:00.000Z",
+  quota: {
+    usedToday: 1,
+    dailyLimit: 5,
+    remaining: 4,
+    resetAt: "2026-02-02T00:00:00.000Z",
+  },
+  libraryItemCount: 2,
+  totalDownloadsBytes: 1_024,
+  preferredVoice: "Puck",
+  preferredPlaybackSpeed: 1,
+  preferredAudioQuality: "standard",
+  downloadQuotaBytes: 0,
+};
+
+const proProfile: UserProfile = {
+  ...freeProfile,
+  id: "user-pro",
+  planTier: "pro",
+  dailyLimit: 100,
+  quota: {
+    usedToday: 3,
+    dailyLimit: 100,
+    remaining: 97,
+    resetAt: "2026-02-02T00:00:00.000Z",
+  },
+};
+
+describe("userSlice", () => {
+  it("sets and clears user session with expected monetization defaults", () => {
+    const store = createTestStore();
+
+    store.getState().incrementInterstitialCounter();
+    store.getState().markPrerollServed("2026-02-01T08:00:00.000Z");
+
+    store.getState().setUserSession({
+      userId: proProfile.id,
+      isAnonymous: false,
+      profile: proProfile,
+    });
+
+    const sessionState = store.getState();
+    expect(sessionState.userId).toBe("user-pro");
+    expect(sessionState.isAnonymous).toBe(false);
+    expect(sessionState.profile).toEqual(proProfile);
+    expect(sessionState.monetization.planTier).toBe("pro");
+    expect(sessionState.monetization.entitlements.proAccess).toBe("active");
+    expect(sessionState.monetization.adPolicy.interstitialCounter).toBe(0);
+    expect(sessionState.monetization.adPolicy.prerollCounter).toBe(0);
+
+    store.getState().clearUserSession();
+
+    const clearedState = store.getState();
+    expect(clearedState.userId).toBeNull();
+    expect(clearedState.isAnonymous).toBe(true);
+    expect(clearedState.profile).toBeNull();
+  });
+
+  it("updates profile tier/entitlements while preserving other monetization fields", () => {
+    const store = createTestStore();
+
+    store.getState().setMonetizationState({
+      ...store.getState().monetization,
+      adPolicy: {
+        ...store.getState().monetization.adPolicy,
+        interstitialCounter: 6,
+        prerollDailyCount: 3,
+      },
+    });
+
+    store.getState().setProfile(freeProfile);
+
+    const state = store.getState();
+    expect(state.profile).toEqual(freeProfile);
+    expect(state.monetization.planTier).toBe("free");
+    expect(state.monetization.entitlements.proAccess).toBe("inactive");
+    expect(state.monetization.adPolicy.interstitialCounter).toBe(6);
+    expect(state.monetization.adPolicy.prerollDailyCount).toBe(3);
+  });
+
+  it("merges feature flags incrementally", () => {
+    const store = createTestStore();
+    const initialFlags = store.getState().featureFlags;
+
+    store.getState().setFeatureFlags({ gr06Enabled: !initialFlags.gr06Enabled });
+
+    const firstMerge = store.getState().featureFlags;
+    expect(firstMerge.gr06Enabled).toBe(!initialFlags.gr06Enabled);
+    expect(firstMerge.gr07Enabled).toBe(initialFlags.gr07Enabled);
+
+    store.getState().setFeatureFlags({ gr07Enabled: !initialFlags.gr07Enabled });
+
+    const secondMerge = store.getState().featureFlags;
+    expect(secondMerge.gr06Enabled).toBe(!initialFlags.gr06Enabled);
+    expect(secondMerge.gr07Enabled).toBe(!initialFlags.gr07Enabled);
+  });
+
+  it("tracks auth diagnostics counters, guidance, and sign-out reasons", () => {
+    const store = createTestStore();
+
+    store.getState().recordSessionRefreshOutcome({ attempts: 2, success: true });
+    store.getState().recordSessionRefreshOutcome({ attempts: -4, success: false });
+    store.getState().recordAuthFunnelEvent("account_screen_opened");
+    store.getState().recordAuthFunnelEvent("auth_success");
+    store.getState().recordAuthFunnelEvent("auth_failure");
+    store.getState().setAuthGuidance("Session refresh required");
+    store.getState().setLastSignOutReason("forced_reauth");
+
+    const diagnostics = store.getState().authDiagnostics;
+    expect(diagnostics.refresh.attempts).toBe(2);
+    expect(diagnostics.refresh.successes).toBe(1);
+    expect(diagnostics.refresh.failures).toBe(1);
+    expect(diagnostics.funnel.accountScreenOpened).toBe(1);
+    expect(diagnostics.funnel.authSuccesses).toBe(1);
+    expect(diagnostics.funnel.authFailures).toBe(1);
+    expect(diagnostics.authGuidance).toBe("Session refresh required");
+    expect(diagnostics.lastSignOutReason).toBe("forced_reauth");
+  });
+
+  it("handles interstitial/preroll counters, day sync, and reset logic", () => {
+    const store = createTestStore();
+
+    store.getState().incrementInterstitialCounter();
+    store.getState().incrementInterstitialCounter();
+    expect(store.getState().monetization.adPolicy.interstitialCounter).toBe(2);
+
+    store.getState().resetInterstitialCounter();
+    expect(store.getState().monetization.adPolicy.interstitialCounter).toBe(0);
+
+    store.getState().recordPrerollAttempt("2026-02-01");
+    expect(store.getState().monetization.adPolicy.prerollCounter).toBe(1);
+    expect(store.getState().monetization.adPolicy.prerollDailyCount).toBe(0);
+    expect(store.getState().monetization.adPolicy.prerollLastDayKey).toBe("2026-02-01");
+
+    store.getState().markPrerollServed("2026-02-01T10:00:00.000Z");
+    store.getState().markPrerollServed("2026-02-01T11:00:00.000Z");
+
+    let adPolicy = store.getState().monetization.adPolicy;
+    expect(adPolicy.prerollCounter).toBe(3);
+    expect(adPolicy.prerollDailyCount).toBe(2);
+    expect(adPolicy.prerollLastDayKey).toBe("2026-02-01");
+
+    store.getState().markPrerollServed("2026-02-02T08:00:00.000Z");
+    adPolicy = store.getState().monetization.adPolicy;
+    expect(adPolicy.prerollCounter).toBe(4);
+    expect(adPolicy.prerollDailyCount).toBe(1);
+    expect(adPolicy.prerollLastDayKey).toBe("2026-02-02");
+
+    store.getState().syncPrerollDay("2026-02-02");
+    expect(store.getState().monetization.adPolicy.prerollDailyCount).toBe(1);
+
+    store.getState().syncPrerollDay("2026-02-03");
+    adPolicy = store.getState().monetization.adPolicy;
+    expect(adPolicy.prerollLastDayKey).toBe("2026-02-03");
+    expect(adPolicy.prerollDailyCount).toBe(0);
+
+    store.getState().markPrerollServed("not-a-date");
+    adPolicy = store.getState().monetization.adPolicy;
+    expect(adPolicy.prerollCounter).toBe(5);
+    expect(adPolicy.prerollDailyCount).toBe(1);
+    expect(adPolicy.prerollLastDayKey).toBe("2026-02-03");
+    expect(adPolicy.prerollLastServedAt).toBe("not-a-date");
+
+    store.getState().resetPrerollCounter();
+    adPolicy = store.getState().monetization.adPolicy;
+    expect(adPolicy.prerollCounter).toBe(0);
+    expect(adPolicy.prerollDailyCount).toBe(1);
+    expect(adPolicy.prerollLastDayKey).toBe("2026-02-03");
+  });
+});

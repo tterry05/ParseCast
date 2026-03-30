@@ -9,6 +9,9 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const userRole = useUserStore((state) => state.profile?.role ?? "user");
+  const hotStoriesVisible = useUserStore(
+    (state) => state.featureFlags.gr01Enabled && state.featureFlags.gr10Enabled && state.featureFlags.gr11Enabled
+  );
   const isAdmin = userRole === "admin" || userRole === "owner";
   const keyboardVisible = useKeyboardVisible();
 
@@ -45,7 +48,7 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="hot-stories" role="featured">
+      <NativeTabs.Trigger name="hot-stories" role="featured" hidden={!hotStoriesVisible}>
         <NativeTabs.Trigger.Icon sf="flame.fill" md="whatshot" />
         <NativeTabs.Trigger.Label>Hot Stories</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
@@ -53,6 +56,11 @@ export default function TabLayout() {
       <NativeTabs.Trigger name="settings">
         <NativeTabs.Trigger.Icon sf="gear" md="settings" />
         <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
+      </NativeTabs.Trigger>
+
+      <NativeTabs.Trigger name="account" hidden>
+        <NativeTabs.Trigger.Icon sf="person.crop.circle.fill" md="account_circle" />
+        <NativeTabs.Trigger.Label>Account</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
 
       <NativeTabs.Trigger name="admin" hidden={!isAdmin}>

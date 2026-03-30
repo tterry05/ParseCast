@@ -31,11 +31,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "GET" && request.method !== "POST") {
     return problem({
-      type: "https://postcast.app/problems/method-not-allowed",
+      type: "urn:parsecast:problems:method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use GET or POST for this endpoint.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -59,22 +59,22 @@ Deno.serve(async (request) => {
 
     if (anonymousQuotaError || !anonymousQuotaRows) {
       return problem({
-        type: "https://postcast.app/problems/anonymous-quota-query",
+        type: "urn:parsecast:problems:anonymous-quota-query",
         title: "Anonymous quota query failed",
         status: 500,
         detail: anonymousQuotaError?.message ?? "Could not load anonymous usage quota.",
-        instance: `urn:postcast:req:${requestId}`,
+        instance: `urn:parsecast:req:${requestId}`,
       });
     }
 
     const anonymousQuota = anonymousQuotaRows[0];
     if (!anonymousQuota) {
       return problem({
-        type: "https://postcast.app/problems/anonymous-quota-empty",
+        type: "urn:parsecast:problems:anonymous-quota-empty",
         title: "Anonymous quota unavailable",
         status: 500,
         detail: "Anonymous quota function returned no result.",
-        instance: `urn:postcast:req:${requestId}`,
+        instance: `urn:parsecast:req:${requestId}`,
       });
     }
 
@@ -86,7 +86,7 @@ Deno.serve(async (request) => {
     };
 
     return json(response, 200, {
-      "x-postcast-request-id": requestId,
+      "x-parsecast-request-id": requestId,
     });
   }
 
@@ -110,11 +110,11 @@ Deno.serve(async (request) => {
 
   if (error) {
     return problem({
-      type: "https://postcast.app/problems/profile-query",
+      type: "urn:parsecast:problems:profile-query",
       title: "Profile query failed",
       status: 500,
       detail: error.message,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -139,11 +139,11 @@ Deno.serve(async (request) => {
 
     if (insertError || !inserted) {
       return problem({
-        type: "https://postcast.app/problems/profile-create",
+        type: "urn:parsecast:problems:profile-create",
         title: "Profile create failed",
         status: 500,
         detail: insertError?.message ?? "Unable to create profile row.",
-        instance: `urn:postcast:req:${requestId}`,
+        instance: `urn:parsecast:req:${requestId}`,
       });
     }
 
@@ -181,11 +181,11 @@ Deno.serve(async (request) => {
 
     if (updateError || !updated) {
       return problem({
-        type: "https://postcast.app/problems/profile-update",
+        type: "urn:parsecast:problems:profile-update",
         title: "Profile update failed",
         status: 500,
         detail: updateError?.message ?? "Unable to refresh daily quota state.",
-        instance: `urn:postcast:req:${requestId}`,
+        instance: `urn:parsecast:req:${requestId}`,
       });
     }
 
@@ -202,6 +202,6 @@ Deno.serve(async (request) => {
   };
 
   return json(response, 200, {
-    "x-postcast-request-id": requestId,
+    "x-parsecast-request-id": requestId,
   });
 });

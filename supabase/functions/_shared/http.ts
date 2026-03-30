@@ -6,13 +6,16 @@ export interface ProblemDetails {
   instance?: string;
   retryAfterSeconds?: number;
   code?: string;
+  limitKind?: "quota" | "abuse";
+  resetAt?: string;
+  blockedUntil?: string;
 }
 
 export const corsHeaders: Record<string, string> = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET,POST,OPTIONS",
   "access-control-allow-headers":
-    "authorization, x-client-info, apikey, content-type, x-postcast-anonymous-device-id",
+    "authorization, x-client-info, apikey, content-type, x-parsecast-anonymous-device-id",
 };
 
 export function handleCors(request: Request): Response | null {

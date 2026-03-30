@@ -1,6 +1,6 @@
 export type CacheStatus = "hit" | "miss";
 
-export type VoiceId = "Puck" | "Nova" | "Sage" | "Aoede" | "Charon" | "Kore" | (string & {});
+export type VoiceId = "Puck" | "Kore" | "Lapetus" | "Sulafat" | "Umbriel" | (string & {});
 
 export interface Episode {
   id: string;

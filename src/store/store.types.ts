@@ -14,6 +14,34 @@ export interface AudioSlice extends AudioState {
 
 export type BootstrapStatus = "idle" | "loading" | "ready" | "error";
 
+export interface FeatureFlagsState {
+  gr06Enabled: boolean;
+  gr07Enabled: boolean;
+  gr01Enabled: boolean;
+  gr10Enabled: boolean;
+  gr11Enabled: boolean;
+}
+
+export type SignOutReason = "manual" | "forced_reauth" | "session_missing" | "unknown";
+export type AuthFunnelEvent = "account_screen_opened" | "auth_success" | "auth_failure";
+
+export interface SessionRefreshDiagnostics {
+  attempts: number;
+  successes: number;
+  failures: number;
+}
+
+export interface AuthDiagnosticsState {
+  refresh: SessionRefreshDiagnostics;
+  funnel: {
+    accountScreenOpened: number;
+    authSuccesses: number;
+    authFailures: number;
+  };
+  lastSignOutReason: SignOutReason | null;
+  authGuidance: string | null;
+}
+
 export interface UserSlice {
   userId: string | null;
   isAnonymous: boolean;
@@ -22,14 +50,25 @@ export interface UserSlice {
   bootstrapError: string | null;
   voicePreference: VoiceId;
   monetization: MonetizationState;
+  featureFlags: FeatureFlagsState;
+  authDiagnostics: AuthDiagnosticsState;
   setUserSession: (params: { userId: string; isAnonymous: boolean; profile: UserProfile }) => void;
   clearUserSession: () => void;
   setBootstrapStatus: (status: BootstrapStatus, errorMessage?: string | null) => void;
   setVoicePreference: (voicePreference: VoiceId) => void;
   setMonetizationState: (monetization: MonetizationState) => void;
   setProfile: (profile: UserProfile) => void;
+  setFeatureFlags: (featureFlags: Partial<FeatureFlagsState>) => void;
+  setAuthGuidance: (message: string | null) => void;
+  recordSessionRefreshOutcome: (outcome: { attempts: number; success: boolean }) => void;
+  recordAuthFunnelEvent: (event: AuthFunnelEvent) => void;
+  setLastSignOutReason: (reason: SignOutReason | null) => void;
   incrementInterstitialCounter: () => void;
   resetInterstitialCounter: () => void;
+  recordPrerollAttempt: (dayKey: string) => void;
+  markPrerollServed: (servedAtIso: string) => void;
+  syncPrerollDay: (dayKey: string) => void;
+  resetPrerollCounter: () => void;
 }
 
 export type AppStore = AudioSlice & UserSlice;

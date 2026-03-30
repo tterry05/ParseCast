@@ -1,4 +1,4 @@
-# PostCast Quick Start
+# ParseCast Quick Start
 
 ## 1) Install
 

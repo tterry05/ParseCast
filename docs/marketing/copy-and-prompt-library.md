@@ -1,4 +1,4 @@
-# PostCast Copy + Prompt Library
+# ParseCast Copy + Prompt Library
 
 This file provides ready-to-run assets for ad copy, Gemini image generation (“nano banana”), and Remotion video creation.
 
@@ -39,17 +39,17 @@ This file provides ready-to-run assets for ad copy, Gemini image generation (“
 ## C) Store description variants
 
 ### Variant 1 (utility first)
-PostCast turns Reddit posts into audio so you can listen anywhere. Paste a URL, short link, path, or post ID and start playback fast.
+ParseCast turns Reddit posts into audio so you can listen anywhere. Paste a URL, short link, path, or post ID and start playback fast.
 
 ### Variant 2 (lifestyle first)
-Turn idle moments into story moments. PostCast converts Reddit threads into listenable episodes for commutes, workouts, and daily routines.
+Turn idle moments into story moments. ParseCast converts Reddit threads into listenable episodes for commutes, workouts, and daily routines.
 
 ### Variant 3 (discovery first)
 Don’t know where to start? Open Hot Stories for curated weekly picks, then save favorites to your library.
 
 ## D) CTA bank
 
-- Get PostCast
+- Get ParseCast
 - Start listening now
 - Paste and play
 - Try your first story
@@ -92,7 +92,7 @@ Use these in Gemini image generation workflows. Replace bracket tokens.
 
 ## Prompt 1 — Hero utility ad (9:16)
 
-Create a vertical performance ad image for a mobile app called PostCast.
+Create a vertical performance ad image for a mobile app called ParseCast.
 Scene: a hand holding a phone, on-screen UI metaphor of Reddit link transforming into audio waveform.
 Mood: fast, useful, modern.
 Headline text on image: "Turn Reddit into audio".
@@ -165,7 +165,7 @@ Scenes:
 1) 0–3s: Hook text "Turn Reddit into audio".
 2) 3–7s: Input demo animation (URL -> Go button).
 3) 7–11s: Waveform/player + lifestyle cutaway.
-4) 11–15s: CTA card "Start listening with PostCast".
+4) 11–15s: CTA card "Start listening with ParseCast".
 Animation style: smooth slide + scale, subtle easing, fast tempo.
 Audio direction: light modern beat, clear SFX for tap and waveform reveal.
 End frame must hold CTA for at least 1.5s.
@@ -200,7 +200,7 @@ Duration: 6 seconds.
 Frame:
 1) 0–2s: "Still reading long threads?"
 2) 2–4s: "Turn them into audio."
-3) 4–6s: "PostCast — Start now."
+3) 4–6s: "ParseCast — Start now."
 Purpose: warm audience reminder.
 
 ---
@@ -208,13 +208,13 @@ Purpose: warm audience reminder.
 ## 6) Voiceover scripts (optional for Remotion renders)
 
 ## Script 1 (15s)
-“Love Reddit, but no time to read? PostCast turns threads into audio in seconds. Paste a link, hit go, and listen anywhere.”
+“Love Reddit, but no time to read? ParseCast turns threads into audio in seconds. Paste a link, hit go, and listen anywhere.”
 
 ## Script 2 (20s)
-“Every week, PostCast curates the hottest stories for quick listening. Open Hot Stories, pick one, and press play.”
+“Every week, ParseCast curates the hottest stories for quick listening. Open Hot Stories, pick one, and press play.”
 
 ## Script 3 (30s)
-“Reading every thread takes time. PostCast converts Reddit posts into audio so you can keep up hands-free. Use any Reddit link, short link, path, or post ID. Listen on your commute, at the gym, or while doing chores. Save favorites, discover weekly picks, and make Reddit fit your day.”
+“Reading every thread takes time. ParseCast converts Reddit posts into audio so you can keep up hands-free. Use any Reddit link, short link, path, or post ID. Listen on your commute, at the gym, or while doing chores. Save favorites, discover weekly picks, and make Reddit fit your day.”
 
 ---
 

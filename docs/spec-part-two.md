@@ -314,17 +314,17 @@ Publish exactly **5 curated stories per week** selected automatically by a sched
 ## Error Contract Enhancements
 - Continue using RFC-style problem JSON.
 - Add stable problem `type` identifiers:
-  - `https://threadcast.app/problems/quota-hard-cap-reached`
-  - `https://threadcast.app/problems/cache-policy-denied-regenerate`
-  - `https://threadcast.app/problems/voice-not-allowed`
-  - `https://threadcast.app/problems/story-resolution-failed`
-  - `https://threadcast.app/problems/curation-run-in-progress`
-  - `https://threadcast.app/problems/admin-forbidden`
-  - `https://threadcast.app/problems/owner-action-required`
-  - `https://threadcast.app/problems/config-validation-failed`
-  - `https://threadcast.app/problems/kill-switch-enabled`
-  - `https://threadcast.app/problems/upstream-reddit-unavailable`
-  - `https://threadcast.app/problems/upstream-gemini-timeout`
+  - `urn:parsecast:problems:quota-hard-cap-reached`
+  - `urn:parsecast:problems:cache-policy-denied-regenerate`
+  - `urn:parsecast:problems:voice-not-allowed`
+  - `urn:parsecast:problems:story-resolution-failed`
+  - `urn:parsecast:problems:curation-run-in-progress`
+  - `urn:parsecast:problems:admin-forbidden`
+  - `urn:parsecast:problems:owner-action-required`
+  - `urn:parsecast:problems:config-validation-failed`
+  - `urn:parsecast:problems:kill-switch-enabled`
+  - `urn:parsecast:problems:upstream-reddit-unavailable`
+  - `urn:parsecast:problems:upstream-gemini-timeout`
 
 ## Security, Privacy, and Abuse Control Additions
 - Add anti-automation throttles to intake endpoints.

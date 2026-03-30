@@ -17,11 +17,11 @@ Deno.serve(async (request) => {
   const requestId = crypto.randomUUID();
   if (request.method !== "POST") {
     return problem({
-      type: "https://postcast.app/problems/method-not-allowed",
+      type: "urn:parsecast:problems:method-not-allowed",
       title: "Method Not Allowed",
       status: 405,
       detail: "Use POST for this endpoint.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -33,11 +33,11 @@ Deno.serve(async (request) => {
   const payload = (await request.json()) as KillSwitchRequest;
   if (!payload || typeof payload.enabled !== "boolean") {
     return problem({
-      type: "https://postcast.app/problems/config-validation-failed",
+      type: "urn:parsecast:problems:config-validation-failed",
       title: "Kill switch validation failed",
       status: 400,
       detail: "enabled(boolean) is required.",
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -57,11 +57,11 @@ Deno.serve(async (request) => {
 
   if (error) {
     return problem({
-      type: "https://postcast.app/problems/config-update-failed",
+      type: "urn:parsecast:problems:config-update-failed",
       title: "Kill switch update failed",
       status: 500,
       detail: error.message,
-      instance: `urn:postcast:req:${requestId}`,
+      instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
@@ -83,7 +83,7 @@ Deno.serve(async (request) => {
     },
     200,
     {
-      "x-postcast-request-id": requestId,
+      "x-parsecast-request-id": requestId,
     }
   );
 });

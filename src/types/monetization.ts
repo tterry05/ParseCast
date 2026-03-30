@@ -34,6 +34,15 @@ export interface AdPolicyState {
   showInterstitialOnGeneration: boolean;
   interstitialFrequency: number;
   interstitialCounter: number;
+  prerollEnabled: boolean;
+  prerollFrequency: number;
+  prerollCounter: number;
+  prerollCooldownSeconds: number;
+  prerollDailyCap: number;
+  prerollDailyCount: number;
+  prerollLastServedAt: string | null;
+  prerollLastDayKey: string;
+  prerollTimeoutMs: number;
 }
 
 export interface MonetizationState {

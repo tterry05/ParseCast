@@ -6,10 +6,36 @@ export interface GenerateAudioRequest {
   requestId?: string;
 }
 
+export interface GenerateAudioInternalRequest {
+  reddit: {
+    canonicalUrl: string;
+    title: string;
+    body: string;
+    author?: string;
+    subreddit?: string;
+    sourcePostId?: string;
+    mediaHints?: {
+      mediaType?: "self" | "image" | "video" | "link" | "gallery" | "unknown";
+      hasMedia?: boolean;
+      hasImage?: boolean;
+      hasVideo?: boolean;
+      isNsfw?: boolean;
+      domain?: string;
+      outboundUrl?: string;
+    };
+  };
+  voiceId: VoiceId;
+  requestId?: string;
+}
+
 export interface GenerateAudioSuccessResponse {
   success: true;
   cache: CacheStatus;
   episode: EpisodeSummary;
+  resolvedReddit?: {
+    canonicalUrl: string;
+    redditUrlHash: string;
+  };
   usage?: {
     usedToday: number;
     dailyLimit: number;
@@ -32,6 +58,9 @@ export interface ProblemDetails {
   instance?: string;
   retryAfterSeconds?: number;
   code?: string;
+  limitKind?: "quota" | "abuse";
+  resetAt?: string;
+  blockedUntil?: string;
 }
 
 export interface UsageQuotaResponse {
@@ -52,6 +81,65 @@ export interface ClientConfigResponse {
   fetchedAt: string;
 }
 
+export type PrerollDecisionReason =
+  | "eligible"
+  | "feature_disabled"
+  | "pro_entitlement"
+  | "frequency_capped"
+  | "cooldown_active"
+  | "daily_cap_reached"
+  | "ad_system_unavailable";
+
+export interface PrerollDecisionRequest {
+  requestId?: string;
+  episodeId: string;
+  sessionPrerollCount?: number;
+  dailyPrerollCount?: number;
+  lastPrerollServedAt?: string | null;
+  dayKey?: string;
+}
+
+export interface PrerollAdCreative {
+  adId: string;
+  audioUrl: string;
+  audioMimeType: string;
+  durationSeconds: number;
+  provider: "admob_test" | "house";
+}
+
+export interface PlaybackAdDecisionResponse {
+  requestId: string;
+  shouldPlayPreroll: boolean;
+  reason: PrerollDecisionReason;
+  ad: PrerollAdCreative | null;
+  policy: {
+    cooldownSeconds: number;
+    frequencyCap: number;
+    dailyCap: number;
+    timeoutMs: number;
+  };
+}
+
+export type PlaybackAdEventName =
+  | "preroll_requested"
+  | "preroll_played"
+  | "preroll_failed"
+  | "content_playback_started";
+
+export interface PlaybackAdEventRequest {
+  requestId?: string;
+  eventName: PlaybackAdEventName;
+  episodeId: string;
+  adId?: string;
+  reason?: string;
+  elapsedMs?: number;
+}
+
+export interface PlaybackAdEventResponse {
+  requestId: string;
+  accepted: boolean;
+}
+
 export interface HotStoryItem {
   rank: number;
   title: string;
@@ -61,16 +149,40 @@ export interface HotStoryItem {
   audioUrl: string | null;
   durationSeconds: number | null;
   voiceId: string | null;
+  redditUrl: string | null;
 }
 
 export interface HotStoriesResponse {
   weekStartDate: string | null;
+  feedGeneratedAt: string | null;
+  feedAgeHours: number | null;
+  fallbackFeedAgeHours: number | null;
+  mode: "automatic" | "degraded";
+  modeReasonCode: string | null;
+  modeReasonDetail: string | null;
+  modeUpdatedAt: string | null;
+  lastSuccessfulRunAt: string | null;
+  canAutoRefresh: boolean;
+  refreshIntervalHours: number;
+  staleAfterHours: number;
+  isStale: boolean;
   picks: HotStoryItem[];
 }
+
+export type SearchSortMode = "best" | "hot";
 
 export interface SearchStoryRequest {
   query: string;
   subreddit?: string;
+  sort?: SearchSortMode;
+  requestId?: string;
+}
+
+export interface SearchQuota {
+  usedToday: number;
+  dailyLimit: number;
+  remaining: number;
+  resetAt: string;
 }
 
 export interface SearchStoryCandidate {
@@ -78,11 +190,22 @@ export interface SearchStoryCandidate {
   title: string;
   subreddit: string;
   sourcePostId: string | null;
+  cacheStatus: CacheStatus;
+  episode: EpisodeSummary | null;
 }
 
 export interface SearchStoryResponse {
+  requestId: string;
   query: string;
+  subreddit: string | null;
+  sort: SearchSortMode;
   candidates: SearchStoryCandidate[];
+  quota: SearchQuota;
+}
+
+export interface SearchQuotaResponse {
+  requestId: string;
+  quota: SearchQuota;
 }
 
 export interface SubmitStoryRequest {
@@ -104,6 +227,19 @@ export interface AdminOperationResponse {
   updatedAt: string;
   runId?: string;
   candidateCount?: number;
+}
+
+export interface AdminManualPickInput {
+  rank: number;
+  episodeId?: string | null;
+  title?: string;
+  subreddit?: string;
+  reason?: string;
+}
+
+export interface PublishCurationRequest {
+  runId: string;
+  picks: AdminManualPickInput[];
 }
 
 export type ApiResult<TData> =
