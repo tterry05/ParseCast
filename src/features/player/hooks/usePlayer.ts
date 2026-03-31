@@ -3,6 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { AudioService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { PlaybackAdEventRequest, PrerollAdCreative } from "@/src/types";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 type AudioStatus = import("expo-audio").AudioStatus;
 type ExpoAudioModule = typeof import("expo-audio");
@@ -16,6 +17,7 @@ const AD_PLAYBACK_TIMEOUT_BUFFER_MS = 3000;
 const AD_PLAYBACK_MAX_TIMEOUT_MS = 45000;
 
 const audioService = new AudioService();
+const logger = createClientLogger("player-hook");
 
 interface LoadedExpoAudioModule {
   module: ExpoAudioModule | null;
@@ -28,6 +30,11 @@ interface PrerollOutcome {
 
 interface PrerollPolicySnapshot {
   timeoutMs: number;
+}
+
+interface PlaybackRequestOptions {
+  requestId: string;
+  source: "toggle" | "queued";
 }
 
 function loadExpoAudioModule(): LoadedExpoAudioModule {
@@ -48,6 +55,26 @@ function loadExpoAudioModule(): LoadedExpoAudioModule {
     return {
       module: null,
       reason: `${EXPO_AUDIO_UNAVAILABLE_PREFIX} ${detail}`,
+    };
+  }
+}
+
+function sanitizeAudioUrlForLog(audioUrl: string): { host: string | null; pathPreview: string | null } {
+  const trimmed = audioUrl.trim();
+  if (trimmed.length === 0) {
+    return { host: null, pathPreview: null };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    return {
+      host: parsed.host,
+      pathPreview: parsed.pathname.slice(0, 160),
+    };
+  } catch {
+    return {
+      host: null,
+      pathPreview: trimmed.slice(0, 160),
     };
   }
 }
@@ -182,6 +209,7 @@ export function usePlayer(): PlayerState {
   const prerollHandledEpisodeIdRef = useRef<string | null>(null);
   const contentPlaybackEventEpisodeIdRef = useRef<string | null>(null);
   const sessionPlaybackStartsRef = useRef(0);
+  const pendingPlayIntentEpisodeIdRef = useRef<string | null>(null);
   const prerollPolicyRef = useRef<PrerollPolicySnapshot>({
     timeoutMs: clampPrerollTimeout(monetization.adPolicy.prerollTimeoutMs),
   });
@@ -197,13 +225,24 @@ export function usePlayer(): PlayerState {
 
   useEffect(() => {
     const configureAudio = async () => {
+      logger.info("module.load.start", {
+        hasEpisode: Boolean(currentEpisode?.audioUrl),
+        playbackStatus,
+      });
       const loaded = loadExpoAudioModule();
       if (!loaded.module) {
+        logger.error("module.load.failed", new Error(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX), {
+          playbackStatus,
+        });
         setStatus("error");
         setAudioError(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX);
         return;
       }
 
+      logger.info("module.load.success", {
+        hasCreateAudioPlayer: Boolean(loaded.module.createAudioPlayer),
+        hasSetAudioModeAsync: Boolean(loaded.module.setAudioModeAsync),
+      });
       try {
         await loaded.module.setAudioModeAsync({
           allowsRecording: false,
@@ -212,7 +251,15 @@ export function usePlayer(): PlayerState {
           shouldRouteThroughEarpiece: false,
           interruptionMode: "duckOthers",
         });
+        logger.info("module.config.success", {
+          playsInSilentMode: true,
+          shouldPlayInBackground: true,
+          interruptionMode: "duckOthers",
+        });
       } catch (error) {
+        logger.error("module.config.failed", error, {
+          playbackStatus,
+        });
         setStatus("error");
         setAudioError(error instanceof Error ? error.message : "Audio mode configuration failed.");
       }
@@ -224,6 +271,11 @@ export function usePlayer(): PlayerState {
   useEffect(() => {
     const load = async () => {
       if (!currentEpisode?.audioUrl) {
+        logger.info("episode.load.cleared", {
+          hadEpisode: Boolean(currentEpisode),
+          pendingPlayIntentEpisodeId: pendingPlayIntentEpisodeIdRef.current,
+        });
+        pendingPlayIntentEpisodeIdRef.current = null;
         clearPlayer(soundRef, soundStatusSubscriptionRef);
         clearPlayerWithoutSubscription(adSoundRef);
         setProgress({ positionMillis: 0, durationMillis: 0 });
@@ -232,6 +284,24 @@ export function usePlayer(): PlayerState {
         return;
       }
 
+      const audioUrlLog = sanitizeAudioUrlForLog(currentEpisode.audioUrl);
+      if (
+        pendingPlayIntentEpisodeIdRef.current &&
+        pendingPlayIntentEpisodeIdRef.current !== currentEpisode.id
+      ) {
+        logger.info("playback.toggle.queued-stale-cleared", {
+          pendingEpisodeId: pendingPlayIntentEpisodeIdRef.current,
+          currentEpisodeId: currentEpisode.id,
+        });
+        pendingPlayIntentEpisodeIdRef.current = null;
+      }
+      logger.info("episode.load.start", {
+        episodeId: currentEpisode.id,
+        subreddit: currentEpisode.subreddit,
+        audioUrlHost: audioUrlLog.host,
+        audioUrlPathPreview: audioUrlLog.pathPreview,
+        pendingPlayIntentEpisodeId: pendingPlayIntentEpisodeIdRef.current,
+      });
       setLoading(true);
       setStatus("loading");
       setAudioError(null);
@@ -250,6 +320,9 @@ export function usePlayer(): PlayerState {
         const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
           setProgress(mapStatus(status));
           if (status.didJustFinish) {
+            logger.info("episode.playback.finished", {
+              episodeId: currentEpisode.id,
+            });
             setStatus("paused");
           }
         });
@@ -260,7 +333,30 @@ export function usePlayer(): PlayerState {
         contentPlaybackEventEpisodeIdRef.current = null;
         setProgress(mapStatus(player.currentStatus));
         setStatus("paused");
+        logger.info("episode.load.success", {
+          episodeId: currentEpisode.id,
+          isLoaded: player.currentStatus.isLoaded,
+          currentTime: player.currentStatus.isLoaded ? Math.round(player.currentStatus.currentTime * 1000) : 0,
+          duration: player.currentStatus.isLoaded ? Math.round(player.currentStatus.duration * 1000) : 0,
+          willAutoPlay: pendingPlayIntentEpisodeIdRef.current === currentEpisode.id,
+        });
+
+        if (pendingPlayIntentEpisodeIdRef.current === currentEpisode.id) {
+          pendingPlayIntentEpisodeIdRef.current = null;
+          logger.info("playback.toggle.queued-handled", {
+            episodeId: currentEpisode.id,
+            source: "queued",
+          });
+          void playCurrentEpisode({
+            requestId: createPrerollRequestId(currentEpisode.id),
+            source: "queued",
+          });
+        }
       } catch (error) {
+        logger.error("episode.load.failed", error, {
+          episodeId: currentEpisode.id,
+        });
+        pendingPlayIntentEpisodeIdRef.current = null;
         setStatus("error");
         setAudioError(error instanceof Error ? error.message : "Audio load failed.");
       } finally {
@@ -274,7 +370,7 @@ export function usePlayer(): PlayerState {
       clearPlayer(soundRef, soundStatusSubscriptionRef);
       clearPlayerWithoutSubscription(adSoundRef);
     };
-  }, [currentEpisode?.audioUrl, setAudioError, setProgress, setStatus]);
+  }, [currentEpisode, setAudioError, setProgress, setStatus]);
 
   const emitPlaybackAdEvent = useCallback(async (request: PlaybackAdEventRequest): Promise<void> => {
     const result = await audioService.trackPlaybackAdEvent(request);
@@ -435,16 +531,36 @@ export function usePlayer(): PlayerState {
   const startContentPlayback = useCallback(
     async (requestId: string): Promise<void> => {
       if (!soundRef.current || !currentEpisode) {
+        logger.warn("playback.content.start-skipped", {
+          requestId,
+          episodeId: currentEpisode?.id ?? null,
+          hasPlayer: Boolean(soundRef.current),
+        });
         return;
       }
 
       const currentStatus = soundRef.current.currentStatus;
+      logger.debug("playback.content.start", {
+        requestId,
+        episodeId: currentEpisode.id,
+        isLoaded: currentStatus.isLoaded,
+        currentTime: currentStatus.isLoaded ? Math.round(currentStatus.currentTime * 1000) : 0,
+        duration: currentStatus.isLoaded ? Math.round(currentStatus.duration * 1000) : 0,
+      });
       if (currentStatus.isLoaded && currentStatus.duration > 0 && currentStatus.currentTime >= currentStatus.duration - 0.05) {
         await soundRef.current.seekTo(0);
+        logger.debug("playback.content.seek-to-start", {
+          requestId,
+          episodeId: currentEpisode.id,
+        });
       }
 
       soundRef.current.play();
       setStatus("playing");
+      logger.info("playback.content.playing", {
+        requestId,
+        episodeId: currentEpisode.id,
+      });
 
       if (contentPlaybackEventEpisodeIdRef.current !== currentEpisode.id) {
         contentPlaybackEventEpisodeIdRef.current = currentEpisode.id;
@@ -458,34 +574,128 @@ export function usePlayer(): PlayerState {
     [currentEpisode, emitPlaybackAdEvent, setStatus]
   );
 
+  const playCurrentEpisode = useCallback(
+    async ({ requestId, source }: PlaybackRequestOptions): Promise<void> => {
+      if (!currentEpisode) {
+        logger.warn("playback.request.ignored.no-episode", {
+          requestId,
+          source,
+        });
+        return;
+      }
+
+      const player = soundRef.current;
+      const isLoaded = Boolean(player?.currentStatus.isLoaded);
+      logger.info("playback.request.start", {
+        requestId,
+        source,
+        episodeId: currentEpisode.id,
+        playbackStatus,
+        hasPlayer: Boolean(player),
+        isLoaded,
+      });
+
+      if (!player || !isLoaded) {
+        pendingPlayIntentEpisodeIdRef.current = currentEpisode.id;
+        logger.info("playback.toggle.queued", {
+          requestId,
+          source,
+          episodeId: currentEpisode.id,
+          hasPlayer: Boolean(player),
+          isLoaded,
+        });
+        setPlaybackMessage("Audio is still loading. It will start automatically when ready.");
+        return;
+      }
+
+      setLoading(true);
+      try {
+        if (playbackStatus === "playing") {
+          logger.info("playback.transition.pause", {
+            requestId,
+            source,
+            episodeId: currentEpisode.id,
+          });
+          player.pause();
+          setStatus("paused");
+          setPlaybackMessage(null);
+          return;
+        }
+
+        let effectiveRequestId = requestId;
+        if (prerollHandledEpisodeIdRef.current !== currentEpisode.id) {
+          logger.debug("playback.preroll.required", {
+            requestId,
+            source,
+            episodeId: currentEpisode.id,
+          });
+          const prerollOutcome = await runPrerollFlow();
+          effectiveRequestId = prerollOutcome.requestId;
+        }
+
+        await startContentPlayback(effectiveRequestId);
+        setPlaybackMessage(null);
+        logger.info("playback.transition.play", {
+          requestId: effectiveRequestId,
+          source,
+          episodeId: currentEpisode.id,
+        });
+      } catch (error) {
+        logger.error("playback.request.failed", error, {
+          requestId,
+          source,
+          episodeId: currentEpisode.id,
+        });
+        setStatus("error");
+        setAudioError(error instanceof Error ? error.message : "Playback error.");
+        setPlaybackMessage(null);
+      } finally {
+        setLoading(false);
+      }
+    },
+    [currentEpisode, playbackStatus, runPrerollFlow, setAudioError, setStatus, startContentPlayback]
+  );
+
   const togglePlayback = useCallback(async () => {
-    if (!soundRef.current || !currentEpisode) {
+    if (!currentEpisode) {
+      logger.warn("playback.toggle.ignored.no-episode");
+      setAudioError("No episode is available to play yet.");
+      setStatus("error");
       return;
     }
 
-    setLoading(true);
-    try {
-      if (playbackStatus === "playing") {
-        soundRef.current.pause();
-        setStatus("paused");
-        setPlaybackMessage(null);
-      } else {
-        let requestId = createPrerollRequestId(currentEpisode.id);
-        if (prerollHandledEpisodeIdRef.current !== currentEpisode.id) {
-          const prerollOutcome = await runPrerollFlow();
-          requestId = prerollOutcome.requestId;
-        }
+    const player = soundRef.current;
+    const isLoaded = Boolean(player?.currentStatus.isLoaded);
+      logger.info("playback.toggle.requested", {
+        episodeId: currentEpisode.id,
+        playbackStatus,
+        hasPlayer: Boolean(player),
+        isLoaded,
+        loading,
+        pendingPlayIntentEpisodeId: pendingPlayIntentEpisodeIdRef.current,
+      });
 
-        await startContentPlayback(requestId);
-      }
-    } catch (error) {
-      setStatus("error");
-      setAudioError(error instanceof Error ? error.message : "Playback error.");
-      setPlaybackMessage(null);
-    } finally {
-      setLoading(false);
+    if (!player || !isLoaded) {
+      const wasQueued = pendingPlayIntentEpisodeIdRef.current === currentEpisode.id;
+      pendingPlayIntentEpisodeIdRef.current = wasQueued ? null : currentEpisode.id;
+      logger.info(wasQueued ? "playback.toggle.queued-cancelled" : "playback.toggle.queued", {
+        episodeId: currentEpisode.id,
+        hasPlayer: Boolean(player),
+        isLoaded,
+      });
+      setPlaybackMessage(
+        pendingPlayIntentEpisodeIdRef.current === currentEpisode.id
+          ? "Audio is still loading. It will start automatically when ready."
+          : "Queued playback canceled before the audio was ready."
+      );
+      return;
     }
-  }, [currentEpisode, playbackStatus, runPrerollFlow, setAudioError, setStatus, startContentPlayback]);
+
+    await playCurrentEpisode({
+      requestId: createPrerollRequestId(currentEpisode.id),
+      source: "toggle",
+    });
+  }, [currentEpisode, loading, playCurrentEpisode, playbackStatus, setAudioError, setStatus]);
 
   const seekBy = useCallback(async (millis: number) => {
     if (!soundRef.current) {

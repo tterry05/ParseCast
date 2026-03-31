@@ -45,12 +45,14 @@ function RootLayoutNav() {
               name="privacy-policy"
               options={{
                 title: "Privacy Policy",
+                presentation: "modal",
               }}
             />
             <Stack.Screen
               name="terms-and-conditions"
               options={{
                 title: "Terms & Conditions",
+                presentation: "modal",
               }}
             />
             <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />

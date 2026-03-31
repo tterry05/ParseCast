@@ -5,7 +5,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { runtimeConfig } from "@/src/config/runtime";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import type { CaptchaVerificationResult } from "@/src/services";
+import { toUserFriendlyCaptchaErrorMessage } from "@/src/services";
 import { colors, spacing } from "@/src/theme";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 type HCaptchaSuccessEvent = {
   nativeEvent: {
@@ -34,19 +36,7 @@ interface BootstrapCaptchaGateProps {
   onFailure: (message: string) => void;
 }
 
-function normalizeCaptchaErrorMessage(code: string): string {
-  const trimmedCode = code.trim();
-  if (trimmedCode.length === 0) {
-    return "hCaptcha verification failed. Please try again.";
-  }
-  if (trimmedCode === "challenge-closed" || trimmedCode === "cancel") {
-    return "Captcha was closed before verification. Please complete it to continue.";
-  }
-  if (trimmedCode === "challenge-expired") {
-    return "Captcha expired. Please verify again.";
-  }
-  return `Captcha failed: ${trimmedCode}`;
-}
+const logger = createClientLogger("bootstrap-captcha-ui");
 
 export function BootstrapCaptchaGate({
   pending,
@@ -60,12 +50,23 @@ export function BootstrapCaptchaGate({
   const captchaRef = useRef<ConfirmHcaptcha | null>(null);
 
   const handleLaunch = () => {
+    logger.info("captcha-ui.challenge.launch");
     onBeginChallenge();
     captchaRef.current?.show();
   };
 
   const handleMessage = (event: HCaptchaMessageEvent) => {
     const payload = event.nativeEvent.data;
+    const payloadTag =
+      payload === "open" || payload === "challenge-expired" || payload === "cancel" || payload === "challenge-closed"
+        ? payload
+        : event.success
+          ? "token-value"
+          : "error-code";
+    logger.debug("captcha-ui.message.received", {
+      success: event.success,
+      payloadTag,
+    });
     if (payload === "open") {
       return;
     }
@@ -73,13 +74,15 @@ export function BootstrapCaptchaGate({
     if (event.success) {
       const token = payload.trim();
       if (token.length === 0) {
-        onFailure("hCaptcha did not return a valid token. Please try again.");
+        logger.warn("captcha-ui.verify.empty-token");
+        onFailure("Verification failed. Please try again.");
         event.reset();
         return;
       }
 
       captchaRef.current?.hide();
       event.markUsed?.();
+      logger.info("captcha-ui.verify.success", { tokenPresent: true });
       onVerified({ token });
       return;
     }
@@ -88,15 +91,16 @@ export function BootstrapCaptchaGate({
       event.reset();
     }
     captchaRef.current?.hide();
-    onFailure(normalizeCaptchaErrorMessage(payload));
+    logger.warn("captcha-ui.verify.failure", { code: payload });
+    onFailure(toUserFriendlyCaptchaErrorMessage(payload));
   };
 
   return (
     <View style={[styles.overlay, { backgroundColor: palette.background }]} testID="bootstrap-captcha">
       <View style={[styles.card, { backgroundColor: palette.surface, borderColor: palette.border }]}>
-        <Text style={[styles.title, { color: palette.textPrimary }]}>Verify you’re human</Text>
+        <Text style={[styles.title, { color: palette.textPrimary }]}>Verify you're human</Text>
         <Text style={[styles.body, { color: palette.textSecondary }]}>
-          Complete a quick captcha to continue. This runs once each time the app is fully reopened.
+          Complete a quick verification to continue. This runs once each time the app is fully reopened.
         </Text>
         {errorMessage ? <Text style={[styles.error, { color: palette.danger }]}>{errorMessage}</Text> : null}
         <Pressable
@@ -105,7 +109,7 @@ export function BootstrapCaptchaGate({
           disabled={pending}
           onPress={handleLaunch}
         >
-          <Text style={styles.buttonLabel}>{pending ? "Waiting for challenge…" : "Start Captcha"}</Text>
+          <Text style={styles.buttonLabel}>{pending ? "Waiting for challenge..." : "Start Captcha"}</Text>
         </Pressable>
       </View>
       <ConfirmHcaptcha

@@ -1,13 +1,98 @@
 import { useCallback, useEffect } from "react";
 
 import { HOT_STORIES_ROLLOUT_FLAGS, toClientFeatureConfigKey } from "@/src/config";
-import { AudioService, CaptchaService, ProfileService } from "@/src/services";
+import { AudioService, CaptchaService, ProfileService, isCaptchaInitializationFailureMessage } from "@/src/services";
 import { useUserStore } from "@/src/store";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 const profileService = new ProfileService();
 const audioService = new AudioService();
 const captchaService = new CaptchaService();
+const logger = createClientLogger("bootstrap");
 const BOOTSTRAP_TIMEOUT_MS = 15000;
+const BOOTSTRAP_TIMEOUT_REASON = "startup-timeout";
+
+function toBootstrapUserMessage(message: string): string {
+  const normalized = message.trim().toLowerCase();
+  if (
+    normalized.includes(BOOTSTRAP_TIMEOUT_REASON) ||
+    normalized.includes("timed out") ||
+    normalized.includes("timeout")
+  ) {
+    return "ParseCast is taking longer than expected to start. Please try again in a moment.";
+  }
+  if (isCaptchaInitializationFailureMessage(normalized)) {
+    return "Verification couldn't be completed. Please close and reopen ParseCast, then try again.";
+  }
+  if (
+    normalized.includes("captcha") ||
+    normalized.includes("challenge") ||
+    normalized.includes("verification") ||
+    normalized.includes("anonymous sign-ins are disabled")
+  ) {
+    return "Verification couldn't be completed. Please try again.";
+  }
+  if (
+    normalized.includes("network") ||
+    normalized.includes("fetch") ||
+    normalized.includes("connection") ||
+    normalized.includes("offline")
+  ) {
+    return "We couldn't connect right now. Check your internet connection and try again.";
+  }
+  if (normalized.includes("session")) {
+    return "We couldn't restore your session. Please try again.";
+  }
+  if (
+    normalized.includes("missing-supabase-public-config") ||
+    normalized.includes("set expo_public_supabase_url") ||
+    normalized.includes("set expo_public_supabase_anon_key")
+  ) {
+    return "ParseCast setup looks incomplete right now. Please try again in a moment.";
+  }
+  return "We couldn't finish starting ParseCast. Please close and reopen the app, then try again.";
+}
+
+function toBootstrapGuidance(message: string): string {
+  const normalized = message.trim().toLowerCase();
+  if (
+    normalized.includes(BOOTSTRAP_TIMEOUT_REASON) ||
+    normalized.includes("timed out") ||
+    normalized.includes("timeout")
+  ) {
+    return "Startup timeout: profile initialization exceeded the configured timeout.";
+  }
+  if (isCaptchaInitializationFailureMessage(normalized)) {
+    return "Captcha init failed during startup.";
+  }
+  if (
+    normalized.includes("network") ||
+    normalized.includes("fetch") ||
+    normalized.includes("connection") ||
+    normalized.includes("offline")
+  ) {
+    return "Startup network failure while contacting ParseCast services.";
+  }
+  if (
+    normalized.includes("captcha") ||
+    normalized.includes("challenge") ||
+    normalized.includes("verification") ||
+    normalized.includes("anonymous sign-ins are disabled")
+  ) {
+    return "Startup verification failure while creating or restoring session.";
+  }
+  if (
+    normalized.includes("missing-supabase-public-config") ||
+    normalized.includes("set expo_public_supabase_url") ||
+    normalized.includes("set expo_public_supabase_anon_key")
+  ) {
+    return "Startup missing public Supabase configuration.";
+  }
+  if (normalized.includes("session")) {
+    return "Startup session recovery failure.";
+  }
+  return "Startup unexpected failure. See bootstrap logs for details.";
+}
 
 export interface BootstrapState {
   isReady: boolean;
@@ -28,10 +113,31 @@ export function useBootstrap(): BootstrapState {
   const setFeatureFlags = useUserStore((state) => state.setFeatureFlags);
   const captchaEnabled = captchaService.isEnabled();
 
+  useEffect(() => {
+    logger.info("bootstrap.captcha.mode", {
+      captchaEnabled,
+    });
+  }, [captchaEnabled]);
+
   const bootstrapWithCaptcha = useCallback((captchaToken: string | null) => {
+    const hasCaptchaToken = Boolean(captchaToken && captchaToken.trim().length > 0);
     if (bootstrapStatus !== "idle") {
+      logger.debug("bootstrap.start.skipped", {
+        reason: "status-not-idle",
+        bootstrapStatus,
+        hasCaptchaToken,
+      });
       return;
     }
+
+    const startedAt = Date.now();
+    logger.info("bootstrap.start", {
+      captchaEnabled,
+      hasCaptchaToken,
+      timeoutMs: BOOTSTRAP_TIMEOUT_MS,
+      fromStatus: bootstrapStatus,
+      toStatus: "loading",
+    });
 
     setBootstrapStatus("loading");
     setAuthGuidance(null);
@@ -40,12 +146,25 @@ export function useBootstrap(): BootstrapState {
     let timeoutId: ReturnType<typeof setTimeout> | null = null;
     const bootstrapTimeout = new Promise<never>((_, reject) => {
       timeoutId = setTimeout(() => {
-        reject(new Error("Startup timed out while initializing your profile. Check network and Supabase config."));
+        logger.warn("bootstrap.timeout", {
+          elapsedMs: Date.now() - startedAt,
+          timeoutMs: BOOTSTRAP_TIMEOUT_MS,
+          hasCaptchaToken,
+          captchaEnabled,
+        });
+        reject(new Error("startup-timeout"));
       }, BOOTSTRAP_TIMEOUT_MS);
     });
 
     void Promise.race([profileService.bootstrapSession(captchaToken ?? undefined), bootstrapTimeout])
       .then(async (session) => {
+        logger.info("bootstrap.session.success", {
+          elapsedMs: Date.now() - startedAt,
+          isAnonymous: session.isAnonymous,
+          repairAttempts: session.sessionRepair.attempts,
+          repairSuccess: session.sessionRepair.success,
+          forcedReauthRequired: session.sessionRepair.forcedReauthRequired,
+        });
         if (session.sessionRepair.attempts > 0 || !session.sessionRepair.success) {
           recordSessionRefreshOutcome({
             attempts: session.sessionRepair.attempts,
@@ -64,8 +183,12 @@ export function useBootstrap(): BootstrapState {
           profile: session.profile,
         });
 
+        logger.info("bootstrap.config.fetch.start");
         const configResult = await audioService.getClientConfig();
         if (!configResult.error) {
+          logger.info("bootstrap.config.fetch.success", {
+            configCount: configResult.data.config.length,
+          });
           const configMap = new Map<string, unknown>();
           for (const entry of configResult.data.config) {
             configMap.set(entry.key, entry.value);
@@ -79,14 +202,39 @@ export function useBootstrap(): BootstrapState {
             gr11Enabled:
               configMap.get(toClientFeatureConfigKey(HOT_STORIES_ROLLOUT_FLAGS.gr11Enabled)) === true,
           });
+        } else {
+          logger.warn("bootstrap.config.fetch.failed", {
+            detail: configResult.error.detail,
+            title: configResult.error.title,
+            status: configResult.error.status,
+          });
         }
 
+        logger.info("bootstrap.ready", {
+          elapsedMs: Date.now() - startedAt,
+          fromStatus: "loading",
+          toStatus: "ready",
+          hasCaptchaToken,
+          captchaEnabled,
+        });
         setBootstrapStatus("ready");
       })
       .catch((error: unknown) => {
-        const message = error instanceof Error ? error.message : "Failed to bootstrap app.";
+        const technicalMessage =
+          error instanceof Error && error.message.trim().length > 0
+            ? error.message.trim()
+            : "bootstrap-unknown-error";
+        logger.error("bootstrap.failed", error, {
+          elapsedMs: Date.now() - startedAt,
+          captchaEnabled,
+          hasCaptchaToken,
+          fromStatus: "loading",
+          toStatus: "error",
+          technicalMessage,
+        });
+        const message = toBootstrapUserMessage(technicalMessage);
         setLastSignOutReason("unknown");
-        setAuthGuidance("Session bootstrap failed. Retry after checking your connection and Supabase auth settings.");
+        setAuthGuidance(toBootstrapGuidance(technicalMessage));
         setBootstrapStatus("error", message);
       })
       .finally(() => {
@@ -95,6 +243,7 @@ export function useBootstrap(): BootstrapState {
         }
       });
   }, [
+    captchaEnabled,
     bootstrapStatus,
     recordSessionRefreshOutcome,
     setAuthGuidance,
@@ -106,6 +255,9 @@ export function useBootstrap(): BootstrapState {
 
   useEffect(() => {
     if (bootstrapStatus === "idle" && !captchaEnabled) {
+      logger.info("bootstrap.auto-start.no-captcha", {
+        captchaEnabled,
+      });
       bootstrapWithCaptcha(null);
     }
   }, [bootstrapStatus, bootstrapWithCaptcha, captchaEnabled]);

@@ -12,6 +12,12 @@ docs/
 │   ├── SMTP_AUTH_EMAIL_GUIDE.md  # Auth email SMTP setup guide
 │   └── WORKFLOW.md       # End-to-end migration/function/type process
 │
+├── launch/               # Launch readiness execution docs
+│   ├── README.md         # Launch docs index and execution order
+│   ├── launch-readiness-master-guide.md
+│   ├── guides/           # Individual setup guides (RevenueCat, AdMob, Play, web, Resend)
+│   └── agent-stories/    # Copilot-executable implementation stories
+│
 ├── grant-spec.md         # Large grant-focused product expansion specification
 │
 ├── storys/               # Staged user-story backlog (epics + priorities)
@@ -45,6 +51,8 @@ docs/
 ## Quick Links
 
 ### Getting Started
+- [Launch Readiness Hub](./launch/README.md)
+- [Launch Readiness Master Guide](./launch/launch-readiness-master-guide.md)
 - [Supabase Update Quickstart](./supabase/QUICKSTART.md)
 - [Supabase SMTP Auth Email Guide](./supabase/SMTP_AUTH_EMAIL_GUIDE.md)
 - [Grant Expansion Specification](./grant-spec.md)
@@ -69,6 +77,16 @@ docs/
 - [Privacy Policy](./legal/privacy-policy.md)
 - [Terms & Conditions](./legal/terms-and-conditions.md)
 - [Google Play Launch Checklist](./legal/google-play-launch-checklist.md)
+
+### For Launch Operations
+- [Launch Readiness Hub](./launch/README.md)
+- [Master Launch Plan](./launch/launch-readiness-master-guide.md)
+- [RevenueCat Production Setup](./launch/guides/revenuecat-production-setup.md)
+- [AdMob Production Setup](./launch/guides/admob-production-setup.md)
+- [Play Store Release Guide](./launch/guides/play-store-application-and-release-guide.md)
+- [Website Deployment Guide](./launch/guides/website-deployment-guide.md)
+- [Resend + Supabase SMTP Guide](./launch/guides/resend-domain-and-supabase-smtp-guide.md)
+- [Copilot Agent Stories](./launch/agent-stories/README.md)
 
 ## What's Documented
 
@@ -106,6 +124,15 @@ Operational documentation for safe Supabase updates including:
 - Database lint checks and security hardening patterns
 - Edge function secret management and deployment
 - Regenerating `src/types/supabase.generated.ts`
+
+### Launch Readiness
+Operational launch documentation including:
+- End-to-end app store readiness planning
+- RevenueCat and AdMob production setup checklists
+- Play Store release and compliance execution
+- Website and legal URL deployment guidance
+- Resend domain and SMTP production setup
+- Copilot-executable launch implementation stories
 
 ## Contributing to Docs
 

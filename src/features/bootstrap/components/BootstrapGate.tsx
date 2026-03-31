@@ -20,7 +20,7 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
   const authGuidance = useUserStore((state) => state.authDiagnostics.authGuidance);
   const lastSignOutReason = useUserStore((state) => state.authDiagnostics.lastSignOutReason);
   const refreshDiagnostics = useUserStore((state) => state.authDiagnostics.refresh);
-  const sessionDiagnosticsEnabled = featureFlags.gr07Enabled || __DEV__;
+  const sessionDiagnosticsEnabled = featureFlags.gr07Enabled;
   const showSessionGuidance = sessionDiagnosticsEnabled && authGuidance && authGuidance.length > 0;
   const showCaptchaGate = captchaEnabled && captchaGate.enabled && !captchaGate.completed;
 
@@ -56,14 +56,14 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
       {!isLoading && errorMessage ? (
         <View style={[styles.overlay, { backgroundColor: palette.background }]} testID="bootstrap-error">
           <View style={[styles.errorCard, { backgroundColor: palette.surface, borderColor: palette.danger }]}>
-            <Text style={[styles.errorTitle, { color: palette.danger }]}>Unable to initialize app</Text>
+            <Text style={[styles.errorTitle, { color: palette.danger }]}>We couldn't start ParseCast</Text>
             <Text style={[styles.message, { color: palette.textSecondary }]}>{errorMessage}</Text>
             {showSessionGuidance ? (
               <View style={[styles.sessionCard, { borderColor: palette.border, backgroundColor: palette.accentMuted }]}>
-                <Text style={[styles.sessionCardTitle, { color: palette.textPrimary }]}>Session repair diagnostics</Text>
+                <Text style={[styles.sessionCardTitle, { color: palette.textPrimary }]}>Debug details</Text>
                 <Text style={[styles.sessionCardBody, { color: palette.textSecondary }]}>Guidance: {authGuidance}</Text>
                 <Text style={[styles.sessionCardBody, { color: palette.textSecondary }]}>
-                  Refresh attempts: {refreshDiagnostics.attempts} • failures: {refreshDiagnostics.failures}
+                  Refresh attempts: {refreshDiagnostics.attempts} - failures: {refreshDiagnostics.failures}
                 </Text>
                 {lastSignOutReason ? (
                   <Text style={[styles.sessionCardBody, { color: palette.textSecondary }]}>
@@ -73,7 +73,7 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
               </View>
             ) : null}
             <Text style={[styles.guidanceText, { color: palette.textSecondary }]}>
-              Check your Supabase env vars and relaunch the app.
+              Please try again. If this keeps happening, close and reopen the app.
             </Text>
           </View>
         </View>
@@ -127,7 +127,6 @@ const styles = StyleSheet.create({
   guidanceText: {
     fontSize: 14,
     textAlign: "center",
-    textTransform: "uppercase",
   },
   sessionCard: {
     borderRadius: 14,

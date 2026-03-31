@@ -34,13 +34,16 @@ import type {
   SearchStoryResponse,
 } from "@/src/types";
 import { normalizeRedditUrl } from "@/src/utils";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 const audioService = new AudioService();
+const logger = createClientLogger("home-screen");
 const SEARCH_DEBOUNCE_MS = 350;
 const SEARCH_MIN_QUERY_LENGTH = 3;
 const SEARCH_CACHE_TTL_MS = 45_000;
 const SEARCH_CACHE_MAX_ENTRIES = 24;
 const GENERATION_REWARD_FALLBACK_CHARS = 8000;
+type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/hot-stories" | "/player";
 
 interface StoryCard {
   id: string;
@@ -210,6 +213,14 @@ function writeSearchCache(cache: Map<string, SearchCacheEntry>, key: string, res
   }
 }
 
+function navigateWithLogging(route: HomeRoute, source: string): void {
+  logger.debug("navigation.tap", {
+    source,
+    targetRoute: route,
+  });
+  router.push(route);
+}
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -246,9 +257,10 @@ export default function HomeScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const authFeatureFlags = useUserStore((state) => state.featureFlags);
   const accountRouteAvailable = authFeatureFlags.gr06Enabled || __DEV__;
+  const accountRoute: HomeRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
   const navigateToAccountFlow = useCallback(() => {
-    router.push(accountRouteAvailable ? "./account" : "./settings");
-  }, [accountRouteAvailable]);
+    navigateWithLogging(accountRoute, "home.auth-cta");
+  }, [accountRoute]);
 
   const { loading, problem, statusMessage, generate } = useGenerateAudio();
   const { episodes, loading: libraryLoading, refresh: refreshLibrary } = useLibrary();
@@ -536,7 +548,7 @@ export default function HomeScreen() {
       <SectionHeader
         title="Hot Stories"
         onPressMore={() => {
-          router.push("/hot-stories");
+          navigateWithLogging("/(tabs)/hot-stories", "home.hot-stories.see-all");
         }}
       />
       <ScrollView horizontal contentContainerStyle={styles.horizontalList} showsHorizontalScrollIndicator={false}>
@@ -555,7 +567,9 @@ export default function HomeScreen() {
               subtitle={story.subtitle}
               imageUrl={story.subredditIconUrl}
               size={128}
-              onPress={() => router.push("/hot-stories")}
+              onPress={() => {
+                navigateWithLogging("/(tabs)/hot-stories", "home.hot-stories.card");
+              }}
             />
           ))
         )}
@@ -824,7 +838,12 @@ export default function HomeScreen() {
               </Text>
             </View>
             <View style={styles.nowPlayingActions}>
-              <Pressable style={styles.nowPlayingButton} onPress={() => router.push("/player")}>
+              <Pressable
+                style={styles.nowPlayingButton}
+                onPress={() => {
+                  navigateWithLogging("/player", "home.now-playing.open");
+                }}
+              >
                 <Text style={styles.nowPlayingButtonText}>Open</Text>
               </Pressable>
               <Pressable

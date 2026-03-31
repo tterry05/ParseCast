@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand";
 
 import type { AppStore, AudioSlice } from "@/src/store/store.types";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 const defaultProgress = {
   positionMillis: 0,
@@ -15,13 +16,48 @@ const defaultAudioState = {
   errorMessage: null,
 };
 
+const logger = createClientLogger("audio-store");
+
+function toAudioUrlHost(audioUrl: string | undefined): string | null {
+  if (!audioUrl || audioUrl.trim().length === 0) {
+    return null;
+  }
+
+  try {
+    return new URL(audioUrl).host;
+  } catch {
+    return null;
+  }
+}
+
 export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set) => ({
   ...defaultAudioState,
   setStatus: (status) => {
-    set({ status });
+    set((state) => {
+      if (state.status !== status) {
+        logger.debug("audio.status.updated", {
+          from: state.status,
+          to: status,
+          currentEpisodeId: state.currentEpisode?.id ?? null,
+        });
+      }
+
+      return { status };
+    });
   },
   setCurrentEpisode: (currentEpisode) => {
-    set({ currentEpisode });
+    set((state) => {
+      logger.debug("audio.current-episode.updated", {
+        previousEpisodeId: state.currentEpisode?.id ?? null,
+        nextEpisodeId: currentEpisode?.id ?? null,
+        hasEpisodeId: Boolean(currentEpisode?.id),
+        hasAudioUrl: Boolean(currentEpisode?.audioUrl && currentEpisode.audioUrl.trim().length > 0),
+        audioUrlLength: currentEpisode?.audioUrl?.trim().length ?? 0,
+        audioUrlHost: toAudioUrlHost(currentEpisode?.audioUrl),
+      });
+
+      return { currentEpisode };
+    });
   },
   setProgress: (progress) => {
     set({ progress });
@@ -30,12 +66,29 @@ export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set
     set({ isBackgroundEnabled });
   },
   setAudioError: (errorMessage) => {
-    set((state) => ({
-      errorMessage,
-      status: errorMessage ? "error" : state.status,
-    }));
+    set((state) => {
+      if (errorMessage) {
+        logger.warn("audio.error.set", {
+          statusBeforeError: state.status,
+          currentEpisodeId: state.currentEpisode?.id ?? null,
+          errorMessage,
+        });
+      } else if (state.errorMessage) {
+        logger.debug("audio.error.cleared", {
+          previousErrorMessage: state.errorMessage,
+          statusAfterClear: state.status,
+          currentEpisodeId: state.currentEpisode?.id ?? null,
+        });
+      }
+
+      return {
+        errorMessage,
+        status: errorMessage ? "error" : state.status,
+      };
+    });
   },
   resetAudioState: () => {
+    logger.debug("audio.state.reset");
     set(defaultAudioState);
   },
 });

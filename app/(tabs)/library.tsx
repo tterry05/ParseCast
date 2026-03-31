@@ -11,6 +11,7 @@ import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type { Episode } from "@/src/types";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 function truncateTitle(title: string): string {
   return title.length > 56 ? `${title.slice(0, 55).trimEnd()}…` : title;
@@ -28,6 +29,18 @@ function trimSubredditLabel(subreddit: string): string {
     return "r/unknown";
   }
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
+}
+
+type LibraryRoute = "/(tabs)/account" | "/(tabs)/settings" | "/player";
+
+const logger = createClientLogger("library-screen");
+
+function navigateWithLogging(route: LibraryRoute, source: string): void {
+  logger.debug("navigation.tap", {
+    source,
+    targetRoute: route,
+  });
+  router.push(route);
 }
 
 export default function LibraryScreen() {
@@ -57,6 +70,7 @@ export default function LibraryScreen() {
       ? "Create an account on the Account page to sync saves and playlists."
       : "Create an account in Settings to sync saves and playlists."
     : "Generate a story on Home and tap Save.";
+  const accountRoute: LibraryRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
 
   return (
     <View style={styles.screen}>
@@ -87,7 +101,9 @@ export default function LibraryScreen() {
               {isAnonymous ? (
                 <Pressable
                   style={styles.signInButton}
-                  onPress={() => router.push(accountRouteAvailable ? "./account" : "./settings")}
+                  onPress={() => {
+                    navigateWithLogging(accountRoute, "library.empty-account-cta");
+                  }}
                 >
                   <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
                 </Pressable>
@@ -100,7 +116,7 @@ export default function LibraryScreen() {
               isActive={currentEpisode?.id === item.id}
               onPlay={() => {
                 setCurrentEpisode(item);
-                router.push("/player");
+                navigateWithLogging("/player", "library.track-row.play");
               }}
               onRemove={() => {
                 setLocalError(null);

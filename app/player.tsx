@@ -112,7 +112,7 @@ export default function PlayerScreen() {
           <Pressable 
             onPress={() => togglePlayback()} 
             style={styles.playButton}
-            disabled={!isReady || loading}
+            disabled={!isReady}
           >
             {loading ? (
               <ActivityIndicator color={palette.background} />

@@ -1,3 +1,4 @@
 export * from "@/src/utils/hash";
 export * from "@/src/utils/reddit-url";
 export * from "@/src/utils/url";
+export * from "@/src/utils/client-logger";

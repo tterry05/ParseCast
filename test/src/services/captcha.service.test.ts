@@ -42,4 +42,45 @@ describe("captcha.service", () => {
 
     expect(service.isEnabled()).toBe(false);
   });
+
+  it("detects captcha initialization failure wording", () => {
+    mockRuntimeConfig();
+    const module = loadCaptchaService();
+
+    expect(module.isCaptchaInitializationFailureMessage("unable to init app captcha verification process failed")).toBe(
+      true
+    );
+  });
+
+  it("maps init failure message to restart guidance", () => {
+    mockRuntimeConfig();
+    const module = loadCaptchaService();
+
+    expect(module.toUserFriendlyCaptchaErrorMessage("unable to init app captcha verification process failed")).toBe(
+      "We couldn't complete verification. Please close and reopen ParseCast, then try again."
+    );
+  });
+
+  it("maps challenge closed message to retry guidance", () => {
+    mockRuntimeConfig();
+    const module = loadCaptchaService();
+
+    expect(module.toUserFriendlyCaptchaErrorMessage("challenge-closed")).toBe(
+      "Verification was closed before it finished. Please try again."
+    );
+  });
+
+  it("fails validation when captcha base url is non-https", () => {
+    mockRuntimeConfig({
+      hcaptchaSiteKey: "site-key",
+      hcaptchaBaseUrl: "http://example.com",
+    });
+    const module = loadCaptchaService();
+    const service = new module.CaptchaService();
+
+    expect(service.validateConfig()).toEqual({
+      valid: false,
+      message: "Verification is temporarily unavailable. Please try again in a moment.",
+    });
+  });
 });

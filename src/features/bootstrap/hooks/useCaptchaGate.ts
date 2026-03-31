@@ -1,7 +1,8 @@
-import { useCallback, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 
 import type { CaptchaVerificationResult } from "@/src/services";
-import { CaptchaService } from "@/src/services";
+import { CaptchaService, toUserFriendlyCaptchaErrorMessage } from "@/src/services";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 export interface CaptchaGateState {
   enabled: boolean;
@@ -16,20 +17,54 @@ export interface CaptchaGateState {
 }
 
 const captchaService = new CaptchaService();
+const logger = createClientLogger("bootstrap-captcha-gate");
+const CAPTCHA_UNAVAILABLE_MESSAGE = "Verification is temporarily unavailable. Please try again in a moment.";
 
 export function useCaptchaGate(): CaptchaGateState {
+  const captchaConfig = captchaService.validateConfig();
   const enabled = captchaService.isEnabled();
+  const challengeEnabled = enabled && captchaConfig.valid;
   const [challengeRequested, setChallengeRequested] = useState(false);
   const [token, setToken] = useState<string | null>(null);
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [errorMessage, setErrorMessage] = useState<string | null>(captchaConfig.message);
 
   const completed = !enabled || token !== null;
-  const pending = enabled && challengeRequested && !completed;
+  const pending = challengeEnabled && challengeRequested && !completed;
+  const hasToken = token !== null;
+
+  useEffect(() => {
+    logger.info("captcha-gate.initialized", {
+      enabled,
+      configValid: captchaConfig.valid,
+      hasConfigMessage: Boolean(captchaConfig.message),
+      hasToken,
+    });
+  }, [captchaConfig.message, captchaConfig.valid, enabled, hasToken]);
+
+  useEffect(() => {
+    logger.debug("captcha-gate.state.transition", {
+      enabled,
+      challengeEnabled,
+      challengeRequested,
+      pending,
+      completed,
+      hasToken,
+    });
+  }, [challengeEnabled, challengeRequested, completed, enabled, hasToken, pending]);
 
   const startChallenge = useCallback(() => {
+    if (!enabled || !captchaConfig.valid) {
+      logger.warn("captcha-gate.challenge.blocked", {
+        reason: !enabled ? "captcha-disabled" : "captcha-config-invalid",
+      });
+      setErrorMessage(captchaConfig.message ?? CAPTCHA_UNAVAILABLE_MESSAGE);
+      return;
+    }
+
+    logger.info("captcha-gate.challenge.requested");
     setChallengeRequested(true);
     setErrorMessage(null);
-  }, []);
+  }, [captchaConfig.message, captchaConfig.valid, enabled]);
 
   const clearError = useCallback(() => {
     setErrorMessage(null);
@@ -38,19 +73,29 @@ export function useCaptchaGate(): CaptchaGateState {
   const handleVerify = useCallback((result: CaptchaVerificationResult) => {
     const nextToken = result.token.trim();
     if (nextToken.length === 0) {
-      setErrorMessage("hCaptcha verification succeeded but no token was returned. Please try again.");
+      logger.warn("captcha-gate.verify.empty-token");
+      setErrorMessage("Verification finished, but we couldn't confirm it. Please try again.");
       return;
     }
 
+    logger.info("captcha-gate.verify.success", {
+      hasToken: true,
+      tokenLength: nextToken.length,
+    });
     setToken(nextToken);
     setErrorMessage(null);
   }, []);
 
   const handleFailure = useCallback((message: string) => {
     const normalized = message.trim();
-    setErrorMessage(normalized.length > 0 ? normalized : "Captcha verification failed. Please try again.");
+    logger.warn("captcha-gate.verify.failure", {
+      message: normalized.length > 0 ? normalized : null,
+      challengeRequested,
+      pending,
+    });
+    setErrorMessage(toUserFriendlyCaptchaErrorMessage(normalized));
     setChallengeRequested(false);
-  }, []);
+  }, [challengeRequested, pending]);
 
   return useMemo(
     () => ({

@@ -2,6 +2,7 @@ import { Directory, File } from "expo-file-system";
 import { DownloadService } from "../../../../src/services/downloads/download.service";
 import type {
   DownloadProgress,
+  DownloadState,
   StorageQuota,
 } from "../../../../src/types/downloads";
 import type { Episode } from "../../../../src/types/episode";
@@ -585,6 +586,35 @@ describe("download.service", () => {
     });
   });
 
+  it("deleteDownload removes state even when the local file is already absent", async () => {
+    const service = await createService();
+    const row = createDownloadedEpisodeRow({
+      local_file_uri: "file://document/downloads/missing-episode.mp3",
+    });
+
+    await seedDownloadedEpisode(service, row);
+    expect(new File(row.local_file_uri).exists).toBe(false);
+
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
+
+    await service.deleteDownload(row.episode_id);
+
+    expect(service.isDownloaded(row.episode_id)).toBe(false);
+    const deleteQuery = mockSupabaseHarness
+      .getExecutedQueries()
+      .find(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "delete",
+      );
+    expect(deleteQuery?.filters).toContainEqual({
+      column: "id",
+      value: row.id,
+    });
+  });
+
   it("deleteDownload surfaces database errors and keeps in-memory mapping", async () => {
     const service = await createService();
     const row = createDownloadedEpisodeRow();
@@ -635,6 +665,34 @@ describe("download.service", () => {
     ).toBeUndefined();
   });
 
+  it("deleteDownload wraps non-error throws with a fallback message", async () => {
+    const service = await createService();
+    const row = createDownloadedEpisodeRow();
+    const localFile = new File(row.local_file_uri);
+
+    await seedDownloadedEpisode(service, row);
+    localFile.create({ intermediates: true, overwrite: true });
+    localFile.write("audio-content");
+
+    jest.spyOn(File.prototype, "delete").mockImplementation(() => {
+      throw "non-error-throw";
+    });
+
+    await expect(service.deleteDownload(row.episode_id)).rejects.toThrow(
+      "Failed to delete download.",
+    );
+    expect(service.isDownloaded(row.episode_id)).toBe(true);
+    expect(
+      mockSupabaseHarness
+        .getExecutedQueries()
+        .find(
+          (query) =>
+            query.table === "downloaded_episodes" &&
+            query.operation === "delete",
+        ),
+    ).toBeUndefined();
+  });
+
   it("deleteDownload rejects unknown episodes", async () => {
     const service = await createService();
 
@@ -657,6 +715,17 @@ describe("download.service", () => {
             query.operation === "update",
         ),
     ).toBeUndefined();
+  });
+
+  it("markAccessed no-op for unknown episodes does not notify subscribers", async () => {
+    const service = await createService();
+    const listener = jest.fn((_: DownloadState): void => undefined);
+    const unsubscribe = service.subscribe(listener);
+
+    await service.markAccessed("missing-episode");
+    unsubscribe();
+
+    expect(listener).not.toHaveBeenCalled();
   });
 
   it("markAccessed updates timestamp locally when persistence succeeds", async () => {
@@ -693,6 +762,39 @@ describe("download.service", () => {
       column: "id",
       value: row.id,
     });
+  });
+
+  it("markAccessed notifies subscribers with updated state when persistence succeeds", async () => {
+    const service = await createService();
+    const row = createDownloadedEpisodeRow({
+      last_accessed_at: "2026-01-02T00:00:00.000Z",
+    });
+    const snapshots: string[] = [];
+    const listener = jest.fn((state: DownloadState): void => {
+      snapshots.push(state.downloads[row.episode_id]?.lastAccessedAt ?? "");
+    });
+
+    await seedDownloadedEpisode(service, row);
+    const unsubscribe = service.subscribe(listener);
+
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "update", {
+      data: null,
+      error: null,
+    });
+
+    await service.markAccessed(row.episode_id);
+    unsubscribe();
+
+    expect(listener).toHaveBeenCalled();
+    expect(snapshots).toHaveLength(1);
+    const [updatedTimestamp] = snapshots;
+    expect(updatedTimestamp).toBeDefined();
+    if (!updatedTimestamp) {
+      throw new Error("Expected updated timestamp in listener snapshot");
+    }
+
+    expect(updatedTimestamp).not.toBe(row.last_accessed_at);
+    expect(new Date(updatedTimestamp).toString()).not.toBe("Invalid Date");
   });
 
   it("markAccessed keeps local state unchanged when persistence fails", async () => {
@@ -802,5 +904,114 @@ describe("download.service", () => {
     expect(freed).toBe(90);
     expect(service.isDownloaded("episode-a")).toBe(false);
     expect(service.isDownloaded("episode-b")).toBe(true);
+  });
+
+  it("cleanupOldDownloads deletes oldest episodes in order and stops at an exact threshold", async () => {
+    const service = await createService();
+    const oldest = createDownloadedEpisodeRow({
+      id: "download-oldest",
+      episode_id: "episode-oldest",
+      file_size_bytes: 60,
+      last_accessed_at: "2026-01-01T00:00:00.000Z",
+    });
+    const middle = createDownloadedEpisodeRow({
+      id: "download-middle",
+      episode_id: "episode-middle",
+      file_size_bytes: 40,
+      last_accessed_at: "2026-01-02T00:00:00.000Z",
+      local_file_uri: "file://document/downloads/episode-middle.mp3",
+    });
+    const newest = createDownloadedEpisodeRow({
+      id: "download-newest",
+      episode_id: "episode-newest",
+      file_size_bytes: 500,
+      last_accessed_at: "2026-01-03T00:00:00.000Z",
+      local_file_uri: "file://document/downloads/episode-newest.mp3",
+    });
+
+    mockSupabaseHarness.queueAuthUser("user-1");
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "select", {
+      data: [newest, middle, oldest],
+      error: null,
+    });
+    await service.loadDownloadedEpisodes();
+
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
+
+    const freed = await service.cleanupOldDownloads(100);
+
+    expect(freed).toBe(100);
+    expect(service.isDownloaded(oldest.episode_id)).toBe(false);
+    expect(service.isDownloaded(middle.episode_id)).toBe(false);
+    expect(service.isDownloaded(newest.episode_id)).toBe(true);
+
+    const deleteQueries = mockSupabaseHarness
+      .getExecutedQueries()
+      .filter(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "delete",
+      );
+    expect(deleteQueries).toHaveLength(2);
+    expect(deleteQueries[0]?.filters).toContainEqual({
+      column: "id",
+      value: oldest.id,
+    });
+    expect(deleteQueries[1]?.filters).toContainEqual({
+      column: "id",
+      value: middle.id,
+    });
+  });
+
+  it("cleanupOldDownloads propagates delete errors after earlier successful deletions", async () => {
+    const service = await createService();
+    const oldRow = createDownloadedEpisodeRow({
+      id: "download-old",
+      episode_id: "episode-old",
+      file_size_bytes: 100,
+      last_accessed_at: "2026-01-01T00:00:00.000Z",
+    });
+    const newerRow = createDownloadedEpisodeRow({
+      id: "download-newer",
+      episode_id: "episode-newer",
+      file_size_bytes: 200,
+      last_accessed_at: "2026-01-02T00:00:00.000Z",
+      local_file_uri: "file://document/downloads/episode-newer.mp3",
+    });
+
+    mockSupabaseHarness.queueAuthUser("user-1");
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "select", {
+      data: [oldRow, newerRow],
+      error: null,
+    });
+    await service.loadDownloadedEpisodes();
+
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: null,
+    });
+    mockSupabaseHarness.queueQueryResponse("downloaded_episodes", "delete", {
+      data: null,
+      error: new Error("delete failed") as unknown as { message: string },
+    });
+
+    await expect(service.cleanupOldDownloads(250)).rejects.toThrow("delete failed");
+
+    expect(service.isDownloaded(oldRow.episode_id)).toBe(false);
+    expect(service.isDownloaded(newerRow.episode_id)).toBe(true);
+
+    const deleteQueries = mockSupabaseHarness
+      .getExecutedQueries()
+      .filter(
+        (query) =>
+          query.table === "downloaded_episodes" && query.operation === "delete",
+      );
+    expect(deleteQueries).toHaveLength(2);
   });
 });

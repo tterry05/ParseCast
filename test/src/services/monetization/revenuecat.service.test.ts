@@ -11,6 +11,8 @@ interface RuntimeConfigMock {
   admobIosBannerId: string;
   admobAndroidInterstitialId: string;
   admobIosInterstitialId: string;
+  admobAndroidRewardedId: string;
+  admobIosRewardedId: string;
   revenueCatAppleApiKey: string;
   revenueCatGoogleApiKey: string;
 }
@@ -52,6 +54,8 @@ const baseRuntimeConfig: RuntimeConfigMock = {
   admobIosBannerId: "ios-banner-id",
   admobAndroidInterstitialId: "android-interstitial-id",
   admobIosInterstitialId: "ios-interstitial-id",
+  admobAndroidRewardedId: "android-rewarded-id",
+  admobIosRewardedId: "ios-rewarded-id",
   revenueCatAppleApiKey: "apple-key",
   revenueCatGoogleApiKey: "google-key",
 };
@@ -114,6 +118,19 @@ describe("revenuecat.service", () => {
     expect(purchasesMock.configure).toHaveBeenCalledWith({ apiKey: "rc-key" });
   });
 
+  it("skips configure when the service is already configured with a prior key", async () => {
+    mockRuntimeConfig();
+    const purchasesMock = createPurchasesMock();
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    await service.configure("first-key");
+    await service.configure("second-key");
+
+    expect(purchasesMock.configure).toHaveBeenCalledTimes(1);
+    expect(purchasesMock.configure).toHaveBeenNthCalledWith(1, { apiKey: "first-key" });
+  });
+
   it("skips configure when the provided api key is blank", async () => {
     mockRuntimeConfig();
     const purchasesMock = createPurchasesMock();
@@ -123,6 +140,23 @@ describe("revenuecat.service", () => {
     await service.configure("   ");
 
     expect(purchasesMock.configure).not.toHaveBeenCalled();
+  });
+
+  it("propagates configure failures and retries later because state is still unconfigured", async () => {
+    mockRuntimeConfig();
+    const purchasesMock = createPurchasesMock({
+      configure: jest
+        .fn<(_: { apiKey: string }) => Promise<void>>()
+        .mockRejectedValueOnce(new Error("configure failed"))
+        .mockResolvedValueOnce(undefined),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    await expect(service.configure("rc-key")).rejects.toThrow("configure failed");
+    await service.configure("rc-key");
+
+    expect(purchasesMock.configure).toHaveBeenCalledTimes(2);
   });
 
   it("returns entitlement snapshot and package count", async () => {
@@ -152,6 +186,32 @@ describe("revenuecat.service", () => {
     });
     expect(purchasesMock.getCustomerInfo).toHaveBeenCalledTimes(1);
     expect(purchasesMock.getOfferings).toHaveBeenCalledTimes(1);
+  });
+
+  it("propagates getSnapshot failures from getCustomerInfo", async () => {
+    mockRuntimeConfig();
+    createPurchasesMock({
+      getCustomerInfo: jest.fn(async (): Promise<CustomerInfoMock> => {
+        throw new Error("customer info failed");
+      }),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    await expect(service.getSnapshot()).rejects.toThrow("customer info failed");
+  });
+
+  it("propagates getSnapshot failures from getOfferings", async () => {
+    mockRuntimeConfig();
+    createPurchasesMock({
+      getOfferings: jest.fn(async (): Promise<PurchasesOfferingsMock> => {
+        throw new Error("offerings failed");
+      }),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    await expect(service.getSnapshot()).rejects.toThrow("offerings failed");
   });
 
   it("returns inactive snapshot when entitlement is absent and offerings current is null", async () => {
@@ -209,6 +269,21 @@ describe("revenuecat.service", () => {
     expect(packages).toEqual([]);
   });
 
+  it("propagates getCurrentPackages failures from getOfferings", async () => {
+    mockRuntimeConfig();
+    createPurchasesMock({
+      getOfferings: jest.fn(async (): Promise<PurchasesOfferingsMock> => {
+        throw new Error("offerings request failed");
+      }),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    await expect(service.getCurrentPackages()).rejects.toThrow(
+      "offerings request failed"
+    );
+  });
+
   it("throws an explicit error when the purchases module is unavailable", async () => {
     mockRuntimeConfig();
     jest.doMock("react-native-purchases", () => {
@@ -220,6 +295,7 @@ describe("revenuecat.service", () => {
 
     await expect(service.configure("rc-key")).rejects.toThrow(NATIVE_REVENUECAT_UNAVAILABLE_PREFIX);
     await expect(service.getSnapshot()).rejects.toThrow("Purchases module missing in native binary");
+    await expect(service.getCurrentPackages()).rejects.toThrow(NATIVE_REVENUECAT_UNAVAILABLE_PREFIX);
   });
 
   it("selects RevenueCat keys by platform and validates key presence", () => {
@@ -234,5 +310,18 @@ describe("revenuecat.service", () => {
     expect(revenuecat.getRevenueCatApiKey("android")).toBe("   ");
     expect(revenuecat.hasRevenueCatKey("ios")).toBe(true);
     expect(revenuecat.hasRevenueCatKey("android")).toBe(false);
+  });
+
+  it("handles platform key edge cases when only one platform key is present", () => {
+    mockRuntimeConfig({
+      revenueCatAppleApiKey: "",
+      revenueCatGoogleApiKey: " google-key ",
+    });
+    const revenuecat = loadRevenueCatService();
+
+    expect(revenuecat.getRevenueCatApiKey("ios")).toBe("");
+    expect(revenuecat.getRevenueCatApiKey("android")).toBe(" google-key ");
+    expect(revenuecat.hasRevenueCatKey("ios")).toBe(false);
+    expect(revenuecat.hasRevenueCatKey("android")).toBe(true);
   });
 });

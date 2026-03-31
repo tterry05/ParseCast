@@ -1,6 +1,32 @@
+jest.mock("@/src/config/runtime", () => ({
+  runtimeConfig: {
+    supabaseUrl: "https://example.supabase.co",
+    supabaseAnonKey: "anon-key",
+    hcaptchaSiteKey: "",
+    hcaptchaBaseUrl: "",
+    admobAndroidAppId: "",
+    admobIosAppId: "",
+    admobAndroidBannerId: "",
+    admobIosBannerId: "",
+    admobAndroidInterstitialId: "",
+    admobIosInterstitialId: "",
+    admobAndroidRewardedId: "",
+    admobIosRewardedId: "",
+    revenueCatAppleApiKey: "",
+    revenueCatGoogleApiKey: "",
+  },
+}));
+
 jest.mock("@/src/services/supabase", () => ({
   supabase: {
-    auth: {},
+    auth: {
+      getSession: jest.fn(),
+      refreshSession: jest.fn(),
+      signInAnonymously: jest.fn(),
+      signInWithPassword: jest.fn(),
+      signUp: jest.fn(),
+      signOut: jest.fn(),
+    },
     from: jest.fn(),
     functions: {
       invoke: jest.fn(),
@@ -12,8 +38,69 @@ jest.mock("@/src/services/anonymous-device.service", () => ({
   buildAnonymousDeviceHeader: jest.fn(async () => ({})),
 }));
 
-import { getSupportedVoices, mapEpisodeRow, mapProfileRow } from "../../../src/services/parsecast.service";
+import { AudioService, getSupportedVoices, mapEpisodeRow, mapProfileRow } from "../../../src/services/parsecast.service";
+import { ProfileService } from "../../../src/services/parsecast.service";
+import { runtimeConfig } from "../../../src/config/runtime";
 import type { EpisodeRow, ProfileRow } from "../../../src/types/supabase";
+import type { User } from "@supabase/supabase-js";
+
+interface SupabaseMockModule {
+  supabase: {
+    auth: {
+      getSession: jest.Mock;
+      refreshSession: jest.Mock;
+      signInAnonymously: jest.Mock;
+      signInWithPassword: jest.Mock;
+      signUp: jest.Mock;
+      signOut: jest.Mock;
+    };
+    from: jest.Mock;
+    functions: {
+      invoke: jest.Mock;
+    };
+  };
+}
+
+interface QueryResultError {
+  message: string;
+  code?: string;
+}
+
+const { supabase: mockSupabase } = jest.requireMock("@/src/services/supabase") as SupabaseMockModule;
+
+function createSupabaseUser(overrides: Partial<User> = {}): User {
+  return {
+    id: "user-1",
+    is_anonymous: true,
+    app_metadata: {
+      provider: "anonymous",
+      providers: ["anonymous"],
+    },
+    identities: [],
+    ...overrides,
+  } as unknown as User;
+}
+
+function mockProfileLookup(result: { data: ProfileRow | null; error: QueryResultError | null }): void {
+  const queryBuilder = {
+    select: jest.fn().mockReturnThis(),
+    eq: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    maybeSingle: jest.fn().mockResolvedValue(result),
+    insert: jest.fn().mockReturnThis(),
+    single: jest.fn(),
+  };
+  mockSupabase.from.mockReturnValue(queryBuilder);
+}
+
+function resetRuntimeConfig(): void {
+  runtimeConfig.supabaseUrl = "https://example.supabase.co";
+  runtimeConfig.supabaseAnonKey = "anon-key";
+}
+
+function findLogCall(spy: jest.SpyInstance, label: string): [string, unknown] | undefined {
+  return spy.mock.calls.find(([event]) => event === label) as [string, unknown] | undefined;
+}
 
 function createEpisodeRow(overrides: Partial<EpisodeRow> = {}): EpisodeRow {
   return {
@@ -178,5 +265,321 @@ describe("mapProfileRow", () => {
 describe("getSupportedVoices", () => {
   it("returns the supported product voice ids", () => {
     expect(getSupportedVoices()).toEqual(["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"]);
+  });
+});
+
+describe("AudioService edge behavior", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetRuntimeConfig();
+    mockSupabase.functions.invoke.mockReset();
+  });
+
+  it("maps invoke failures to function-request-failed problems", async () => {
+    const service = new AudioService();
+
+    mockSupabase.functions.invoke.mockRejectedValue(new Error("Edge invoke timed out"));
+
+    const result = await service.getUsageQuota();
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 500,
+        title: "Function request failed",
+        detail: "Edge invoke timed out",
+        type: "urn:parsecast:problems:function-request-failed",
+      },
+    });
+  });
+
+  it("maps empty endpoint payloads to a typed problem", async () => {
+    const service = new AudioService();
+
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: null,
+      error: null,
+    });
+
+    const result = await service.getClientConfig();
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 500,
+        title: "Client config unavailable",
+        detail: "The config endpoint returned no data.",
+        type: "urn:parsecast:problems:config-unavailable",
+      },
+    });
+  });
+
+  it("auto-generates request ids when tracking playback ad events", async () => {
+    const service = new AudioService();
+    const generatedRequestId = "11111111-2222-4333-8444-555555555555";
+    const randomUuidSpy = jest.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(generatedRequestId);
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        requestId: generatedRequestId,
+        accepted: true,
+      },
+      error: null,
+    });
+
+    const result = await service.trackPlaybackAdEvent({
+      eventName: "preroll_requested",
+      episodeId: "episode-123",
+    });
+
+    expect(randomUuidSpy).toHaveBeenCalledTimes(1);
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "playback-ad-event",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          eventName: "preroll_requested",
+          episodeId: "episode-123",
+          requestId: generatedRequestId,
+        }),
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        requestId: generatedRequestId,
+        accepted: true,
+      },
+      error: null,
+    });
+
+    randomUuidSpy.mockRestore();
+  });
+
+  it("returns invalid-request problems when canonicalization fails before fetch", async () => {
+    const service = new AudioService();
+
+    const result = await service.generateAudio({
+      redditUrl: "not-a-reddit-url",
+      voiceId: "Puck",
+    });
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 400,
+        title: "Invalid Reddit input",
+        detail: "Use a Reddit post link, /r/{subreddit}/s/{id}, or just the post ID.",
+        type: "urn:parsecast:problems:invalid-request",
+      },
+    });
+    expect(mockSupabase.functions.invoke).not.toHaveBeenCalled();
+  });
+});
+
+describe("ProfileService bootstrap logging", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    resetRuntimeConfig();
+    mockSupabase.auth.getSession.mockReset();
+    mockSupabase.auth.refreshSession.mockReset();
+    mockSupabase.auth.signInAnonymously.mockReset();
+    mockSupabase.from.mockReset();
+  });
+
+  it("keeps missing client config errors user-safe and logs technical details", async () => {
+    const service = new ProfileService();
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    runtimeConfig.supabaseUrl = "";
+    runtimeConfig.supabaseAnonKey = "";
+
+    await expect(service.bootstrapSession()).rejects.toThrow(
+      "ParseCast is still getting things ready. Please try again in a moment."
+    );
+
+    const missingConfigLog = findLogCall(errorSpy, "[ProfileService] bootstrapSession.missingConfig");
+    expect(missingConfigLog).toBeDefined();
+    expect(missingConfigLog?.[1]).toMatchObject({
+      hasSupabaseUrl: false,
+      hasSupabaseAnonKey: false,
+    });
+  });
+
+  it("logs raw captcha sign-in failures without logging captcha tokens", async () => {
+    const service = new ProfileService();
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const captchaToken = "secret-captcha-token";
+    const rawFailureMessage = "hCaptcha challenge has expired";
+
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
+    mockSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { message: "Auth session missing." },
+    });
+    mockSupabase.auth.signInAnonymously.mockResolvedValue({
+      data: { user: null },
+      error: { message: rawFailureMessage },
+    });
+
+    await expect(service.bootstrapSession(captchaToken)).rejects.toThrow(
+      "Captcha verification failed. Please complete the check and try again."
+    );
+
+    const signInFailureLog = findLogCall(errorSpy, "[ProfileService] bootstrapAnonymousSession.signIn.failed");
+    expect(signInFailureLog).toBeDefined();
+    expect(signInFailureLog?.[1]).toMatchObject({
+      hasCaptchaToken: true,
+      errorMessage: rawFailureMessage,
+    });
+
+    const allLoggedArguments = JSON.stringify(errorSpy.mock.calls);
+    expect(allLoggedArguments).not.toContain(captchaToken);
+  });
+
+  it("keeps ensureProfile bootstrap failures user-safe while logging raw error details", async () => {
+    const service = new ProfileService();
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+    const sessionUser = createSupabaseUser({
+      id: "existing-user",
+      is_anonymous: false,
+      app_metadata: {
+        provider: "email",
+        providers: ["email"],
+      },
+    });
+
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: sessionUser } },
+      error: null,
+    });
+    mockProfileLookup({
+      data: null,
+      error: { message: "profiles table unavailable" },
+    });
+
+    await expect(service.bootstrapSession()).rejects.toThrow(
+      "We couldn't load your profile right now. Please try again."
+    );
+
+    const ensureProfileLog = findLogCall(errorSpy, "[ProfileService] bootstrapSession.ensureProfile.failed");
+    expect(ensureProfileLog).toBeDefined();
+    expect(ensureProfileLog?.[1]).toMatchObject({
+      userId: "existing-user",
+      isAnonymous: false,
+      errorMessage: "profiles table unavailable",
+    });
+  });
+
+  it("returns fallback session users after refresh failures and logs the recovery path", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const fallbackUser = createSupabaseUser({
+      id: "fallback-user",
+      is_anonymous: false,
+      app_metadata: {
+        provider: "email",
+        providers: ["email"],
+      },
+    });
+
+    mockSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { message: "Network timeout while refreshing session." },
+    });
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: fallbackUser } },
+      error: null,
+    });
+
+    const repairResult = await service.repairSession(1);
+
+    expect(repairResult).toEqual({
+      attempts: 1,
+      success: true,
+      forcedReauthRequired: false,
+      guidanceMessage: null,
+      failureReason: null,
+      recoveredUser: fallbackUser,
+    });
+    expect(mockSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+
+    const fallbackSuccessLog = findLogCall(infoSpy, "[ProfileService] repairSession.fallbackSession.success");
+    expect(fallbackSuccessLog).toBeDefined();
+    expect(fallbackSuccessLog?.[1]).toMatchObject({
+      attempts: 1,
+      userId: "fallback-user",
+    });
+  });
+
+  it("flags forced reauth with bounded repair attempts and logs guidance details", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    mockSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { message: "Invalid refresh token." },
+    });
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: null,
+    });
+
+    const repairResult = await service.repairSession(0);
+
+    expect(repairResult).toEqual({
+      attempts: 1,
+      success: false,
+      forcedReauthRequired: true,
+      guidanceMessage:
+        "We couldn't safely restore your previous account session. Please sign in again to continue syncing your library.",
+      failureReason: "Invalid refresh token.",
+      recoveredUser: null,
+    });
+    expect(mockSupabase.auth.refreshSession).toHaveBeenCalledTimes(1);
+
+    const startLog = findLogCall(infoSpy, "[ProfileService] repairSession.start");
+    expect(startLog).toBeDefined();
+    expect(startLog?.[1]).toMatchObject({
+      maxAttempts: 0,
+      boundedAttempts: 1,
+    });
+
+    const unresolvedLog = findLogCall(warnSpy, "[ProfileService] repairSession.completed.unresolved");
+    expect(unresolvedLog).toBeDefined();
+    expect(unresolvedLog?.[1]).toMatchObject({
+      attempts: 1,
+      forcedReauthRequired: true,
+      failureReason: "Invalid refresh token.",
+      guidanceMessage:
+        "We couldn't safely restore your previous account session. Please sign in again to continue syncing your library.",
+    });
+  });
+
+  it("keeps unrecoverable session bootstrap failures user-safe while logging technical failure reasons", async () => {
+    const service = new ProfileService();
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: null },
+      error: { message: "Session payload corrupted." },
+    });
+    mockSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { message: "Permission denied for auth schema." },
+    });
+
+    await expect(service.bootstrapSession()).rejects.toThrow(
+      "We couldn't restore your session right now. Please try again."
+    );
+    expect(mockSupabase.auth.signInAnonymously).not.toHaveBeenCalled();
+
+    const unrecoverableSessionLog = findLogCall(errorSpy, "[ProfileService] bootstrapSession.unrecoverableSessionError");
+    expect(unrecoverableSessionLog).toBeDefined();
+    expect(unrecoverableSessionLog?.[1]).toMatchObject({
+      sessionErrorMessage: "Session payload corrupted.",
+      effectiveFailureReason: "Permission denied for auth schema.",
+    });
   });
 });

@@ -13,7 +13,9 @@ interface MiniPlayerProps {
   bottomInset: number;
 }
 
-export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
+const TAB_BAR_HEIGHT = 54;
+
+export function MiniPlayer({ bottomInset: _bottomInset }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
   const palette = colors[theme];
@@ -60,7 +62,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
         {
           backgroundColor: palette.surfaceElevated,
           borderTopColor: palette.border,
-          bottom: bottomInset + 54,
+          bottom: TAB_BAR_HEIGHT,
         },
       ]}
       onPress={() => router.push("/player")}

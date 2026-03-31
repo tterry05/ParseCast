@@ -2,6 +2,8 @@ import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -23,6 +25,8 @@ import {
 import { useUserStore } from "@/src/store";
 import type { VoiceId } from "@/src/types";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
+import { createClientLogger } from "@/src/utils/client-logger";
+import { PRIVACY_POLICY_URL, TERMS_AND_CONDITIONS_URL } from "@/src/features/trust";
 
 interface VoiceOptionConfig {
   id: VoiceId;
@@ -35,6 +39,7 @@ interface VoiceOptionConfig {
 type ExpoAudioModule = typeof import("expo-audio");
 type AudioPlayer = import("expo-audio").AudioPlayer;
 type PlayerSubscription = { remove: () => void };
+type PreviewStopReason = "toggle-stop" | "replace-preview" | "playback-error" | "unmount";
 
 const EXPO_AUDIO_UNAVAILABLE_PREFIX = "expo-audio native module is unavailable in this app binary.";
 
@@ -47,6 +52,16 @@ const premiumVoices: VoiceId[] = ["Kore", "Lapetus", "Sulafat", "Umbriel"];
 const PREVIEW_UNAVAILABLE_MESSAGE =
   "Voice preview isn't available in this app build yet. Rebuild the native app to include expo-audio support.";
 const PREVIEW_PLAYBACK_FAILED_MESSAGE = "Couldn't play this voice preview right now. Please try again.";
+const logger = createClientLogger("settings-screen");
+
+async function openExternalUrl(url: string, label: string): Promise<void> {
+  const supported = await Linking.canOpenURL(url);
+  if (!supported) {
+    throw new Error(`Couldn't open ${label} link.`);
+  }
+
+  await Linking.openURL(url);
+}
 
 function getVoicePreviewSampleAsset(voiceId: VoiceId): number | null {
   switch (voiceId) {
@@ -160,9 +175,53 @@ export default function SettingsScreen() {
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewPlayerRef = useRef<AudioPlayer | null>(null);
   const previewStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
+  const previewLifecycleIdRef = useRef(0);
+  const activePreviewVoiceRef = useRef<VoiceId | null>(null);
+  const previewLoadingVoiceRef = useRef<VoiceId | null>(null);
 
-  const quotaRatio = profile
-    ? Math.min(1, profile.quota.charsUsedToday / Math.max(profile.quota.totalBudgetChars, 1))
+  const quotaSnapshot = useMemo(() => {
+    if (!profile) {
+      return null;
+    }
+
+    const quotaCharsUsed =
+      typeof profile.quota?.charsUsedToday === "number" && Number.isFinite(profile.quota.charsUsedToday)
+        ? profile.quota.charsUsedToday
+        : null;
+    const quotaTotalBudget =
+      typeof profile.quota?.totalBudgetChars === "number" && Number.isFinite(profile.quota.totalBudgetChars)
+        ? profile.quota.totalBudgetChars
+        : null;
+    const fallbackCharsUsed =
+      typeof profile.dailyCharsUsed === "number" && Number.isFinite(profile.dailyCharsUsed) ? profile.dailyCharsUsed : 0;
+    const fallbackTotalBudgetBase =
+      typeof profile.dailyCharLimit === "number" && Number.isFinite(profile.dailyCharLimit) ? profile.dailyCharLimit : 0;
+    const fallbackRewardChars =
+      typeof profile.adRewardChars === "number" && Number.isFinite(profile.adRewardChars) ? profile.adRewardChars : 0;
+    const fallbackTotalBudget = Math.max(fallbackTotalBudgetBase + fallbackRewardChars, 0);
+
+    return {
+      charsUsedToday: quotaCharsUsed ?? fallbackCharsUsed,
+      totalBudgetChars: Math.max(quotaTotalBudget ?? fallbackTotalBudget, 0),
+      usedFallback: quotaCharsUsed === null || quotaTotalBudget === null,
+    };
+  }, [profile]);
+
+  useEffect(() => {
+    if (!profile || !quotaSnapshot?.usedFallback) {
+      return;
+    }
+
+    logger.warn("settings.quota.fallback-applied", {
+      userId: profile.id,
+      hasQuotaObject: typeof profile.quota === "object" && profile.quota !== null,
+      hasQuotaCharsUsed: typeof profile.quota?.charsUsedToday === "number",
+      hasQuotaTotalBudget: typeof profile.quota?.totalBudgetChars === "number",
+    });
+  }, [profile, quotaSnapshot]);
+
+  const quotaRatio = quotaSnapshot
+    ? Math.min(1, quotaSnapshot.charsUsedToday / Math.max(quotaSnapshot.totalBudgetChars, 1))
     : 0;
 
   const adminPlanRows = useMemo(
@@ -171,13 +230,13 @@ export default function SettingsScreen() {
       { label: "Current Tier", value: monetization.planTier.toUpperCase() },
       {
         label: "Daily Quota",
-        value: profile
-          ? `${profile.quota.charsUsedToday.toLocaleString()} / ${profile.quota.totalBudgetChars.toLocaleString()} chars used`
+        value: quotaSnapshot
+          ? `${quotaSnapshot.charsUsedToday.toLocaleString()} / ${quotaSnapshot.totalBudgetChars.toLocaleString()} chars used`
           : "Profile unavailable",
       },
       { label: "Entitlement", value: monetization.entitlements.proAccess },
     ],
-    [isAnonymous, monetization.entitlements.proAccess, monetization.planTier, profile]
+    [isAnonymous, monetization.entitlements.proAccess, monetization.planTier, quotaSnapshot]
   );
 
   const adRows = useMemo(
@@ -189,14 +248,45 @@ export default function SettingsScreen() {
     [adPlacement.bannerUnitId, adPlacement.interstitialUnitId, monetization.adPolicy.interstitialFrequency]
   );
 
-  const stopVoicePreview = useCallback(async () => {
-    clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
-    setActivePreviewVoice(null);
+  const setPreviewLoadingVoiceState = useCallback((voice: VoiceId | null): void => {
+    previewLoadingVoiceRef.current = voice;
+    setPreviewLoadingVoice(voice);
   }, []);
+
+  const setActivePreviewVoiceState = useCallback((voice: VoiceId | null): void => {
+    activePreviewVoiceRef.current = voice;
+    setActivePreviewVoice(voice);
+  }, []);
+
+  const cleanupPreviewResources = useCallback((reason: string, metadata?: Record<string, unknown>): void => {
+    logger.debug("settings.voice-preview.cleanup", {
+      reason,
+      hasPlayer: previewPlayerRef.current !== null,
+      hasSubscription: previewStatusSubscriptionRef.current !== null,
+      ...metadata,
+    });
+    clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
+  }, []);
+
+  const stopVoicePreview = useCallback(
+    (reason: PreviewStopReason): void => {
+      const lifecycleId = ++previewLifecycleIdRef.current;
+      logger.debug("settings.voice-preview.stop-request", {
+        reason,
+        lifecycleId,
+        activeVoice: activePreviewVoiceRef.current,
+        loadingVoice: previewLoadingVoiceRef.current,
+      });
+      cleanupPreviewResources("stop-request", { reason, lifecycleId });
+      setPreviewLoadingVoiceState(null);
+      setActivePreviewVoiceState(null);
+    },
+    [cleanupPreviewResources, setActivePreviewVoiceState, setPreviewLoadingVoiceState]
+  );
 
   useEffect(() => {
     return () => {
-      void stopVoicePreview();
+      stopVoicePreview("unmount");
     };
   }, [stopVoicePreview]);
 
@@ -244,24 +334,52 @@ export default function SettingsScreen() {
   );
 
   const handleVoicePreviewPress = useCallback(async (voiceOption: VoiceOptionConfig) => {
+    const currentActiveVoice = activePreviewVoiceRef.current;
+    const currentLoadingVoice = previewLoadingVoiceRef.current;
+    logger.debug("settings.voice-preview.press", {
+      voiceId: voiceOption.id,
+      activeVoice: currentActiveVoice,
+      loadingVoice: currentLoadingVoice,
+    });
+
     setPreviewError(null);
     if (voiceOption.sampleAsset === null) {
+      logger.warn("settings.voice-preview.sample-missing", { voiceId: voiceOption.id });
       setPreviewError(`Preview unavailable for ${voiceOption.label}.`);
       return;
     }
 
-    if (activePreviewVoice === voiceOption.id) {
-      await stopVoicePreview();
+    if (currentActiveVoice === voiceOption.id || currentLoadingVoice === voiceOption.id) {
+      stopVoicePreview("toggle-stop");
       return;
     }
+
+    if (currentActiveVoice !== null || currentLoadingVoice !== null || previewPlayerRef.current !== null) {
+      stopVoicePreview("replace-preview");
+    }
+
+    const lifecycleId = ++previewLifecycleIdRef.current;
+    setPreviewLoadingVoiceState(voiceOption.id);
+    setActivePreviewVoiceState(voiceOption.id);
 
     const loaded = loadExpoAudioModule();
     if (!loaded.module) {
+      logger.warn("settings.voice-preview.audio-module-unavailable", {
+        voiceId: voiceOption.id,
+        lifecycleId,
+        reason: loaded.reason ?? "Unknown expo-audio module load failure.",
+      });
       setPreviewError(PREVIEW_UNAVAILABLE_MESSAGE);
+      setPreviewLoadingVoiceState(null);
+      setActivePreviewVoiceState(null);
       return;
     }
 
-    setPreviewLoadingVoice(voiceOption.id);
+    logger.debug("settings.voice-preview.audio-module-ready", {
+      voiceId: voiceOption.id,
+      lifecycleId,
+    });
+
     try {
       await loaded.module.setAudioModeAsync({
         allowsRecording: false,
@@ -271,28 +389,71 @@ export default function SettingsScreen() {
         interruptionMode: "duckOthers",
       });
 
-      clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
+      if (previewLifecycleIdRef.current !== lifecycleId) {
+        logger.debug("settings.voice-preview.load-cancelled", {
+          voiceId: voiceOption.id,
+          lifecycleId,
+          latestLifecycleId: previewLifecycleIdRef.current,
+          phase: "set-audio-mode",
+        });
+        return;
+      }
 
       const player = loaded.module.createAudioPlayer(voiceOption.sampleAsset, { updateInterval: 100 });
       const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
         if (status.didJustFinish) {
-          clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
-          setActivePreviewVoice(null);
+          logger.debug("settings.voice-preview.playback-finished", {
+            voiceId: voiceOption.id,
+            lifecycleId,
+          });
+
+          if (previewLifecycleIdRef.current !== lifecycleId) {
+            return;
+          }
+
+          cleanupPreviewResources("playback-finished", {
+            voiceId: voiceOption.id,
+            lifecycleId,
+          });
+          setPreviewLoadingVoiceState(null);
+          setActivePreviewVoiceState(null);
         }
       });
 
+      if (previewLifecycleIdRef.current !== lifecycleId) {
+        statusSubscription.remove();
+        player.remove();
+        logger.debug("settings.voice-preview.load-cancelled", {
+          voiceId: voiceOption.id,
+          lifecycleId,
+          latestLifecycleId: previewLifecycleIdRef.current,
+          phase: "before-play",
+        });
+        return;
+      }
+
       previewPlayerRef.current = player;
       previewStatusSubscriptionRef.current = statusSubscription;
-      setActivePreviewVoice(voiceOption.id);
+      setPreviewLoadingVoiceState(null);
       player.play();
+      logger.debug("settings.voice-preview.load-success", {
+        voiceId: voiceOption.id,
+        lifecycleId,
+      });
     } catch (error) {
+      logger.error("settings.voice-preview.load-failure", error, {
+        voiceId: voiceOption.id,
+        lifecycleId,
+      });
+
+      if (previewLifecycleIdRef.current !== lifecycleId) {
+        return;
+      }
+
       setPreviewError(toVoicePreviewErrorMessage(error));
-      clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
-      setActivePreviewVoice(null);
-    } finally {
-      setPreviewLoadingVoice((current) => (current === voiceOption.id ? null : current));
+      stopVoicePreview("playback-error");
     }
-  }, [activePreviewVoice, stopVoicePreview]);
+  }, [cleanupPreviewResources, setActivePreviewVoiceState, setPreviewLoadingVoiceState, stopVoicePreview]);
 
   return (
     <ScrollView
@@ -357,9 +518,10 @@ export default function SettingsScreen() {
             const isSelected = voice.id === selectedVoice;
             const isPreviewLoading = previewLoadingVoice === voice.id;
             const isPreviewActive = activePreviewVoice === voice.id;
+            const isCurrentPreviewVoice = isPreviewLoading || isPreviewActive;
             const isLockedForAnonymous = isAnonymous && voice.isPremium;
-            const isPreviewDisabled = isPreviewLoading || voice.sampleAsset === null;
-            const previewButtonLabel = isPreviewLoading ? "Loading…" : isPreviewActive ? "Stop" : "Play";
+            const isPreviewDisabled = voice.sampleAsset === null || (previewLoadingVoice !== null && !isCurrentPreviewVoice);
+            const previewButtonLabel = isCurrentPreviewVoice ? "Stop" : "Play";
             return (
             <View
               key={voice.id}
@@ -436,7 +598,10 @@ export default function SettingsScreen() {
         <Pressable
           style={ui.secondaryButton}
           onPress={() => {
-            router.push("/privacy-policy");
+            void openExternalUrl(PRIVACY_POLICY_URL, "Privacy Policy").catch((error: unknown) => {
+              const message = error instanceof Error ? error.message : "Could not open Privacy Policy link.";
+              Alert.alert("Unable to open link", message);
+            });
           }}
         >
           <Text style={ui.secondaryButtonText}>Open Privacy Policy</Text>
@@ -444,7 +609,10 @@ export default function SettingsScreen() {
         <Pressable
           style={ui.secondaryButton}
           onPress={() => {
-            router.push("/terms-and-conditions");
+            void openExternalUrl(TERMS_AND_CONDITIONS_URL, "Terms & Conditions").catch((error: unknown) => {
+              const message = error instanceof Error ? error.message : "Could not open Terms link.";
+              Alert.alert("Unable to open link", message);
+            });
           }}
         >
           <Text style={ui.secondaryButtonText}>Open Terms & Conditions</Text>

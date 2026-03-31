@@ -48,3 +48,30 @@ Follow the phases in `spec.txt` sequentially. Do not skip pause gates.
 - Use `/frontend-design` when building or restyling web/mobile UI surfaces.
 - Use `/supabase-update-workflow` for CLI-first Supabase migrations, edge function deployment, and generated type updates.
 - Use `/mobile-mcp-workflow` for deterministic iOS/Android automation, mobile UI validation, and smoke checks using `@mobilenext/mobile-mcp`.
+
+## Session-Learned Execution Guardrails
+Based on recurring ParseCast/PostCast session friction, follow these defaults in this repository.
+
+1. **Confirm repo identity before git changes**
+   - Run `git remote get-url origin` and `git rev-parse --show-toplevel` before any remote/path update.
+   - If values mix `PostCast` and `ParseCast`, pause and ask before changing remotes, repository names, or folder naming.
+
+2. **Run env preflight for startup/build failures**
+   - Before fixing `unable to initialize` or EAS env-related APK issues, verify:
+     - local required keys: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+     - EAS profile env for the profile being built (`preview` or `production`)
+   - If variables are missing or mapped to the wrong profile, report the exact mismatch before code edits.
+
+3. **Use stable test placement conventions**
+   - Place unit tests under `tests/unit/**`.
+   - Place integration/e2e tests under `tests/integration/**`.
+   - If test layout changes, update `jest.config.cjs`, `tsconfig.json`, and related npm scripts in the same change.
+
+4. **Triage log-heavy bug reports deterministically**
+   - Prioritize the first actionable runtime error/stack frame; treat warnings/deprecations as secondary unless explicitly requested.
+   - Respond in this order: root cause -> minimal patch -> targeted verification command.
+
+5. **Checkpoint multi-objective prompts**
+   - For prompts with multiple goals (`first`, `then`, `also`), create a numbered execution checklist before coding.
+   - After each objective, report done/pending status plus validation results.
+   - If the user replies with `continue`, resume from the next checklist item explicitly.

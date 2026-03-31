@@ -31,7 +31,10 @@ import { runtimeConfig } from "@/src/config/runtime";
 import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.service";
 import { supabase } from "@/src/services/supabase";
 import { canonicalizeAndHashRedditUrl } from "@/src/utils";
+import { createClientLogger } from "@/src/utils/client-logger";
 import { normalizeRedditUrl } from "@/src/utils/reddit-url";
+
+const audioServiceLogger = createClientLogger("audio-service");
 
 function isProblemDetails(value: unknown): value is ProblemDetails {
   if (!value || typeof value !== "object") {
@@ -296,6 +299,63 @@ type RedditMediaType = "self" | "image" | "video" | "link" | "gallery" | "unknow
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
+}
+
+function sanitizeRedditInputForLog(input: string): {
+  inputLength: number;
+  host: string | null;
+  pathPreview: string | null;
+} {
+  const trimmed = input.trim();
+  if (trimmed.length === 0) {
+    return {
+      inputLength: 0,
+      host: null,
+      pathPreview: null,
+    };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    return {
+      inputLength: trimmed.length,
+      host: parsed.host,
+      pathPreview: parsed.pathname.slice(0, 120),
+    };
+  } catch {
+    const pathLikePreview = trimmed.replace(/^https?:\/\//i, "").slice(0, 120);
+    return {
+      inputLength: trimmed.length,
+      host: null,
+      pathPreview: pathLikePreview,
+    };
+  }
+}
+
+function sanitizeAudioUrlForLog(audioUrl: string): {
+  host: string | null;
+  pathPreview: string | null;
+} {
+  const trimmed = audioUrl.trim();
+  if (trimmed.length === 0) {
+    return {
+      host: null,
+      pathPreview: null,
+    };
+  }
+
+  try {
+    const parsed = new URL(trimmed);
+    return {
+      host: parsed.host,
+      pathPreview: parsed.pathname.slice(0, 160),
+    };
+  } catch {
+    return {
+      host: null,
+      pathPreview: trimmed.slice(0, 160),
+    };
+  }
 }
 
 function readStringField(record: Record<string, unknown>, key: string): string | null {
@@ -606,7 +666,24 @@ export class AudioService implements IAudioService {
   }
 
   async generateAudio(request: GenerateAudioRequest): Promise<ApiResult<GenerateAudioSuccessResponse>> {
+    const generationStartedAt = Date.now();
+    const requestId = request.requestId ?? null;
+    const sanitizedInput = sanitizeRedditInputForLog(request.redditUrl);
+    audioServiceLogger.info("generate.request.start", {
+      requestId,
+      voiceId: request.voiceId,
+      hasInlineRedditPayload: Boolean(request.reddit),
+      redditInputLength: sanitizedInput.inputLength,
+      redditInputHost: sanitizedInput.host,
+      redditInputPathPreview: sanitizedInput.pathPreview,
+    });
+
     if (!runtimeConfig.supabaseUrl || !runtimeConfig.supabaseAnonKey) {
+      audioServiceLogger.warn("generate.request.failed.missing-client-config", {
+        requestId,
+        hasSupabaseUrl: Boolean(runtimeConfig.supabaseUrl),
+        hasSupabaseAnonKey: Boolean(runtimeConfig.supabaseAnonKey),
+      });
       return {
         data: null,
         error: mapProblem(
@@ -621,7 +698,16 @@ export class AudioService implements IAudioService {
     let canonicalized: Awaited<ReturnType<typeof canonicalizeAndHashRedditUrl>>;
     try {
       canonicalized = await canonicalizeAndHashRedditUrl(request.redditUrl);
+      audioServiceLogger.debug("generate.request.canonicalized", {
+        requestId,
+        canonicalUrl: canonicalized.normalized.canonicalUrl,
+        redditUrlHashPrefix: canonicalized.hash.value.slice(0, 12),
+      });
     } catch (error) {
+      audioServiceLogger.warn("generate.request.failed.invalid-reddit-input", {
+        requestId,
+        errorMessage: error instanceof Error ? error.message : "Could not normalize Reddit input.",
+      });
       return {
         data: null,
         error: mapProblem(
@@ -654,7 +740,18 @@ export class AudioService implements IAudioService {
     } else {
       try {
         redditData = await this.fetchRedditPostForGeneration(canonicalized.normalized);
+        audioServiceLogger.debug("generate.request.reddit-fetch.success", {
+          requestId,
+          subreddit: redditData.subreddit,
+          sourcePostId: redditData.sourcePostId ?? null,
+          mediaType: redditData.mediaHints.mediaType,
+          hasMedia: redditData.mediaHints.hasMedia,
+        });
       } catch (error) {
+        audioServiceLogger.warn("generate.request.failed.reddit-fetch", {
+          requestId,
+          errorMessage: error instanceof Error ? error.message : "Could not fetch Reddit post content.",
+        });
         return {
           data: null,
           error: mapProblem(
@@ -699,13 +796,26 @@ export class AudioService implements IAudioService {
     );
 
     if (error) {
+      const mappedError = await mapFunctionError(error);
+      audioServiceLogger.warn("generate.request.failed.edge-function", {
+        requestId,
+        elapsedMs: Date.now() - generationStartedAt,
+        status: mappedError.status,
+        problemType: mappedError.type,
+        title: mappedError.title,
+        detail: mappedError.detail ?? null,
+      });
       return {
         data: null,
-        error: await mapFunctionError(error),
+        error: mappedError,
       };
     }
 
     if (!responseData) {
+      audioServiceLogger.error("generate.request.failed.empty-response", new Error("Empty generate-audio payload"), {
+        requestId,
+        elapsedMs: Date.now() - generationStartedAt,
+      });
       return {
         data: null,
         error: mapProblem(
@@ -716,6 +826,23 @@ export class AudioService implements IAudioService {
         ),
       };
     }
+
+    const sanitizedAudioUrl = sanitizeAudioUrlForLog(responseData.episode.audioUrl);
+    audioServiceLogger.info("generate.request.success", {
+      requestId,
+      elapsedMs: Date.now() - generationStartedAt,
+      cache: responseData.cache,
+      episodeId: responseData.episode.id,
+      subreddit: responseData.episode.subreddit,
+      voiceId: responseData.episode.voiceId,
+      durationSeconds: responseData.episode.durationSeconds ?? null,
+      audioMimeType: responseData.episode.audioMimeType,
+      audioUrlHost: sanitizedAudioUrl.host,
+      audioUrlPathPreview: sanitizedAudioUrl.pathPreview,
+      resolvedCanonicalUrl: responseData.resolvedReddit?.canonicalUrl ?? null,
+      hasResolvedHash: Boolean(responseData.resolvedReddit?.redditUrlHash),
+      cacheVoiceOverride: responseData.cachePolicy?.voiceOverriddenByCache ?? false,
+    });
 
     return {
       data: responseData,
@@ -1015,6 +1142,91 @@ const DEFAULT_SESSION_REPAIR_ATTEMPTS = 3;
 const SESSION_REPAIR_RETRY_DELAY_MS = 250;
 const FORCED_REAUTH_GUIDANCE_MESSAGE =
   "We couldn't safely restore your previous account session. Please sign in again to continue syncing your library.";
+const PROFILE_SERVICE_LOG_PREFIX = "[ProfileService]";
+
+const BOOTSTRAP_USER_SAFE_MESSAGES = {
+  missingConfig: "ParseCast is still getting things ready. Please try again in a moment.",
+  networkFailure: "We couldn't connect while starting ParseCast. Check your connection and try again.",
+  sessionFailure: "We couldn't restore your session right now. Please try again.",
+  anonymousSignInFailure: "We couldn't start anonymous mode right now. Please try again.",
+  captchaFailure: "Captcha verification failed. Please complete the check and try again.",
+  profileFailure: "We couldn't load your profile right now. Please try again.",
+} as const;
+
+type ProfileServiceLogLevel = "info" | "warn" | "error";
+type ProfileServiceLogData = Record<string, boolean | number | string | null>;
+type BootstrapUserSafeErrorKind =
+  | "missing-config"
+  | "network-failure"
+  | "session-failure"
+  | "anonymous-sign-in-failure"
+  | "captcha-failure"
+  | "profile-failure";
+
+function logProfileService(level: ProfileServiceLogLevel, event: string, data: ProfileServiceLogData = {}): void {
+  const label = `${PROFILE_SERVICE_LOG_PREFIX} ${event}`;
+  switch (level) {
+    case "info":
+      console.info(label, data);
+      return;
+    case "warn":
+      console.warn(label, data);
+      return;
+    case "error":
+      console.error(label, data);
+      return;
+    default:
+      return;
+  }
+}
+
+function hasCaptchaToken(captchaToken?: string): boolean {
+  return typeof captchaToken === "string" && captchaToken.trim().length > 0;
+}
+
+function isCaptchaRelatedError(message: string): boolean {
+  const normalized = message.trim().toLowerCase();
+  return (
+    normalized.includes("captcha") ||
+    normalized.includes("hcaptcha") ||
+    normalized.includes("challenge expired") ||
+    normalized.includes("challenge required") ||
+    normalized.includes("challenge has expired")
+  );
+}
+
+function getBootstrapUserSafeMessage(kind: BootstrapUserSafeErrorKind): string {
+  switch (kind) {
+    case "missing-config":
+      return BOOTSTRAP_USER_SAFE_MESSAGES.missingConfig;
+    case "network-failure":
+      return BOOTSTRAP_USER_SAFE_MESSAGES.networkFailure;
+    case "session-failure":
+      return BOOTSTRAP_USER_SAFE_MESSAGES.sessionFailure;
+    case "anonymous-sign-in-failure":
+      return BOOTSTRAP_USER_SAFE_MESSAGES.anonymousSignInFailure;
+    case "captcha-failure":
+      return BOOTSTRAP_USER_SAFE_MESSAGES.captchaFailure;
+    case "profile-failure":
+      return BOOTSTRAP_USER_SAFE_MESSAGES.profileFailure;
+    default:
+      return BOOTSTRAP_USER_SAFE_MESSAGES.sessionFailure;
+  }
+}
+
+function mapSessionFailureToUserSafeKind(message: string): BootstrapUserSafeErrorKind {
+  return isTransientSessionError(message) ? "network-failure" : "session-failure";
+}
+
+class BootstrapUserSafeError extends Error {
+  readonly kind: BootstrapUserSafeErrorKind;
+
+  constructor(kind: BootstrapUserSafeErrorKind) {
+    super(getBootstrapUserSafeMessage(kind));
+    this.name = "BootstrapUserSafeError";
+    this.kind = kind;
+  }
+}
 
 function isAnonymousProviderDisabled(message: string): boolean {
   const normalizedMessage = message.toLowerCase();
@@ -1098,16 +1310,47 @@ export class ProfileService implements IProfileService {
   }
 
   async bootstrapSession(captchaToken?: string): Promise<BootstrapSessionResult> {
+    logProfileService("info", "bootstrapSession.start", {
+      hasCaptchaToken: hasCaptchaToken(captchaToken),
+      hasSupabaseUrl: runtimeConfig.supabaseUrl.length > 0,
+      hasSupabaseAnonKey: runtimeConfig.supabaseAnonKey.length > 0,
+    });
+
     if (!runtimeConfig.supabaseUrl || !runtimeConfig.supabaseAnonKey) {
-      throw new Error("Set EXPO_PUBLIC_SUPABASE_URL and EXPO_PUBLIC_SUPABASE_ANON_KEY.");
+      logProfileService("error", "bootstrapSession.missingConfig", {
+        hasSupabaseUrl: runtimeConfig.supabaseUrl.length > 0,
+        hasSupabaseAnonKey: runtimeConfig.supabaseAnonKey.length > 0,
+      });
+      throw new BootstrapUserSafeError("missing-config");
     }
 
     const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
 
     const sessionUser = sessionData.session?.user;
+    logProfileService("info", "bootstrapSession.getSession.result", {
+      hasSessionUser: Boolean(sessionUser),
+      hasSessionError: Boolean(sessionError),
+      sessionErrorMessage: sessionError?.message ?? null,
+    });
     if (sessionUser) {
       const userIsAnonymous = isAnonymousSupabaseUser(sessionUser);
-      const profile = await this.ensureProfile(sessionUser.id, userIsAnonymous);
+      let profile: UserProfile;
+      try {
+        profile = await this.ensureProfile(sessionUser.id, userIsAnonymous);
+      } catch (error) {
+        const profileMessage = getErrorMessage(error, "Could not load profile.");
+        logProfileService("error", "bootstrapSession.ensureProfile.failed", {
+          userId: sessionUser.id,
+          isAnonymous: userIsAnonymous,
+          errorMessage: profileMessage,
+        });
+        throw new BootstrapUserSafeError("profile-failure");
+      }
+
+      logProfileService("info", "bootstrapSession.completed.existingSession", {
+        userId: sessionUser.id,
+        isAnonymous: userIsAnonymous,
+      });
       return {
         profile,
         isAnonymous: userIsAnonymous,
@@ -1122,9 +1365,35 @@ export class ProfileService implements IProfileService {
     }
 
     const repairResult = await this.repairSession();
+    logProfileService("info", "bootstrapSession.repairSession.result", {
+      attempts: repairResult.attempts,
+      success: repairResult.success,
+      forcedReauthRequired: repairResult.forcedReauthRequired,
+      hasRecoveredUser: Boolean(repairResult.recoveredUser),
+      failureReason: repairResult.failureReason,
+      guidanceMessage: repairResult.guidanceMessage,
+    });
+
     if (repairResult.success && repairResult.recoveredUser) {
       const userIsAnonymous = isAnonymousSupabaseUser(repairResult.recoveredUser);
-      const profile = await this.ensureProfile(repairResult.recoveredUser.id, userIsAnonymous);
+      let profile: UserProfile;
+      try {
+        profile = await this.ensureProfile(repairResult.recoveredUser.id, userIsAnonymous);
+      } catch (error) {
+        const profileMessage = getErrorMessage(error, "Could not load profile.");
+        logProfileService("error", "bootstrapSession.ensureProfile.failedAfterRepair", {
+          userId: repairResult.recoveredUser.id,
+          isAnonymous: userIsAnonymous,
+          errorMessage: profileMessage,
+        });
+        throw new BootstrapUserSafeError("profile-failure");
+      }
+
+      logProfileService("info", "bootstrapSession.completed.repairedSession", {
+        userId: repairResult.recoveredUser.id,
+        isAnonymous: userIsAnonymous,
+        attempts: repairResult.attempts,
+      });
       return {
         profile,
         isAnonymous: userIsAnonymous,
@@ -1145,18 +1414,48 @@ export class ProfileService implements IProfileService {
       !isMissingSessionError(sessionErrorMessage) &&
       !isSessionRepairableError(sessionErrorMessage)
     ) {
-      throw new Error(
+      const effectiveFailureReason =
         repairResult.failureReason && repairResult.failureReason.length > 0
           ? repairResult.failureReason
-          : sessionErrorMessage
-      );
+          : sessionErrorMessage;
+
+      logProfileService("error", "bootstrapSession.unrecoverableSessionError", {
+        sessionErrorMessage,
+        effectiveFailureReason,
+      });
+      throw new BootstrapUserSafeError(mapSessionFailureToUserSafeKind(effectiveFailureReason));
     }
 
     if (repairResult.failureReason && !isMissingSessionError(repairResult.failureReason) && !repairResult.forcedReauthRequired) {
-      throw new Error(repairResult.failureReason);
+      logProfileService("error", "bootstrapSession.repairFailure", {
+        failureReason: repairResult.failureReason,
+        attempts: repairResult.attempts,
+      });
+      throw new BootstrapUserSafeError(mapSessionFailureToUserSafeKind(repairResult.failureReason));
     }
 
-    const anonymousSession = await this.bootstrapAnonymousSession(captchaToken);
+    let anonymousSession: { profile: UserProfile };
+    try {
+      anonymousSession = await this.bootstrapAnonymousSession(captchaToken);
+    } catch (error) {
+      const signInFailureMessage = getErrorMessage(error, "Unable to initialize anonymous session.");
+      logProfileService("error", "bootstrapSession.anonymousSignIn.failed", {
+        hasCaptchaToken: hasCaptchaToken(captchaToken),
+        errorMessage: signInFailureMessage,
+      });
+
+      if (error instanceof BootstrapUserSafeError) {
+        throw error;
+      }
+
+      throw new BootstrapUserSafeError("anonymous-sign-in-failure");
+    }
+
+    logProfileService("info", "bootstrapSession.completed.anonymousSession", {
+      attempts: repairResult.attempts,
+      forcedReauthRequired: repairResult.forcedReauthRequired,
+    });
+
     return {
       profile: anonymousSession.profile,
       isAnonymous: true,
@@ -1175,12 +1474,21 @@ export class ProfileService implements IProfileService {
     let failureReason: string | null = null;
     const boundedAttempts = Math.max(1, Math.min(maxAttempts, 5));
 
+    logProfileService("info", "repairSession.start", {
+      maxAttempts,
+      boundedAttempts,
+    });
+
     for (let index = 0; index < boundedAttempts; index += 1) {
       attempts += 1;
       const { data, error } = await supabase.auth.refreshSession();
       const refreshedUser = data.session?.user ?? data.user ?? null;
 
       if (refreshedUser) {
+        logProfileService("info", "repairSession.attempt.success", {
+          attempt: attempts,
+          userId: refreshedUser.id,
+        });
         return {
           attempts,
           success: true,
@@ -1193,9 +1501,22 @@ export class ProfileService implements IProfileService {
 
       if (!error) {
         failureReason = "Auth session missing.";
+        logProfileService("warn", "repairSession.attempt.missingSession", {
+          attempt: attempts,
+        });
       } else {
         failureReason = error.message;
+        logProfileService("warn", "repairSession.attempt.failed", {
+          attempt: attempts,
+          errorMessage: error.message,
+          isMissingSessionError: isMissingSessionError(error.message),
+          isSessionRepairableError: isSessionRepairableError(error.message),
+        });
         if (isMissingSessionError(error.message)) {
+          logProfileService("warn", "repairSession.completed.missingSession", {
+            attempts,
+            failureReason,
+          });
           return {
             attempts,
             success: false,
@@ -1207,6 +1528,10 @@ export class ProfileService implements IProfileService {
         }
 
         if (!isSessionRepairableError(error.message)) {
+          logProfileService("error", "repairSession.completed.unrepairableError", {
+            attempts,
+            failureReason,
+          });
           return {
             attempts,
             success: false,
@@ -1219,6 +1544,10 @@ export class ProfileService implements IProfileService {
       }
 
       if (index < boundedAttempts - 1) {
+        logProfileService("info", "repairSession.retrying", {
+          attempt: attempts,
+          nextDelayMs: SESSION_REPAIR_RETRY_DELAY_MS * (index + 1),
+        });
         await delay(SESSION_REPAIR_RETRY_DELAY_MS * (index + 1));
       }
     }
@@ -1226,6 +1555,10 @@ export class ProfileService implements IProfileService {
     const { data: fallbackSession } = await supabase.auth.getSession();
     const fallbackUser = fallbackSession.session?.user ?? null;
     if (fallbackUser) {
+      logProfileService("info", "repairSession.fallbackSession.success", {
+        attempts,
+        userId: fallbackUser.id,
+      });
       return {
         attempts,
         success: true,
@@ -1237,6 +1570,12 @@ export class ProfileService implements IProfileService {
     }
 
     const forcedReauthRequired = failureReason ? isLikelyInvalidTokenError(failureReason) : false;
+    logProfileService("warn", "repairSession.completed.unresolved", {
+      attempts,
+      forcedReauthRequired,
+      failureReason,
+      guidanceMessage: forcedReauthRequired ? FORCED_REAUTH_GUIDANCE_MESSAGE : null,
+    });
     return {
       attempts,
       success: false,
@@ -1312,19 +1651,46 @@ export class ProfileService implements IProfileService {
           options: { captchaToken },
         }
       : undefined;
+    logProfileService("info", "bootstrapAnonymousSession.signIn.start", {
+      hasCaptchaToken: hasCaptchaToken(captchaToken),
+    });
+
     const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously(anonymousCredentials);
     if (signInError || !signInData.user) {
       const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
+      logProfileService("error", "bootstrapAnonymousSession.signIn.failed", {
+        hasCaptchaToken: hasCaptchaToken(captchaToken),
+        errorMessage: signInErrorMessage,
+      });
+
       if (isAnonymousProviderDisabled(signInErrorMessage)) {
-        throw new Error(
-          "Supabase anonymous sign-ins are disabled. Enable them in Supabase Dashboard > Authentication > Providers > Anonymous, then restart Expo."
-        );
+        throw new BootstrapUserSafeError("anonymous-sign-in-failure");
       }
 
-      throw new Error(signInErrorMessage);
+      if (isCaptchaRelatedError(signInErrorMessage)) {
+        throw new BootstrapUserSafeError("captcha-failure");
+      }
+
+      throw new BootstrapUserSafeError("anonymous-sign-in-failure");
     }
 
-    const profile = await this.ensureProfile(signInData.user.id, true);
+    logProfileService("info", "bootstrapAnonymousSession.signIn.success", {
+      userId: signInData.user.id,
+      hasCaptchaToken: hasCaptchaToken(captchaToken),
+    });
+
+    let profile: UserProfile;
+    try {
+      profile = await this.ensureProfile(signInData.user.id, true);
+    } catch (error) {
+      const profileErrorMessage = getErrorMessage(error, "Could not hydrate anonymous profile.");
+      logProfileService("error", "bootstrapAnonymousSession.ensureProfile.failed", {
+        userId: signInData.user.id,
+        errorMessage: profileErrorMessage,
+      });
+      throw new BootstrapUserSafeError("profile-failure");
+    }
+
     return { profile };
   }
 
@@ -1337,17 +1703,35 @@ export class ProfileService implements IProfileService {
       .maybeSingle<ProfileRow>();
 
     if (error) {
+      logProfileService("warn", "ensureProfile.query.failed", {
+        userId,
+        isAnonymousSession,
+        errorCode: error.code ?? null,
+        errorMessage: error.message,
+      });
       if (isAnonymousSession && this.isAnonymousProfilePolicyError(error)) {
+        logProfileService("info", "ensureProfile.fallback.usageQuota", {
+          userId,
+          reason: "anonymous-profile-policy-error",
+        });
         return this.loadAnonymousProfileViaQuota(userId);
       }
       throw new Error(error.message);
     }
 
     if (data) {
+      logProfileService("info", "ensureProfile.query.hit", {
+        userId,
+        isAnonymousSession,
+      });
       return mapProfileRow(data);
     }
 
     if (isAnonymousSession) {
+      logProfileService("info", "ensureProfile.fallback.usageQuota", {
+        userId,
+        reason: "anonymous-profile-row-missing",
+      });
       return this.loadAnonymousProfileViaQuota(userId);
     }
 
@@ -1360,9 +1744,16 @@ export class ProfileService implements IProfileService {
       .single<ProfileRow>();
 
     if (insertError || !inserted) {
+      logProfileService("error", "ensureProfile.insert.failed", {
+        userId,
+        errorMessage: insertError?.message ?? "Could not create profile row.",
+      });
       throw new Error(insertError?.message ?? "Could not create profile row.");
     }
 
+    logProfileService("info", "ensureProfile.insert.success", {
+      userId,
+    });
     return mapProfileRow(inserted);
   }
 
@@ -1381,8 +1772,16 @@ export class ProfileService implements IProfileService {
     });
 
     if (error || !data) {
+      logProfileService("error", "ensureProfile.usageQuota.failed", {
+        userId,
+        errorMessage: getErrorMessage(error, "Could not hydrate anonymous profile from usage quota."),
+      });
       throw new Error(getErrorMessage(error, "Could not hydrate anonymous profile from usage quota."));
     }
+
+    logProfileService("info", "ensureProfile.usageQuota.success", {
+      userId,
+    });
 
     return {
       id: userId,
