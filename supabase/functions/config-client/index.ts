@@ -10,12 +10,6 @@ interface RemoteConfigRow {
   updated_at: string;
 }
 
-interface FeatureFlagRow {
-  key: string;
-  enabled: boolean;
-  updated_at: string;
-}
-
 Deno.serve(async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
@@ -38,18 +32,11 @@ Deno.serve(async (request) => {
     return authContext;
   }
 
-  const [configResult, flagsResult] = await Promise.all([
-    authContext.serviceClient
-      .from("remote_config")
-      .select("key, value, version, updated_at")
-      .eq("is_public", true)
-      .order("key", { ascending: true }),
-    authContext.serviceClient
-      .from("feature_flags")
-      .select("key, enabled, updated_at")
-      .eq("is_public", true)
-      .order("key", { ascending: true }),
-  ]);
+  const configResult = await authContext.serviceClient
+    .from("remote_config")
+    .select("key, value, version, updated_at")
+    .eq("is_public", true)
+    .order("key", { ascending: true });
 
   if (configResult.error) {
     return problem({
@@ -61,28 +48,11 @@ Deno.serve(async (request) => {
     });
   }
 
-  if (flagsResult.error) {
-    return problem({
-      type: "urn:parsecast:problems:config-query-failed",
-      title: "Config query failed",
-      status: 500,
-      detail: flagsResult.error.message,
-      instance: `urn:parsecast:req:${requestId}`,
-    });
-  }
-
   const configRows = (configResult.data ?? []) as RemoteConfigRow[];
-  const flagRows = (flagsResult.data ?? []) as FeatureFlagRow[];
-  const mergedConfig = [
-    ...configRows.map((row) => ({
-      key: row.key,
-      value: row.value,
-    })),
-    ...flagRows.map((row) => ({
-      key: `feature:${row.key}`,
-      value: row.enabled,
-    })),
-  ];
+  const mergedConfig = configRows.map((row) => ({
+    key: row.key,
+    value: row.value,
+  }));
 
   const maxVersion = configRows.reduce((max, row) => (row.version > max ? row.version : max), 1);
 

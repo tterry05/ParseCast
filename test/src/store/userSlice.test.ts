@@ -110,21 +110,21 @@ describe("userSlice", () => {
     expect(state.monetization.adPolicy.prerollDailyCount).toBe(3);
   });
 
-  it("merges feature flags incrementally", () => {
+  it("merges safety toggles incrementally", () => {
     const store = createTestStore();
-    const initialFlags = store.getState().featureFlags;
+    const initialToggles = store.getState().safetyToggles;
 
-    store.getState().setFeatureFlags({ gr06Enabled: !initialFlags.gr06Enabled });
+    store.getState().setSafetyToggles({ accountTabEnabled: !initialToggles.accountTabEnabled });
 
-    const firstMerge = store.getState().featureFlags;
-    expect(firstMerge.gr06Enabled).toBe(!initialFlags.gr06Enabled);
-    expect(firstMerge.gr07Enabled).toBe(initialFlags.gr07Enabled);
+    const firstMerge = store.getState().safetyToggles;
+    expect(firstMerge.accountTabEnabled).toBe(!initialToggles.accountTabEnabled);
+    expect(firstMerge.sessionDiagnosticsEnabled).toBe(initialToggles.sessionDiagnosticsEnabled);
 
-    store.getState().setFeatureFlags({ gr07Enabled: !initialFlags.gr07Enabled });
+    store.getState().setSafetyToggles({ sessionDiagnosticsEnabled: !initialToggles.sessionDiagnosticsEnabled });
 
-    const secondMerge = store.getState().featureFlags;
-    expect(secondMerge.gr06Enabled).toBe(!initialFlags.gr06Enabled);
-    expect(secondMerge.gr07Enabled).toBe(!initialFlags.gr07Enabled);
+    const secondMerge = store.getState().safetyToggles;
+    expect(secondMerge.accountTabEnabled).toBe(!initialToggles.accountTabEnabled);
+    expect(secondMerge.sessionDiagnosticsEnabled).toBe(!initialToggles.sessionDiagnosticsEnabled);
   });
 
   it("tracks auth diagnostics counters, guidance, and sign-out reasons", () => {

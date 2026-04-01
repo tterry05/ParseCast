@@ -1,2 +1,2 @@
 export * from "@/src/config/runtime";
-export * from "@/src/config/feature-flags";
+export * from "@/src/config/client-toggles";

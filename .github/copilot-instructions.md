@@ -4,13 +4,27 @@
 Build a production-ready Expo React Native app that converts Reddit post URLs into AI-narrated podcast-style audio stories using a cache-first Supabase backend and Gemini audio generation.
 
 ## Required Technology Stack (Do Not Drift)
-- Expo SDK 51+ with Expo Router.
+- Expo SDK 55 with Expo Router.
 - TypeScript strict mode across app and edge code.
 - Zustand for state slices (`audioSlice`, `userSlice`).
-- `expo-av` for playback (including background audio behavior).
+- `expo-audio` for playback (including background audio behavior).
 - Supabase (Postgres + RLS + Edge Functions + Storage).
-- Gemini API for single-call rewrite + audio generation (`responseModalities: ["AUDIO"]`).
+- Gemini API for story rewrite + audio generation via edge functions.
 - RevenueCat + AdMob for monetization.
+
+## Build, Typecheck, and Test Commands
+- Start dev server: `npm run start`
+- TypeScript validation: `npm run --silent typecheck`
+- Full test suite: `npm test -- --runInBand`
+- Smoke test: `npm run --silent test:smoke`
+- Single test file: `npx jest --runInBand --runTestsByPath test\src\<path-to-test>.test.ts`
+
+## High-Level Architecture
+- `app/**` (Expo Router routes) handles screen composition and navigation orchestration.
+- `src/features/**` contains feature logic (bootstrap, generation, player, library, auth).
+- `src/services/**` encapsulates API/Supabase/monetization/captcha integrations with typed boundaries.
+- Global state is composed in `src/store/index.ts` from `createAudioSlice` + `createUserSlice`.
+- Bootstrap flow (`src/features/bootstrap/hooks/useBootstrap.ts`) is the startup gate for session restore, captcha handling, user-facing startup errors, and client-config safety toggles.
 
 ## Non-Negotiable Engineering Rules
 - No `any`; use explicit interfaces for API contracts, store slices, and function boundaries.
@@ -39,7 +53,7 @@ Follow the phases in `spec.txt` sequentially. Do not skip pause gates.
 
 ## Validation Expectations
 - Run only existing project scripts for lint/build/typecheck/test; do not invent tooling.
-- Verify strict TypeScript passes before finishing.
+- Verify strict TypeScript passes before finishing (`npm run --silent typecheck`).
 - Validate auth boundaries, RLS assumptions, and cache-hit behavior.
 - Keep changes modular and localized to the relevant phase.
 
@@ -52,26 +66,37 @@ Follow the phases in `spec.txt` sequentially. Do not skip pause gates.
 ## Session-Learned Execution Guardrails
 Based on recurring ParseCast/PostCast session friction, follow these defaults in this repository.
 
-1. **Confirm repo identity before git changes**
+1. **Confirm repo identity and scope before git changes**
    - Run `git remote get-url origin` and `git rev-parse --show-toplevel` before any remote/path update.
    - If values mix `PostCast` and `ParseCast`, pause and ask before changing remotes, repository names, or folder naming.
+   - If a request is web-only/mobile-only (or cross-folder), restate scope and only edit inside the confirmed target repo/folder.
 
-2. **Run env preflight for startup/build failures**
+2. **Run env matrix preflight for startup/build failures**
    - Before fixing `unable to initialize` or EAS env-related APK issues, verify:
      - local required keys: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
+     - captcha-related key when enabled: `EXPO_PUBLIC_HCAPTCHA_SITE_KEY` (and `EXPO_PUBLIC_HCAPTCHA_BASE_URL` if used)
      - EAS profile env for the profile being built (`preview` or `production`)
    - If variables are missing or mapped to the wrong profile, report the exact mismatch before code edits.
 
-3. **Use stable test placement conventions**
-   - Place unit tests under `tests/unit/**`.
-   - Place integration/e2e tests under `tests/integration/**`.
+3. **Use current test placement conventions**
+   - Keep tests under `test/src/**` and mocks under `test/mocks/**`.
+   - For focused debugging, run one file with `npx jest --runInBand --runTestsByPath test\src\<path-to-test>.test.ts`.
    - If test layout changes, update `jest.config.cjs`, `tsconfig.json`, and related npm scripts in the same change.
 
-4. **Triage log-heavy bug reports deterministically**
+4. **Triage Fleet/log-heavy bug reports deterministically**
    - Prioritize the first actionable runtime error/stack frame; treat warnings/deprecations as secondary unless explicitly requested.
    - Respond in this order: root cause -> minimal patch -> targeted verification command.
+   - Add regression checks for the exact path that failed (for example auth CTAs and voice preview stop behavior) before declaring complete.
 
-5. **Checkpoint multi-objective prompts**
+5. **Guard auth CTA navigation regressions**
+   - After touching home/library/account routing, verify `Sign in` and `Create account` CTAs resolve to `/(tabs)/account` from both Home and Library empty states.
+   - Include a quick verification note using app behavior or `navigation.tap` logs with expected target route.
+
+6. **Checkpoint multi-objective prompts**
    - For prompts with multiple goals (`first`, `then`, `also`), create a numbered execution checklist before coding.
    - After each objective, report done/pending status plus validation results.
    - If the user replies with `continue`, resume from the next checklist item explicitly.
+
+7. **Keep audio stack aligned with current code**
+   - Use `expo-audio` for playback/preview flows; do not reintroduce `expo-av` unless explicitly requested.
+   - When changing preview behavior, confirm stop/play state cannot overlap multiple preview streams.

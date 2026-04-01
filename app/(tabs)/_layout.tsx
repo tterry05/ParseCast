@@ -9,9 +9,7 @@ export default function TabLayout() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const userRole = useUserStore((state) => state.profile?.role ?? "user");
-  const hotStoriesVisible = useUserStore(
-    (state) => state.featureFlags.gr01Enabled && state.featureFlags.gr10Enabled && state.featureFlags.gr11Enabled
-  );
+  const hotStoriesVisible = true;
   const isAdmin = userRole === "admin" || userRole === "owner";
   const keyboardVisible = useKeyboardVisible();
 

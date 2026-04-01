@@ -1,7 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
-import { getConfigValue, getFeatureFlagValue } from "../_shared/config.ts";
+import { getConfigValue } from "../_shared/config.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import {
   createRequestLogger,
@@ -67,10 +67,16 @@ interface QuotaReservationResult {
 
 interface QuotaReservationRpcRow {
   allowed?: boolean;
+  isAllowed?: boolean;
+  is_allowed?: boolean;
   charsUsedToday?: number;
   chars_used_today?: number;
+  usedToday?: number;
+  used_today?: number;
   baseCharLimit?: number;
   char_limit?: number;
+  dailyLimit?: number;
+  daily_limit?: number;
   adRewardChars?: number;
   ad_reward_chars?: number;
   totalBudgetChars?: number;
@@ -305,6 +311,9 @@ const PROMPT_VERSION = "v2";
 const DEFAULT_VOICE = "Puck";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
 const RESPONSE_PREVIEW_LIMIT = 800;
+const DEFAULT_PCM_SAMPLE_RATE = 24000;
+const DEFAULT_PCM_CHANNEL_COUNT = 1;
+const WAV_HEADER_BYTE_LENGTH = 44;
 
 const UPSTREAM_DIAGNOSTIC_HEADERS = [
   "retry-after",
@@ -326,37 +335,56 @@ function normalizeQuotaReservationResult(row: QuotaReservationRpcRow | null): Qu
     return null;
   }
 
-  const allowed = typeof row.allowed === "boolean" ? row.allowed : null;
+  const allowed =
+    typeof row.allowed === "boolean"
+      ? row.allowed
+      : typeof row.isAllowed === "boolean"
+        ? row.isAllowed
+        : typeof row.is_allowed === "boolean"
+          ? row.is_allowed
+          : null;
   const charsUsedToday =
     typeof row.charsUsedToday === "number"
       ? row.charsUsedToday
       : typeof row.chars_used_today === "number"
         ? row.chars_used_today
+        : typeof row.usedToday === "number"
+          ? row.usedToday
+          : typeof row.used_today === "number"
+            ? row.used_today
         : null;
   const baseCharLimit =
     typeof row.baseCharLimit === "number"
       ? row.baseCharLimit
       : typeof row.char_limit === "number"
         ? row.char_limit
+        : typeof row.dailyLimit === "number"
+          ? row.dailyLimit
+          : typeof row.daily_limit === "number"
+            ? row.daily_limit
         : null;
   const adRewardChars =
     typeof row.adRewardChars === "number"
       ? row.adRewardChars
       : typeof row.ad_reward_chars === "number"
         ? row.ad_reward_chars
-        : null;
+        : 0;
   const totalBudgetChars =
     typeof row.totalBudgetChars === "number"
       ? row.totalBudgetChars
       : typeof row.total_budget === "number"
         ? row.total_budget
-        : null;
+        : baseCharLimit !== null
+          ? Math.max(baseCharLimit + adRewardChars, 0)
+          : null;
   const remainingChars =
     typeof row.remainingChars === "number"
       ? row.remainingChars
       : typeof row.remaining === "number"
         ? row.remaining
-        : null;
+        : totalBudgetChars !== null && charsUsedToday !== null
+          ? Math.max(totalBudgetChars - charsUsedToday, 0)
+          : null;
   const resetAt = typeof row.resetAt === "string" ? row.resetAt : row.reset_at;
   const denialReason = row.denialReason ?? row.denial_reason ?? null;
   const countedAsUsage =
@@ -409,6 +437,89 @@ async function readResponsePreview(response: Response): Promise<string | null> {
   } catch {
     return null;
   }
+}
+
+function writeAsciiString(view: DataView, offset: number, value: string): void {
+  for (let index = 0; index < value.length; index += 1) {
+    view.setUint8(offset + index, value.charCodeAt(index));
+  }
+}
+
+function wrapPcm16AsWav(params: {
+  bytes: Uint8Array;
+  sampleRate: number;
+  channelCount: number;
+}): Uint8Array {
+  const bytesPerSample = 2;
+  const blockAlign = params.channelCount * bytesPerSample;
+  const byteRate = params.sampleRate * blockAlign;
+  const dataSize = params.bytes.byteLength;
+  const wavBytes = new Uint8Array(WAV_HEADER_BYTE_LENGTH + dataSize);
+  const view = new DataView(wavBytes.buffer);
+
+  writeAsciiString(view, 0, "RIFF");
+  view.setUint32(4, 36 + dataSize, true);
+  writeAsciiString(view, 8, "WAVE");
+  writeAsciiString(view, 12, "fmt ");
+  view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true);
+  view.setUint16(22, params.channelCount, true);
+  view.setUint32(24, params.sampleRate, true);
+  view.setUint32(28, byteRate, true);
+  view.setUint16(32, blockAlign, true);
+  view.setUint16(34, bytesPerSample * 8, true);
+  writeAsciiString(view, 36, "data");
+  view.setUint32(40, dataSize, true);
+  wavBytes.set(params.bytes, WAV_HEADER_BYTE_LENGTH);
+
+  return wavBytes;
+}
+
+function normalizeGeminiAudioPayload(payload: GeminiAudioPayload, logger: RequestLogger): GeminiAudioPayload {
+  const normalizedMimeType = payload.mimeType.trim().toLowerCase();
+  const isRawPcmPayload =
+    normalizedMimeType.startsWith("audio/l16") || normalizedMimeType.includes("codec=pcm");
+  if (!isRawPcmPayload) {
+    return payload;
+  }
+
+  const sampleRate = (() => {
+    const match = normalizedMimeType.match(/rate\s*=\s*(\d+)/);
+    if (!match) {
+      return DEFAULT_PCM_SAMPLE_RATE;
+    }
+
+    const parsed = Number.parseInt(match[1], 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_PCM_SAMPLE_RATE;
+  })();
+  const channelCount = (() => {
+    const match = normalizedMimeType.match(/channels?\s*=\s*(\d+)/);
+    if (!match) {
+      return DEFAULT_PCM_CHANNEL_COUNT;
+    }
+
+    const parsed = Number.parseInt(match[1], 10);
+    return Number.isFinite(parsed) && parsed > 0 ? parsed : DEFAULT_PCM_CHANNEL_COUNT;
+  })();
+
+  const wavBytes = wrapPcm16AsWav({
+    bytes: payload.bytes,
+    sampleRate,
+    channelCount,
+  });
+  logger.info("gemini-call-audio-normalized-to-wav", {
+    originalMimeType: payload.mimeType,
+    normalizedMimeType: "audio/wav",
+    sampleRate,
+    channelCount,
+    originalByteLength: payload.bytes.byteLength,
+    normalizedByteLength: wavBytes.byteLength,
+  });
+
+  return {
+    mimeType: "audio/wav",
+    bytes: wavBytes,
+  };
 }
 
 function pickDiagnosticHeaders(headers: Headers): Record<string, string> {
@@ -792,23 +903,37 @@ async function callGeminiAudio(
     transcriptLength: transcript.length,
   });
 
-  return {
+  return normalizeGeminiAudioPayload({
     mimeType,
     bytes: binary,
-  };
+  }, logger);
 }
 
 function extensionForMimeType(mimeType: string): string {
-  if (mimeType.includes("mpeg") || mimeType.includes("mp3")) {
+  const normalizedMimeType = mimeType.trim().toLowerCase();
+  if (normalizedMimeType.includes("mpeg") || normalizedMimeType.includes("mp3")) {
     return "mp3";
   }
-  if (mimeType.includes("wav")) {
+  if (
+    normalizedMimeType.includes("wav") ||
+    normalizedMimeType.includes("l16") ||
+    normalizedMimeType.includes("pcm")
+  ) {
     return "wav";
   }
-  if (mimeType.includes("ogg")) {
+  if (normalizedMimeType.includes("ogg")) {
     return "ogg";
   }
   return "wav";
+}
+
+function isMissingRpcFunctionError(errorMessage: string | null | undefined): boolean {
+  if (!errorMessage) {
+    return false;
+  }
+
+  const normalized = errorMessage.toLowerCase();
+  return normalized.includes("function") && normalized.includes("does not exist");
 }
 
 function normalizeBoolean(value: unknown, fallback: boolean): boolean {
@@ -1270,8 +1395,16 @@ Deno.serve(async (request) => {
   const cacheMode = await getConfigValue<
     "return_cached_any_voice" | "match_requested_voice" | "prefer_requested_voice_with_budget_guard"
   >(authContext.serviceClient, "cache_precedence_mode", "return_cached_any_voice");
-  const gr04Enabled = await getFeatureFlagValue(authContext.serviceClient, "feature.gr_04.enabled", false);
-  const gr05Enabled = await getFeatureFlagValue(authContext.serviceClient, "feature.gr_05.enabled", false);
+  const storageProbeEnabled = await getConfigValue<boolean>(
+    authContext.serviceClient,
+    "storage_probe_enabled",
+    false
+  );
+  const requestedVoiceVariantGenerationEnabled = await getConfigValue<boolean>(
+    authContext.serviceClient,
+    "requested_voice_variant_generation_enabled",
+    false
+  );
   const defaultVoice = await getConfigValue<string>(authContext.serviceClient, "default_voice_id", DEFAULT_VOICE);
   const voiceGenerationAllowedOnCacheHit = await getConfigValue<boolean>(
     authContext.serviceClient,
@@ -1342,8 +1475,8 @@ Deno.serve(async (request) => {
   const requestedVoiceId = voiceId?.trim().length ? voiceId.trim() : defaultVoice;
   logger.info("request-config-resolved", {
     cacheMode,
-    gr04Enabled,
-    gr05Enabled,
+    storageProbeEnabled,
+    requestedVoiceVariantGenerationEnabled,
     defaultVoice,
     requestedVoiceId,
     geminiTextModel,
@@ -1509,7 +1642,7 @@ Deno.serve(async (request) => {
   const variantCount = new Set(
     (cacheCandidates ?? []).map((row) => `${row.voice_id}::${row.generation_model}::${row.generation_prompt_version}`)
   ).size;
-  const variantGenerationEnabled = gr05Enabled;
+  const variantGenerationEnabled = requestedVoiceVariantGenerationEnabled;
 
   let selectedCachedEpisode: EpisodeRecord | null = null;
   let shouldGenerateRequestedVariant = false;
@@ -1564,7 +1697,7 @@ Deno.serve(async (request) => {
     }
   }
 
-  if (gr04Enabled && selectedCachedEpisode?.audio_url) {
+  if (storageProbeEnabled && selectedCachedEpisode?.audio_url) {
     const probe = await probeStoredAudioUrl({
       audioUrl: selectedCachedEpisode.audio_url,
       timeoutMs: storageProbeTimeoutMs,
@@ -1595,7 +1728,7 @@ Deno.serve(async (request) => {
   logger.info("cache-selection-computed", {
     durationMs: elapsedMs(cacheLookupStartedAt),
     cacheMode,
-    gr05Enabled,
+    requestedVoiceVariantGenerationEnabled,
     cacheCandidates: cacheCandidates?.length ?? 0,
     hasAnyCache,
     cacheHit,
@@ -1609,7 +1742,7 @@ Deno.serve(async (request) => {
 
   const quotaLookupStartedAt = performance.now();
   const quotaReservationCacheHit = hasAnyCache && !shouldGenerateRequestedVariant;
-  const quotaReservation = authContext.isAnonymous
+  let quotaReservation = authContext.isAnonymous
     ? await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_anonymous_generation_char_quota", {
         p_device_id: anonymousDeviceId,
         p_request_id: canonicalRequestId,
@@ -1624,6 +1757,27 @@ Deno.serve(async (request) => {
         p_input_chars: inputChars,
         p_is_cache_hit: quotaReservationCacheHit,
       });
+
+  if (quotaReservation.error && isMissingRpcFunctionError(quotaReservation.error.message)) {
+    logger.warn("quota-check-fallback-rpc-used", {
+      durationMs: elapsedMs(quotaLookupStartedAt),
+      errorMessage: quotaReservation.error.message,
+      isAnonymous: authContext.isAnonymous,
+    });
+    quotaReservation = authContext.isAnonymous
+      ? await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_anonymous_generation_quota", {
+          p_device_id: anonymousDeviceId,
+          p_request_id: canonicalRequestId,
+          p_reddit_url_hash: redditUrlHash,
+          p_is_cache_hit: quotaReservationCacheHit,
+        })
+      : await authContext.serviceClient.rpc<QuotaReservationRpcRow>("reserve_generation_quota", {
+          p_user_id: authContext.userId,
+          p_request_id: canonicalRequestId,
+          p_reddit_url_hash: redditUrlHash,
+          p_is_cache_hit: quotaReservationCacheHit,
+        });
+  }
 
   if (quotaReservation.error || !quotaReservation.data) {
     logger.error("quota-check-failed", {
@@ -1955,9 +2109,43 @@ Deno.serve(async (request) => {
   });
 
   const episodeInsertStartedAt = performance.now();
-  const { data: insertedEpisode, error: insertEpisodeError } = await authContext.serviceClient
+  const episodeInsertPayload: Record<string, unknown> = {
+    reddit_url: canonicalUrlForResponse,
+    reddit_url_hash: redditUrlHash,
+    subreddit: redditPost.subreddit,
+    title: redditPost.title,
+    source_post_id: redditPost.sourcePostId,
+    source_author: redditPost.author,
+    audio_url: publicUrlData.publicUrl,
+    audio_mime_type: audioData.mimeType,
+    duration_seconds: null,
+    voice_id: requestedVoiceId,
+    generation_model: generationModelId,
+    generation_prompt_version: PROMPT_VERSION,
+    content_fingerprint: `${redditUrlHash}:${requestedVoiceId}:${geminiTextModel}:${geminiTtsModel}:${PROMPT_VERSION}`,
+    storage_tier: generationStorageTier,
+    storage_bucket: generationStorageBucket,
+    storage_path: path,
+    cache_provenance: generationProvenance,
+    variant_generation_reason: resolvedVariantGenerationReason,
+    cache_hit_count: 0,
+    last_accessed_at: new Date().toISOString(),
+    last_cache_hit_at: null,
+  };
+  let { data: insertedEpisode, error: insertEpisodeError } = await authContext.serviceClient
     .from("episodes")
-    .insert({
+    .insert(episodeInsertPayload)
+    .select("*")
+    .single<EpisodeRecord>();
+
+  if (insertEpisodeError?.code === "PGRST204") {
+    logger.warn("episode-insert-schema-fallback", {
+      errorMessage: insertEpisodeError.message,
+      errorCode: insertEpisodeError.code ?? null,
+      errorDetails: insertEpisodeError.details ?? null,
+      errorHint: insertEpisodeError.hint ?? null,
+    });
+    const legacyPayload: Record<string, unknown> = {
       reddit_url: canonicalUrlForResponse,
       reddit_url_hash: redditUrlHash,
       subreddit: redditPost.subreddit,
@@ -1971,17 +2159,16 @@ Deno.serve(async (request) => {
       generation_model: generationModelId,
       generation_prompt_version: PROMPT_VERSION,
       content_fingerprint: `${redditUrlHash}:${requestedVoiceId}:${geminiTextModel}:${geminiTtsModel}:${PROMPT_VERSION}`,
-      storage_tier: generationStorageTier,
-      storage_bucket: generationStorageBucket,
-      storage_path: path,
-      cache_provenance: generationProvenance,
-      variant_generation_reason: resolvedVariantGenerationReason,
       cache_hit_count: 0,
-      last_accessed_at: new Date().toISOString(),
-      last_cache_hit_at: null,
-    })
-    .select("*")
-    .single<EpisodeRecord>();
+    };
+    const legacyInsert = await authContext.serviceClient
+      .from("episodes")
+      .insert(legacyPayload)
+      .select("*")
+      .single<EpisodeRecord>();
+    insertedEpisode = legacyInsert.data ?? null;
+    insertEpisodeError = legacyInsert.error;
+  }
   let resolvedEpisode = insertedEpisode ?? null;
   if (insertEpisodeError || !insertedEpisode) {
     const collisionDetails = `${insertEpisodeError?.details ?? ""} ${insertEpisodeError?.message ?? ""}`.toLowerCase();
@@ -2203,29 +2390,51 @@ Deno.serve(async (request) => {
   }
 
   const latencyMs = Math.round(performance.now() - generationStartedAt);
-  const { error: generationEventInsertError } = authContext.isAnonymous
-    ? await authContext.serviceClient.from("anonymous_generation_events").insert({
-        device_id: anonymousDeviceId,
-        request_id: canonicalRequestId,
-        reddit_url_hash: redditUrlHash,
-        cache_result: responseCacheResult,
-        http_status: 200,
-        latency_ms: latencyMs,
-        model_used: generationModelId,
-        storage_tier: responseStorageTier,
-        cache_provenance: responseCacheProvenance,
-      })
-    : await authContext.serviceClient.from("generation_events").insert({
-        user_id: authContext.userId,
-        request_id: canonicalRequestId,
-        reddit_url_hash: redditUrlHash,
-        cache_result: responseCacheResult,
-        http_status: 200,
-        latency_ms: latencyMs,
-        model_used: generationModelId,
-        storage_tier: responseStorageTier,
-        cache_provenance: responseCacheProvenance,
-      });
+  const generationEventPayload: Record<string, unknown> = {
+    request_id: canonicalRequestId,
+    reddit_url_hash: redditUrlHash,
+    cache_result: responseCacheResult,
+    http_status: 200,
+    latency_ms: latencyMs,
+    model_used: generationModelId,
+    storage_tier: responseStorageTier,
+    cache_provenance: responseCacheProvenance,
+  };
+  if (authContext.isAnonymous) {
+    generationEventPayload.device_id = anonymousDeviceId;
+  } else {
+    generationEventPayload.user_id = authContext.userId;
+  }
+  let { error: generationEventInsertError } = authContext.isAnonymous
+    ? await authContext.serviceClient.from("anonymous_generation_events").insert(generationEventPayload)
+    : await authContext.serviceClient.from("generation_events").insert(generationEventPayload);
+
+  if (generationEventInsertError?.code === "PGRST204") {
+    const legacyGenerationEventPayload: Record<string, unknown> = {
+      request_id: canonicalRequestId,
+      reddit_url_hash: redditUrlHash,
+      cache_result: responseCacheResult,
+      http_status: 200,
+      latency_ms: latencyMs,
+      model_used: generationModelId,
+    };
+    if (authContext.isAnonymous) {
+      legacyGenerationEventPayload.device_id = anonymousDeviceId;
+    } else {
+      legacyGenerationEventPayload.user_id = authContext.userId;
+    }
+    logger.warn("generation-event-schema-fallback", {
+      errorMessage: generationEventInsertError.message,
+      errorCode: generationEventInsertError.code ?? null,
+      errorDetails: generationEventInsertError.details ?? null,
+      errorHint: generationEventInsertError.hint ?? null,
+      isAnonymous: authContext.isAnonymous,
+    });
+    const legacyInsert = authContext.isAnonymous
+      ? await authContext.serviceClient.from("anonymous_generation_events").insert(legacyGenerationEventPayload)
+      : await authContext.serviceClient.from("generation_events").insert(legacyGenerationEventPayload);
+    generationEventInsertError = legacyInsert.error;
+  }
 
   if (generationEventInsertError) {
     logger.warn(authContext.isAnonymous ? "anonymous-generation-event-insert-failed" : "generation-event-insert-failed", {

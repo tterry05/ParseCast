@@ -14,7 +14,9 @@ interface UsageQuotaResponse {
 
 interface GenerationCharQuotaRow {
   chars_used_today?: number;
+  used_today?: number;
   char_limit?: number;
+  daily_limit?: number;
   ad_reward_chars?: number;
   total_budget?: number;
   remaining?: number;
@@ -26,23 +28,48 @@ function normalizeQuotaRow(row: GenerationCharQuotaRow | null): UsageQuotaRespon
     return null;
   }
 
+  const charsUsedToday =
+    typeof row.chars_used_today === "number"
+      ? row.chars_used_today
+      : typeof row.used_today === "number"
+        ? row.used_today
+        : null;
+  const baseCharLimit =
+    typeof row.char_limit === "number"
+      ? row.char_limit
+      : typeof row.daily_limit === "number"
+        ? row.daily_limit
+        : null;
+  const adRewardChars = typeof row.ad_reward_chars === "number" ? row.ad_reward_chars : 0;
+  const totalBudgetChars =
+    typeof row.total_budget === "number"
+      ? row.total_budget
+      : baseCharLimit !== null
+        ? Math.max(baseCharLimit + adRewardChars, 0)
+        : null;
+  const remainingChars =
+    typeof row.remaining === "number"
+      ? row.remaining
+      : totalBudgetChars !== null && charsUsedToday !== null
+        ? Math.max(totalBudgetChars - charsUsedToday, 0)
+        : null;
+
   if (
-    typeof row.chars_used_today !== "number" ||
-    typeof row.char_limit !== "number" ||
-    typeof row.ad_reward_chars !== "number" ||
-    typeof row.total_budget !== "number" ||
-    typeof row.remaining !== "number" ||
+    charsUsedToday === null ||
+    baseCharLimit === null ||
+    totalBudgetChars === null ||
+    remainingChars === null ||
     typeof row.reset_at !== "string"
   ) {
     return null;
   }
 
   return {
-    charsUsedToday: row.chars_used_today,
-    baseCharLimit: row.char_limit,
-    adRewardChars: row.ad_reward_chars,
-    totalBudgetChars: row.total_budget,
-    remainingChars: row.remaining,
+    charsUsedToday,
+    baseCharLimit,
+    adRewardChars,
+    totalBudgetChars,
+    remainingChars,
     resetAt: row.reset_at,
   };
 }

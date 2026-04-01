@@ -16,11 +16,10 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
   const palette = colors[colorScheme];
   const { isLoading, errorMessage, captchaEnabled, bootstrapWithCaptcha } = useBootstrap();
   const captchaGate = useCaptchaGate();
-  const featureFlags = useUserStore((state) => state.featureFlags);
+  const sessionDiagnosticsEnabled = useUserStore((state) => state.safetyToggles.sessionDiagnosticsEnabled);
   const authGuidance = useUserStore((state) => state.authDiagnostics.authGuidance);
   const lastSignOutReason = useUserStore((state) => state.authDiagnostics.lastSignOutReason);
   const refreshDiagnostics = useUserStore((state) => state.authDiagnostics.refresh);
-  const sessionDiagnosticsEnabled = featureFlags.gr07Enabled;
   const showSessionGuidance = sessionDiagnosticsEnabled && authGuidance && authGuidance.length > 0;
   const showCaptchaGate = captchaEnabled && captchaGate.enabled && !captchaGate.completed;
 

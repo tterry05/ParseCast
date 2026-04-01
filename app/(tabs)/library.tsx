@@ -54,9 +54,9 @@ export default function LibraryScreen() {
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const profile = useUserStore((state) => state.profile);
-  const featureFlags = useUserStore((state) => state.featureFlags);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const [localError, setLocalError] = useState<string | null>(null);
-  const accountRouteAvailable = featureFlags.gr06Enabled || __DEV__;
+  const accountRouteAvailable = accountTabEnabled || __DEV__;
 
   useFocusEffect(
     useCallback(() => {

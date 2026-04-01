@@ -19,7 +19,9 @@ interface UsageQuotaPayload {
 
 interface GenerationCharQuotaRow {
   chars_used_today?: number;
+  used_today?: number;
   char_limit?: number;
+  daily_limit?: number;
   ad_reward_chars?: number;
   total_budget?: number;
   remaining?: number;
@@ -62,8 +64,8 @@ function createRequest(method: string): Request {
 }
 
 function createQuotaRow(
-  overrides: Partial<Required<GenerationCharQuotaRow>> = {}
-): Required<GenerationCharQuotaRow> {
+  overrides: Partial<GenerationCharQuotaRow> = {}
+): GenerationCharQuotaRow {
   return {
     chars_used_today: 1200,
     char_limit: 20000,
@@ -379,6 +381,36 @@ describe("usage-quota edge handler", () => {
       totalBudgetChars: quotaRow.total_budget,
       remainingChars: quotaRow.remaining,
       resetAt: quotaRow.reset_at,
+    });
+  });
+
+  it("normalizes legacy quota payload shape without char-budget fields", async () => {
+    const legacyQuotaRow: GenerationCharQuotaRow = {
+      used_today: 7,
+      daily_limit: 50,
+      remaining: 43,
+      reset_at: "2026-02-20T00:00:00.000Z",
+    };
+    const authContext = createAuthContext({
+      isAnonymous: false,
+      userId: "user-legacy",
+      rpcResult: { data: [legacyQuotaRow], error: null },
+    });
+
+    mockRequireAuthContext.mockResolvedValueOnce(authContext);
+
+    const handler = loadHandler();
+    const response = await handler(createRequest("GET"));
+
+    expect(response.status).toBe(200);
+    const body = await readUsagePayload(response);
+    expect(body).toEqual({
+      charsUsedToday: 7,
+      baseCharLimit: 50,
+      adRewardChars: 0,
+      totalBudgetChars: 50,
+      remainingChars: 43,
+      resetAt: "2026-02-20T00:00:00.000Z",
     });
   });
 });

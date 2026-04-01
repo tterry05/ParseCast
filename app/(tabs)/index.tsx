@@ -20,7 +20,7 @@ import { TrackRow } from "@/src/components/ui/TrackRow";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary, useSaveToLibrary } from "@/src/features/library";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { DEFAULT_HOME_ROLLOUT_FLAGS, readHomeRolloutFlags, type HomeRolloutFlagsState } from "@/src/config";
+import { DEFAULT_CLIENT_CONFIG_TOGGLES, readClientConfigToggles, type ClientConfigToggles } from "@/src/config";
 import { AudioService, subredditIconService } from "@/src/services";
 import { showRewardedAd } from "@/src/services/monetization";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -232,7 +232,7 @@ export default function HomeScreen() {
   const [rewardLoading, setRewardLoading] = useState(false);
   const [hotStories, setHotStories] = useState<StoryCard[]>([]);
   const [isRefreshingStories, setIsRefreshingStories] = useState(false);
-  const [featureFlags, setFeatureFlags] = useState<HomeRolloutFlagsState>(DEFAULT_HOME_ROLLOUT_FLAGS);
+  const [clientToggles, setClientToggles] = useState<ClientConfigToggles>(DEFAULT_CLIENT_CONFIG_TOGGLES);
   const [searchFilters, setSearchFilters] = useState<SearchFilters>({
     query: "",
     subreddit: "",
@@ -255,8 +255,8 @@ export default function HomeScreen() {
   const profile = useUserStore((state) => state.profile);
   const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
-  const authFeatureFlags = useUserStore((state) => state.featureFlags);
-  const accountRouteAvailable = authFeatureFlags.gr06Enabled || __DEV__;
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountRouteAvailable = accountTabEnabled || __DEV__;
   const accountRoute: HomeRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
   const navigateToAccountFlow = useCallback(() => {
     navigateWithLogging(accountRoute, "home.auth-cta");
@@ -294,7 +294,7 @@ export default function HomeScreen() {
       configMap.set(entry.key, entry.value);
     }
 
-    setFeatureFlags(readHomeRolloutFlags(configMap));
+    setClientToggles(readClientConfigToggles(configMap));
   }, []);
 
   const fetchHotStories = useCallback(async () => {
@@ -320,7 +320,7 @@ export default function HomeScreen() {
   }, []);
 
   const refreshSearchQuota = useCallback(async () => {
-    if (!featureFlags.gr09Enabled) {
+    if (!clientToggles.storyIntakeSearchEnabled) {
       return;
     }
 
@@ -335,7 +335,7 @@ export default function HomeScreen() {
 
     setSearchQuota(result.data.quota);
     setSearchQuotaErrorMessage(null);
-  }, [featureFlags.gr09Enabled]);
+  }, [clientToggles.storyIntakeSearchEnabled]);
 
   useFocusEffect(
     useCallback(() => {
@@ -347,7 +347,7 @@ export default function HomeScreen() {
   );
 
   useEffect(() => {
-    if (!featureFlags.gr09Enabled) {
+    if (!clientToggles.storyIntakeSearchEnabled) {
       setSearchResults([]);
       setSearchQuota(null);
       setSearchQuotaErrorMessage(null);
@@ -363,7 +363,7 @@ export default function HomeScreen() {
     }
 
     void refreshSearchQuota();
-  }, [featureFlags.gr09Enabled, refreshSearchQuota]);
+  }, [clientToggles.storyIntakeSearchEnabled, refreshSearchQuota]);
 
   const runSearch = useCallback(
     async (queryText: string, subredditText: string, sort: SearchSortMode) => {
@@ -457,7 +457,7 @@ export default function HomeScreen() {
   );
 
   useEffect(() => {
-    if (!featureFlags.gr09Enabled) {
+    if (!clientToggles.storyIntakeSearchEnabled) {
       return;
     }
 
@@ -468,7 +468,7 @@ export default function HomeScreen() {
     return () => {
       clearTimeout(timeout);
     };
-  }, [featureFlags.gr09Enabled, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
+  }, [clientToggles.storyIntakeSearchEnabled, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
 
   const handleRefreshSearchQuota = useCallback(() => {
     void refreshSearchQuota();
@@ -590,20 +590,13 @@ export default function HomeScreen() {
         keyboardShouldPersistTaps="handled"
         keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
       >
-        <View style={[styles.header, featureFlags.gr08Enabled ? styles.headerNoBadge : null]}>
+        <View style={styles.header}>
           <View>
             <Text style={styles.greeting}>{greetingMessage}</Text>
             <Text style={styles.subGreeting}>
               {isAnonymous ? "Sign in to save playlists and favorites." : "Your stories are synced to your account."}
             </Text>
           </View>
-          {!featureFlags.gr08Enabled ? (
-            <View style={styles.avatar}>
-              <Text style={styles.avatarLabel}>
-                {profile?.role === "owner" ? "OW" : profile?.role === "admin" ? "AD" : "PC"}
-              </Text>
-            </View>
-          ) : null}
         </View>
 
         {isAnonymous ? (
@@ -670,9 +663,9 @@ export default function HomeScreen() {
           {activeErrorMessage ? <Text style={styles.errorText}>{activeErrorMessage}</Text> : null}
         </View>
 
-        {featureFlags.gr02Enabled ? renderHotStoriesSection() : null}
+        {clientToggles.hotStoriesEnabled ? renderHotStoriesSection() : null}
 
-        {featureFlags.gr09Enabled ? (
+        {clientToggles.storyIntakeSearchEnabled ? (
           <View style={styles.searchSection}>
             <SectionHeader title="Search Stories" />
             <View style={styles.searchControls}>
@@ -904,7 +897,6 @@ export default function HomeScreen() {
           )}
         </ScrollView>
 
-        {!featureFlags.gr02Enabled ? renderHotStoriesSection() : null}
       </ScrollView>
 
       {loading && (
@@ -1003,9 +995,6 @@ const createStyles = (palette: AppPalette) =>
       justifyContent: "space-between",
       marginBottom: spacing.md,
     },
-    headerNoBadge: {
-      justifyContent: "flex-start",
-    },
     greeting: {
       color: palette.textPrimary,
       fontSize: 28,
@@ -1016,19 +1005,6 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textSecondary,
       fontSize: 13,
       marginTop: spacing.xxs,
-    },
-    avatar: {
-      alignItems: "center",
-      backgroundColor: palette.surfaceElevated,
-      borderRadius: 20,
-      height: 40,
-      justifyContent: "center",
-      width: 40,
-    },
-    avatarLabel: {
-      color: palette.textPrimary,
-      fontSize: 12,
-      fontWeight: "800",
     },
     authCtaSection: {
       backgroundColor: palette.surface,

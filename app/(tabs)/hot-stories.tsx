@@ -1,21 +1,13 @@
 import { useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import {
-  DEFAULT_HOT_STORIES_ROLLOUT_FLAGS,
-  OPERATIONS_FLAGS,
-  readHotStoriesRolloutFlags,
-} from "@/src/config";
 import { useHotStoriesFeed } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { AudioService } from "@/src/services";
 import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
-
-const audioService = new AudioService();
 
 function formatWeekLabel(weekStartDate: string | null): string {
   if (!weekStartDate) {
@@ -77,85 +69,31 @@ function normalizeSubreddit(subreddit: string): string {
   return trimmed.toLowerCase().startsWith("r/") ? trimmed : `r/${trimmed}`;
 }
 
-interface HotStoriesRolloutState {
-  loading: boolean;
-  gr01Enabled: boolean;
-  gr10Enabled: boolean;
-  gr11Enabled: boolean;
-  hotStoriesEnabled: boolean;
-}
-
 export default function HotStoriesScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
-  const [rollout, setRollout] = useState<HotStoriesRolloutState>({
-    loading: true,
-    gr01Enabled: __DEV__ ? true : DEFAULT_HOT_STORIES_ROLLOUT_FLAGS.gr01Enabled,
-    gr10Enabled: __DEV__ ? true : DEFAULT_HOT_STORIES_ROLLOUT_FLAGS.gr10Enabled,
-    gr11Enabled: __DEV__ ? true : DEFAULT_HOT_STORIES_ROLLOUT_FLAGS.gr11Enabled,
-    hotStoriesEnabled: __DEV__,
-  });
 
   const isAdmin = useUserStore((state) => {
     const role = state.profile?.role;
     return role === "admin" || role === "owner";
   });
-  const hotStoriesFeatureFlags = useUserStore((state) => state.featureFlags);
 
   const { feed, cards, status, errorMessage, isFetching, hasPicks, lastSuccessfulFetchAt, refetch, retry } =
     useHotStoriesFeed();
 
-  const readRolloutConfig = useCallback(async () => {
-    const result = await audioService.getClientConfig();
-    if (result.error) {
-      setRollout((current) => ({
-        ...current,
-        loading: false,
-      }));
-      return;
-    }
-
-    const configMap = new Map<string, unknown>();
-    for (const entry of result.data.config) {
-      configMap.set(entry.key, entry.value);
-    }
-
-    const hotStoriesFlags = readHotStoriesRolloutFlags(configMap);
-    setRollout({
-      loading: false,
-      gr01Enabled: hotStoriesFlags.gr01Enabled,
-      gr10Enabled: hotStoriesFlags.gr10Enabled,
-      gr11Enabled: hotStoriesFlags.gr11Enabled,
-      hotStoriesEnabled: configMap.get(`feature:${OPERATIONS_FLAGS.hotStoriesEnabled}`) === true,
-    });
-  }, []);
-
-  const rolloutEnabled = rollout.hotStoriesEnabled;
-  const grReadyFromStore =
-    hotStoriesFeatureFlags.gr01Enabled && hotStoriesFeatureFlags.gr10Enabled && hotStoriesFeatureFlags.gr11Enabled;
-  const grReadyFromConfig = rollout.gr01Enabled && rollout.gr10Enabled && rollout.gr11Enabled;
-  const hotStoriesAutomationEnabled = rolloutEnabled && (grReadyFromStore || grReadyFromConfig);
+  const hotStoriesAutomationEnabled = feed?.canAutoRefresh ?? true;
 
   useEffect(() => {
-    void readRolloutConfig();
-  }, [readRolloutConfig]);
-
-  useEffect(() => {
-    if (!rollout.loading && hotStoriesAutomationEnabled) {
-      void refetch("mount");
-    }
-  }, [refetch, rollout.loading, hotStoriesAutomationEnabled]);
+    void refetch("mount");
+  }, [refetch]);
 
   useFocusEffect(
     useCallback(() => {
-      void readRolloutConfig();
-      if (hotStoriesAutomationEnabled) {
-        void refetch("focus");
-      }
-    }, [readRolloutConfig, refetch, hotStoriesAutomationEnabled])
+      void refetch("focus");
+    }, [refetch])
   );
 
   const weekStartLabel = formatWeekLabel(feed?.weekStartDate ?? null);
@@ -193,21 +131,12 @@ export default function HotStoriesScreen() {
         </View>
       </View>
 
-      {rollout.loading ? (
-        <View style={ui.card}>
-          <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={ui.bodyText}>Loading Hot Stories rollout settings...</Text>
-        </View>
-      ) : null}
-
-      {!rollout.loading && !hotStoriesAutomationEnabled ? (
+      {status !== "loading" && !hotStoriesAutomationEnabled ? (
         <View style={ui.placeholderCard}>
           <View style={ui.placeholderHeader}>
-            <Text style={ui.placeholderTitle}>Hot Stories is in rollout</Text>
+            <Text style={ui.placeholderTitle}>Hot Stories is temporarily paused</Text>
           </View>
-          <Text style={ui.bodyText}>
-            This feed is currently gated behind staged rollout flags and will automatically appear when enabled.
-          </Text>
+          <Text style={ui.bodyText}>This feed is currently disabled by an operational safety toggle.</Text>
         </View>
       ) : null}
 

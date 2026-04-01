@@ -14,12 +14,9 @@ export interface AudioSlice extends AudioState {
 
 export type BootstrapStatus = "idle" | "loading" | "ready" | "error";
 
-export interface FeatureFlagsState {
-  gr06Enabled: boolean;
-  gr07Enabled: boolean;
-  gr01Enabled: boolean;
-  gr10Enabled: boolean;
-  gr11Enabled: boolean;
+export interface SafetyTogglesState {
+  accountTabEnabled: boolean;
+  sessionDiagnosticsEnabled: boolean;
 }
 
 export type SignOutReason = "manual" | "forced_reauth" | "session_missing" | "unknown";
@@ -50,7 +47,7 @@ export interface UserSlice {
   bootstrapError: string | null;
   voicePreference: VoiceId;
   monetization: MonetizationState;
-  featureFlags: FeatureFlagsState;
+  safetyToggles: SafetyTogglesState;
   authDiagnostics: AuthDiagnosticsState;
   setUserSession: (params: { userId: string; isAnonymous: boolean; profile: UserProfile }) => void;
   clearUserSession: () => void;
@@ -58,7 +55,7 @@ export interface UserSlice {
   setVoicePreference: (voicePreference: VoiceId) => void;
   setMonetizationState: (monetization: MonetizationState) => void;
   setProfile: (profile: UserProfile) => void;
-  setFeatureFlags: (featureFlags: Partial<FeatureFlagsState>) => void;
+  setSafetyToggles: (toggles: Partial<SafetyTogglesState>) => void;
   setAuthGuidance: (message: string | null) => void;
   recordSessionRefreshOutcome: (outcome: { attempts: number; success: boolean }) => void;
   recordAuthFunnelEvent: (event: AuthFunnelEvent) => void;

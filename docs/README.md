@@ -14,9 +14,8 @@ docs/
 │
 ├── launch/               # Launch readiness execution docs
 │   ├── README.md         # Launch docs index and execution order
-│   ├── launch-readiness-master-guide.md
-│   ├── guides/           # Individual setup guides (RevenueCat, AdMob, Play, web, Resend)
-│   └── agent-stories/    # Copilot-executable implementation stories
+│   ├── guides/           # Human click-by-click launch setup
+│   └── agent-stories/    # Post-human coding-agent handoff prompt
 │
 ├── grant-spec.md         # Large grant-focused product expansion specification
 │
@@ -52,7 +51,7 @@ docs/
 
 ### Getting Started
 - [Launch Readiness Hub](./launch/README.md)
-- [Launch Readiness Master Guide](./launch/launch-readiness-master-guide.md)
+- [Human Click-by-Click Launch Guide](./launch/guides/human-click-by-click-launch-guide.md)
 - [Supabase Update Quickstart](./supabase/QUICKSTART.md)
 - [Supabase SMTP Auth Email Guide](./supabase/SMTP_AUTH_EMAIL_GUIDE.md)
 - [Grant Expansion Specification](./grant-spec.md)
@@ -80,13 +79,8 @@ docs/
 
 ### For Launch Operations
 - [Launch Readiness Hub](./launch/README.md)
-- [Master Launch Plan](./launch/launch-readiness-master-guide.md)
-- [RevenueCat Production Setup](./launch/guides/revenuecat-production-setup.md)
-- [AdMob Production Setup](./launch/guides/admob-production-setup.md)
-- [Play Store Release Guide](./launch/guides/play-store-application-and-release-guide.md)
-- [Website Deployment Guide](./launch/guides/website-deployment-guide.md)
-- [Resend + Supabase SMTP Guide](./launch/guides/resend-domain-and-supabase-smtp-guide.md)
-- [Copilot Agent Stories](./launch/agent-stories/README.md)
+- [Human Click-by-Click Launch Guide](./launch/guides/human-click-by-click-launch-guide.md)
+- [Agent Handoff Prompt](./launch/agent-stories/master-post-human-handoff-prompt.md)
 
 ## What's Documented
 
@@ -127,12 +121,8 @@ Operational documentation for safe Supabase updates including:
 
 ### Launch Readiness
 Operational launch documentation including:
-- End-to-end app store readiness planning
-- RevenueCat and AdMob production setup checklists
-- Play Store release and compliance execution
-- Website and legal URL deployment guidance
-- Resend domain and SMTP production setup
-- Copilot-executable launch implementation stories
+- Human click-by-click setup across required dashboards
+- Post-human coding-agent handoff prompt
 
 ## Contributing to Docs
 

@@ -2,7 +2,6 @@ import { useMemo, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { OPERATIONS_FLAGS } from "@/src/config";
 import { AdminService } from "@/src/services";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
@@ -343,20 +342,6 @@ export default function AdminScreen() {
           }}
         >
           <Text style={ui.secondaryButtonText}>Reset Manual Picks Template</Text>
-        </Pressable>
-        <Pressable
-          style={ui.secondaryButton}
-          onPress={() =>
-            void run(async () => {
-              const result = await adminService.updateFeatureFlag({ key: OPERATIONS_FLAGS.hotStoriesEnabled, enabled: true });
-              if (result.error) {
-                throw new Error(result.error.detail ?? result.error.title);
-              }
-              setStatusMessage("Feature flag updated.");
-            })
-          }
-        >
-          <Text style={ui.secondaryButtonText}>Enable Hot Stories</Text>
         </Pressable>
         <Pressable
           style={[styles.buttonDanger, !isOwner ? styles.disabled : null]}

@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-import { getConfigValue, getFeatureFlagValue } from "../_shared/config.ts";
+import { getConfigValue } from "../_shared/config.ts";
 import { requireAnonymousDeviceId, requireAuthContext, type AuthContext } from "../_shared/auth.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
@@ -55,7 +55,6 @@ interface ActorIdentity {
   anonymousDeviceId: string | null;
 }
 
-const FEATURE_FLAG_KEY = "feature.gr_03.enabled";
 const DEFAULT_COOLDOWN_SECONDS = 120;
 const DEFAULT_FREQUENCY_CAP = 1;
 const DEFAULT_DAILY_CAP = 8;
@@ -329,7 +328,6 @@ Deno.serve(async (request) => {
     return planTier;
   }
 
-  const featureEnabled = await getFeatureFlagValue(authContext.serviceClient, FEATURE_FLAG_KEY, false);
   const prerollEnabledRaw = await getConfigValue<unknown>(authContext.serviceClient, "preroll_enabled", true);
   const frequencyCapRaw = await getConfigValue<unknown>(
     authContext.serviceClient,
@@ -351,7 +349,7 @@ Deno.serve(async (request) => {
     timeoutMs: parsePositiveInt(timeoutMsRaw, DEFAULT_TIMEOUT_MS),
   };
 
-  if (!featureEnabled || !parseBoolean(prerollEnabledRaw, true)) {
+  if (!parseBoolean(prerollEnabledRaw, true)) {
     return json(
       buildDecisionResponse({
         requestId: canonicalRequestId,

@@ -39,7 +39,7 @@ interface VoiceOptionConfig {
 type ExpoAudioModule = typeof import("expo-audio");
 type AudioPlayer = import("expo-audio").AudioPlayer;
 type PlayerSubscription = { remove: () => void };
-type PreviewStopReason = "toggle-stop" | "replace-preview" | "playback-error" | "unmount";
+type PreviewStopReason = "toggle-stop" | "replace-preview" | "playback-error" | "playback-finished" | "unmount";
 
 const EXPO_AUDIO_UNAVAILABLE_PREFIX = "expo-audio native module is unavailable in this app binary.";
 
@@ -134,19 +134,15 @@ function loadExpoAudioModule(): LoadedExpoAudioModule {
   }
 }
 
-function clearPreviewPlayer(
+function detachPreviewPlayer(
   playerRef: { current: AudioPlayer | null },
   subscriptionRef: { current: PlayerSubscription | null }
-): void {
-  if (subscriptionRef.current) {
-    subscriptionRef.current.remove();
-    subscriptionRef.current = null;
-  }
-
-  if (playerRef.current) {
-    playerRef.current.remove();
-    playerRef.current = null;
-  }
+): { player: AudioPlayer | null; subscription: PlayerSubscription | null } {
+  const player = playerRef.current;
+  const subscription = subscriptionRef.current;
+  playerRef.current = null;
+  subscriptionRef.current = null;
+  return { player, subscription };
 }
 
 export default function SettingsScreen() {
@@ -258,18 +254,60 @@ export default function SettingsScreen() {
     setActivePreviewVoice(voice);
   }, []);
 
-  const cleanupPreviewResources = useCallback((reason: string, metadata?: Record<string, unknown>): void => {
+  const cleanupPreviewResources = useCallback(async (reason: string, metadata?: Record<string, unknown>): Promise<void> => {
+    const { player, subscription } = detachPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
     logger.debug("settings.voice-preview.cleanup", {
       reason,
-      hasPlayer: previewPlayerRef.current !== null,
-      hasSubscription: previewStatusSubscriptionRef.current !== null,
+      hasPlayer: player !== null,
+      hasSubscription: subscription !== null,
       ...metadata,
     });
-    clearPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
+
+    if (subscription) {
+      subscription.remove();
+    }
+
+    if (!player) {
+      return;
+    }
+
+    try {
+      if (player.playing) {
+        player.pause();
+      }
+    } catch (error) {
+      logger.warn("settings.voice-preview.pause-failed", {
+        reason,
+        ...metadata,
+        error: error instanceof Error ? error.message : "Unknown pause error",
+      });
+    }
+
+    try {
+      if (player.currentStatus.isLoaded && player.currentStatus.currentTime > 0) {
+        await player.seekTo(0);
+      }
+    } catch (error) {
+      logger.warn("settings.voice-preview.seek-failed", {
+        reason,
+        ...metadata,
+        error: error instanceof Error ? error.message : "Unknown seek error",
+      });
+    }
+
+    try {
+      player.remove();
+    } catch (error) {
+      logger.warn("settings.voice-preview.remove-failed", {
+        reason,
+        ...metadata,
+        error: error instanceof Error ? error.message : "Unknown remove error",
+      });
+    }
   }, []);
 
   const stopVoicePreview = useCallback(
-    (reason: PreviewStopReason): void => {
+    async (reason: PreviewStopReason): Promise<void> => {
       const lifecycleId = ++previewLifecycleIdRef.current;
       logger.debug("settings.voice-preview.stop-request", {
         reason,
@@ -277,16 +315,16 @@ export default function SettingsScreen() {
         activeVoice: activePreviewVoiceRef.current,
         loadingVoice: previewLoadingVoiceRef.current,
       });
-      cleanupPreviewResources("stop-request", { reason, lifecycleId });
       setPreviewLoadingVoiceState(null);
       setActivePreviewVoiceState(null);
+      await cleanupPreviewResources("stop-request", { reason, lifecycleId });
     },
     [cleanupPreviewResources, setActivePreviewVoiceState, setPreviewLoadingVoiceState]
   );
 
   useEffect(() => {
     return () => {
-      stopVoicePreview("unmount");
+      void stopVoicePreview("unmount");
     };
   }, [stopVoicePreview]);
 
@@ -350,22 +388,22 @@ export default function SettingsScreen() {
     }
 
     if (currentActiveVoice === voiceOption.id || currentLoadingVoice === voiceOption.id) {
-      stopVoicePreview("toggle-stop");
+      await stopVoicePreview("toggle-stop");
       return;
     }
 
     if (currentActiveVoice !== null || currentLoadingVoice !== null || previewPlayerRef.current !== null) {
-      stopVoicePreview("replace-preview");
+      await stopVoicePreview("replace-preview");
     }
 
     const lifecycleId = ++previewLifecycleIdRef.current;
     setPreviewLoadingVoiceState(voiceOption.id);
-    setActivePreviewVoiceState(voiceOption.id);
+    setActivePreviewVoiceState(null);
 
     const loaded = loadExpoAudioModule();
-    if (!loaded.module) {
-      logger.warn("settings.voice-preview.audio-module-unavailable", {
-        voiceId: voiceOption.id,
+      if (!loaded.module) {
+        logger.warn("settings.voice-preview.audio-module-unavailable", {
+          voiceId: voiceOption.id,
         lifecycleId,
         reason: loaded.reason ?? "Unknown expo-audio module load failure.",
       });
@@ -411,12 +449,7 @@ export default function SettingsScreen() {
             return;
           }
 
-          cleanupPreviewResources("playback-finished", {
-            voiceId: voiceOption.id,
-            lifecycleId,
-          });
-          setPreviewLoadingVoiceState(null);
-          setActivePreviewVoiceState(null);
+          void stopVoicePreview("playback-finished");
         }
       });
 
@@ -435,6 +468,7 @@ export default function SettingsScreen() {
       previewPlayerRef.current = player;
       previewStatusSubscriptionRef.current = statusSubscription;
       setPreviewLoadingVoiceState(null);
+      setActivePreviewVoiceState(voiceOption.id);
       player.play();
       logger.debug("settings.voice-preview.load-success", {
         voiceId: voiceOption.id,
@@ -451,9 +485,9 @@ export default function SettingsScreen() {
       }
 
       setPreviewError(toVoicePreviewErrorMessage(error));
-      stopVoicePreview("playback-error");
+      await stopVoicePreview("playback-error");
     }
-  }, [cleanupPreviewResources, setActivePreviewVoiceState, setPreviewLoadingVoiceState, stopVoicePreview]);
+  }, [setActivePreviewVoiceState, setPreviewLoadingVoiceState, stopVoicePreview]);
 
   return (
     <ScrollView
@@ -479,7 +513,7 @@ export default function SettingsScreen() {
               <Pressable
                 style={[ui.primaryButton, styles.accountActionButton]}
                 onPress={() => {
-                  router.push("/account");
+                  router.push("/(tabs)/account");
                 }}
               >
                 <Text style={ui.primaryButtonText}>Sign In</Text>
@@ -487,7 +521,7 @@ export default function SettingsScreen() {
               <Pressable
                 style={[ui.secondaryButton, styles.accountActionButton, styles.accountSecondaryButton]}
                 onPress={() => {
-                  router.push("/account");
+                  router.push("/(tabs)/account");
                 }}
               >
                 <Text style={ui.secondaryButtonText}>Create Account</Text>
@@ -500,7 +534,7 @@ export default function SettingsScreen() {
             <Pressable
               style={ui.secondaryButton}
               onPress={() => {
-                router.push("/account");
+                router.push("/(tabs)/account");
               }}
             >
               <Text style={ui.secondaryButtonText}>Open Account</Text>
@@ -520,8 +554,8 @@ export default function SettingsScreen() {
             const isPreviewActive = activePreviewVoice === voice.id;
             const isCurrentPreviewVoice = isPreviewLoading || isPreviewActive;
             const isLockedForAnonymous = isAnonymous && voice.isPremium;
-            const isPreviewDisabled = voice.sampleAsset === null || (previewLoadingVoice !== null && !isCurrentPreviewVoice);
-            const previewButtonLabel = isCurrentPreviewVoice ? "Stop" : "Play";
+            const isPreviewDisabled = voice.sampleAsset === null;
+            const previewButtonLabel = isPreviewLoading ? "Loading..." : isCurrentPreviewVoice ? "Stop" : "Play";
             return (
             <View
               key={voice.id}

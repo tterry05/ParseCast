@@ -1,6 +1,6 @@
 import { useCallback, useEffect } from "react";
 
-import { HOT_STORIES_ROLLOUT_FLAGS, toClientFeatureConfigKey } from "@/src/config";
+import { readClientConfigToggles } from "@/src/config";
 import { AudioService, CaptchaService, ProfileService, isCaptchaInitializationFailureMessage } from "@/src/services";
 import { useUserStore } from "@/src/store";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -110,7 +110,7 @@ export function useBootstrap(): BootstrapState {
   const setAuthGuidance = useUserStore((state) => state.setAuthGuidance);
   const recordSessionRefreshOutcome = useUserStore((state) => state.recordSessionRefreshOutcome);
   const setLastSignOutReason = useUserStore((state) => state.setLastSignOutReason);
-  const setFeatureFlags = useUserStore((state) => state.setFeatureFlags);
+  const setSafetyToggles = useUserStore((state) => state.setSafetyToggles);
   const captchaEnabled = captchaService.isEnabled();
 
   useEffect(() => {
@@ -193,14 +193,11 @@ export function useBootstrap(): BootstrapState {
           for (const entry of configResult.data.config) {
             configMap.set(entry.key, entry.value);
           }
+          const toggles = readClientConfigToggles(configMap);
 
-          setFeatureFlags({
-            gr01Enabled:
-              configMap.get(toClientFeatureConfigKey(HOT_STORIES_ROLLOUT_FLAGS.gr01Enabled)) === true,
-            gr10Enabled:
-              configMap.get(toClientFeatureConfigKey(HOT_STORIES_ROLLOUT_FLAGS.gr10Enabled)) === true,
-            gr11Enabled:
-              configMap.get(toClientFeatureConfigKey(HOT_STORIES_ROLLOUT_FLAGS.gr11Enabled)) === true,
+          setSafetyToggles({
+            accountTabEnabled: toggles.accountTabEnabled,
+            sessionDiagnosticsEnabled: toggles.sessionDiagnosticsEnabled,
           });
         } else {
           logger.warn("bootstrap.config.fetch.failed", {
@@ -248,7 +245,7 @@ export function useBootstrap(): BootstrapState {
     recordSessionRefreshOutcome,
     setAuthGuidance,
     setBootstrapStatus,
-    setFeatureFlags,
+    setSafetyToggles,
     setLastSignOutReason,
     setUserSession,
   ]);

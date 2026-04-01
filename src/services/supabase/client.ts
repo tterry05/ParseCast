@@ -2,16 +2,34 @@ import "react-native-url-polyfill/auto";
 
 import { createClient } from "@supabase/supabase-js";
 
-import { hasSupabaseClientConfig, runtimeConfig } from "@/src/config/runtime";
+import { runtimeConfig } from "@/src/config/runtime";
 
-const FALLBACK_SUPABASE_URL = "https://placeholder.supabase.co";
-const FALLBACK_SUPABASE_ANON_KEY = "placeholder-anon-key";
+function requireSupabaseClientConfig(): { supabaseUrl: string; supabaseAnonKey: string } {
+  const missingEnvKeys: string[] = [];
 
-const configuredSupabaseClient = hasSupabaseClientConfig();
-const resolvedSupabaseUrl = configuredSupabaseClient ? runtimeConfig.supabaseUrl : FALLBACK_SUPABASE_URL;
-const resolvedSupabaseAnonKey = configuredSupabaseClient ? runtimeConfig.supabaseAnonKey : FALLBACK_SUPABASE_ANON_KEY;
+  if (runtimeConfig.supabaseUrl.length === 0) {
+    missingEnvKeys.push("EXPO_PUBLIC_SUPABASE_URL");
+  }
 
-export const supabase = createClient(resolvedSupabaseUrl, resolvedSupabaseAnonKey, {
+  if (runtimeConfig.supabaseAnonKey.length === 0) {
+    missingEnvKeys.push("EXPO_PUBLIC_SUPABASE_ANON_KEY");
+  }
+
+  if (missingEnvKeys.length > 0) {
+    throw new Error(
+      `Supabase client is not configured. Missing environment variable${missingEnvKeys.length === 1 ? "" : "s"}: ${missingEnvKeys.join(", ")}.`
+    );
+  }
+
+  return {
+    supabaseUrl: runtimeConfig.supabaseUrl,
+    supabaseAnonKey: runtimeConfig.supabaseAnonKey,
+  };
+}
+
+const { supabaseUrl, supabaseAnonKey } = requireSupabaseClientConfig();
+
+export const supabase = createClient(supabaseUrl, supabaseAnonKey, {
   auth: {
     autoRefreshToken: true,
     persistSession: true,

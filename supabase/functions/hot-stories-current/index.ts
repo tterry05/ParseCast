@@ -31,16 +31,9 @@ interface RemoteConfigRow {
   value: unknown;
 }
 
-interface FeatureFlagRow {
-  key: string;
-  enabled: boolean;
-}
-
 const HOT_STORIES_REFRESH_HOURS_KEY = "hot_stories_refresh_hours";
 const HOT_STORIES_STALE_AFTER_HOURS_KEY = "hot_stories_stale_after_hours";
-const HOT_STORIES_ENABLED_FLAG_KEY = "hot_stories_enabled";
-const HOT_STORIES_GR01_FLAG_KEY = "feature.gr_01.enabled";
-const HOT_STORIES_GR11_FLAG_KEY = "feature.gr_11.enabled";
+const HOT_STORIES_ENABLED_CONFIG_KEY = "hot_stories_enabled";
 
 const DEFAULT_REFRESH_INTERVAL_HOURS = 72;
 const DEFAULT_STALE_AFTER_HOURS = 96;
@@ -101,7 +94,7 @@ Deno.serve(async (request) => {
     return authContext;
   }
 
-  const [storiesResult, refreshStateResult, configResult, flagsResult] = await Promise.all([
+  const [storiesResult, refreshStateResult, configResult] = await Promise.all([
     authContext.serviceClient
       .from("weekly_hot_stories_current")
       .select("*")
@@ -115,11 +108,7 @@ Deno.serve(async (request) => {
     authContext.serviceClient
       .from("remote_config")
       .select("key, value")
-      .in("key", [HOT_STORIES_REFRESH_HOURS_KEY, HOT_STORIES_STALE_AFTER_HOURS_KEY]),
-    authContext.serviceClient
-      .from("feature_flags")
-      .select("key, enabled")
-      .in("key", [HOT_STORIES_ENABLED_FLAG_KEY, HOT_STORIES_GR01_FLAG_KEY, HOT_STORIES_GR11_FLAG_KEY]),
+      .in("key", [HOT_STORIES_ENABLED_CONFIG_KEY, HOT_STORIES_REFRESH_HOURS_KEY, HOT_STORIES_STALE_AFTER_HOURS_KEY]),
   ]);
 
   if (storiesResult.error) {
@@ -152,29 +141,13 @@ Deno.serve(async (request) => {
     });
   }
 
-  if (flagsResult.error) {
-    return problem({
-      type: "urn:parsecast:problems:hot-stories-flags-query-failed",
-      title: "Hot stories flags query failed",
-      status: 500,
-      detail: flagsResult.error.message,
-      instance: `urn:parsecast:req:${requestId}`,
-    });
-  }
-
   const rows = (storiesResult.data ?? []) as HotStoryRow[];
   const refreshState = refreshStateResult.data ?? null;
   const configRows = (configResult.data ?? []) as RemoteConfigRow[];
-  const featureFlagRows = (flagsResult.data ?? []) as FeatureFlagRow[];
 
   const configMap = new Map<string, unknown>();
   for (const row of configRows) {
     configMap.set(row.key, row.value);
-  }
-
-  const featureFlagMap = new Map<string, boolean>();
-  for (const row of featureFlagRows) {
-    featureFlagMap.set(row.key, row.enabled);
   }
 
   const refreshIntervalHours = parseBoundedInteger(
@@ -195,10 +168,7 @@ Deno.serve(async (request) => {
     rows[0]?.generated_at ?? rows[0]?.published_at ?? refreshState?.last_successful_run_at ?? null;
   const feedAgeHours = toAgeHours(feedGeneratedAt, Date.now());
   const fallbackFeedAgeHours = mode === "degraded" ? feedAgeHours : null;
-  const canAutoRefresh =
-    (featureFlagMap.get(HOT_STORIES_ENABLED_FLAG_KEY) ?? false) &&
-    (featureFlagMap.get(HOT_STORIES_GR01_FLAG_KEY) ?? false) &&
-    (featureFlagMap.get(HOT_STORIES_GR11_FLAG_KEY) ?? false);
+  const canAutoRefresh = configMap.get(HOT_STORIES_ENABLED_CONFIG_KEY) === true;
 
   const picks = rows.map((row, index) => ({
     rank: Number.isInteger(row.rank) ? row.rank : index + 1,

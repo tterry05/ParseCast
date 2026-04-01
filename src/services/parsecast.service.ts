@@ -26,7 +26,6 @@ import type {
   VoiceId,
 } from "@/src/types";
 import type { FunctionInvokeOptions, User } from "@supabase/supabase-js";
-import type { FeatureFlagKey } from "@/src/config";
 import { runtimeConfig } from "@/src/config/runtime";
 import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.service";
 import { supabase } from "@/src/services/supabase";
@@ -1501,7 +1500,7 @@ export class ProfileService implements IProfileService {
 
       if (!error) {
         failureReason = "Auth session missing.";
-        logProfileService("warn", "repairSession.attempt.missingSession", {
+        logProfileService("info", "repairSession.attempt.missingSession", {
           attempt: attempts,
         });
       } else {
@@ -1822,7 +1821,6 @@ export interface ILibraryService {
 
 export interface IAdminService {
   updateConfig(payload: { key: string; value: unknown }): Promise<ApiResult<AdminOperationResponse>>;
-  updateFeatureFlag(payload: { key: FeatureFlagKey; enabled: boolean }): Promise<ApiResult<AdminOperationResponse>>;
   runCurationNow(payload?: { dryRun?: boolean }): Promise<ApiResult<AdminOperationResponse>>;
   publishCuration(payload: PublishCurationRequest): Promise<ApiResult<AdminOperationResponse>>;
   validateManualPicksPayload(payloadText: string): { picks: AdminManualPickInput[] };
@@ -1955,10 +1953,6 @@ async function invokeAdminEndpoint<TPayload extends object>(
 export class AdminService implements IAdminService {
   updateConfig(payload: { key: string; value: unknown }): Promise<ApiResult<AdminOperationResponse>> {
     return invokeAdminEndpoint("admin-config-update", payload);
-  }
-
-  updateFeatureFlag(payload: { key: FeatureFlagKey; enabled: boolean }): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-feature-flag-update", payload);
   }
 
   runCurationNow(payload: { dryRun?: boolean } = {}): Promise<ApiResult<AdminOperationResponse>> {

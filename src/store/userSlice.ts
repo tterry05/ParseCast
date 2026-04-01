@@ -1,5 +1,6 @@
 import type { StateCreator } from "zustand";
 
+import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 
 const defaultMonetizationState = {
@@ -52,12 +53,9 @@ const defaultUserState = {
   bootstrapError: null,
   voicePreference: "Puck",
   monetization: defaultMonetizationState,
-  featureFlags: {
-    gr06Enabled: __DEV__,
-    gr07Enabled: __DEV__,
-    gr01Enabled: __DEV__,
-    gr10Enabled: __DEV__,
-    gr11Enabled: __DEV__,
+  safetyToggles: {
+    accountTabEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.accountTabEnabled,
+    sessionDiagnosticsEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.sessionDiagnosticsEnabled,
   },
   authDiagnostics: {
     refresh: {
@@ -123,11 +121,11 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
       },
     }));
   },
-  setFeatureFlags: (featureFlags) => {
+  setSafetyToggles: (toggles) => {
     set((state) => ({
-      featureFlags: {
-        ...state.featureFlags,
-        ...featureFlags,
+      safetyToggles: {
+        ...state.safetyToggles,
+        ...toggles,
       },
     }));
   },

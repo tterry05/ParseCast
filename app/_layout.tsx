@@ -8,6 +8,7 @@ import { SafeAreaProvider } from "react-native-safe-area-context";
 
 import { BootstrapGate } from "@/src/features/bootstrap/components/BootstrapGate";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { ensureReactNativeVersionCompat } from "@/src/utils/react-native-version-compat";
 
 export { ErrorBoundary } from "expo-router";
 
@@ -16,6 +17,7 @@ export const unstable_settings = {
 };
 
 void SplashScreen.preventAutoHideAsync();
+ensureReactNativeVersionCompat();
 
 export default function RootLayout() {
   return <RootLayoutNav />;

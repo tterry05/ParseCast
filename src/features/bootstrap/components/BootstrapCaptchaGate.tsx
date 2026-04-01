@@ -118,6 +118,7 @@ export function BootstrapCaptchaGate({
         baseUrl={runtimeConfig.hcaptchaBaseUrl || "https://hcaptcha.com"}
         size="invisible"
         languageCode="en"
+        useSafeAreaView={false}
         onMessage={handleMessage}
       />
     </View>
