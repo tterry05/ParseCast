@@ -89,7 +89,18 @@ export default function PlayerScreen() {
             {toSubredditLabel(episode?.subreddit)}
           </Text>
           {playbackMessage ? <Text style={styles.playbackMessage}>{playbackMessage}</Text> : null}
-          {audioError ? <Text style={styles.errorMessage}>{audioError}</Text> : null}
+          {audioError ? (
+            <View style={styles.errorBlock}>
+              <Text style={styles.errorMessage}>{audioError}</Text>
+              <Pressable
+                accessibilityRole="button"
+                style={styles.errorRecoveryButton}
+                onPress={() => router.back()}
+              >
+                <Text style={styles.errorRecoveryButtonText}>Go Back</Text>
+              </Pressable>
+            </View>
+          ) : null}
         </View>
 
         {/* Progress */}
@@ -190,9 +201,26 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textSecondary,
     },
     errorMessage: {
-      marginTop: spacing.xs,
       fontSize: 14,
       color: "#ff5f56",
+    },
+    errorBlock: {
+      marginTop: spacing.sm,
+      gap: spacing.xs,
+    },
+    errorRecoveryButton: {
+      alignSelf: "flex-start",
+      borderColor: palette.border,
+      borderRadius: 9999,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    errorRecoveryButtonText: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: "600",
+      textTransform: "uppercase",
     },
     progressContainer: {
       marginBottom: spacing.xl,

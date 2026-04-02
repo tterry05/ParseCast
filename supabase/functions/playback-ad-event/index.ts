@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
 import { getConfigValue } from "../_shared/config.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 type PlaybackAdEventName =
@@ -123,7 +124,9 @@ function normalizeRewardQuota(row: RewardQuotaRpcRow | null): { rewardApplied: b
   };
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("playback-ad-event", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;
@@ -223,7 +226,7 @@ Deno.serve(async (request) => {
     const canonicalRewardRequestId = rewardRequestId ?? canonicalRequestId;
     const configuredRewardChars = Math.max(
       1,
-      Math.round(await getConfigValue<number>(authContext.serviceClient, "ad_reward_char_increment", 8000))
+      Math.round(await getConfigValue<number>(authContext.serviceClient, "ad_reward_char_increment", 5000))
     );
     const resolvedRewardChars = rewardChars ?? configuredRewardChars;
 

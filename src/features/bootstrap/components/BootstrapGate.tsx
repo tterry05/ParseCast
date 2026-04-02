@@ -1,5 +1,5 @@
 import type { PropsWithChildren } from "react";
-import { ActivityIndicator, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { BootstrapCaptchaGate } from "@/src/features/bootstrap/components/BootstrapCaptchaGate";
 import { useCaptchaGate } from "@/src/features/bootstrap/hooks/useCaptchaGate";
@@ -22,6 +22,20 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
   const refreshDiagnostics = useUserStore((state) => state.authDiagnostics.refresh);
   const showSessionGuidance = sessionDiagnosticsEnabled && authGuidance && authGuidance.length > 0;
   const showCaptchaGate = captchaEnabled && captchaGate.enabled && !captchaGate.completed;
+  const handleRetryBootstrap = () => {
+    if (captchaEnabled) {
+      if (captchaGate.token) {
+        bootstrapWithCaptcha(captchaGate.token);
+        return;
+      }
+
+      captchaGate.clearError();
+      captchaGate.startChallenge();
+      return;
+    }
+
+    bootstrapWithCaptcha(null);
+  };
 
   return (
     <View style={styles.container}>
@@ -74,6 +88,13 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
             <Text style={[styles.guidanceText, { color: palette.textSecondary }]}>
               Please try again. If this keeps happening, close and reopen the app.
             </Text>
+            <Pressable
+              accessibilityRole="button"
+              style={[styles.retryButton, { backgroundColor: palette.accent }]}
+              onPress={handleRetryBootstrap}
+            >
+              <Text style={styles.retryButtonLabel}>Retry</Text>
+            </Pressable>
           </View>
         </View>
       ) : null}
@@ -126,6 +147,19 @@ const styles = StyleSheet.create({
   guidanceText: {
     fontSize: 14,
     textAlign: "center",
+  },
+  retryButton: {
+    alignItems: "center",
+    borderRadius: 9999,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: spacing.lg,
+  },
+  retryButtonLabel: {
+    color: "#000000",
+    fontSize: 15,
+    fontWeight: "700",
+    textTransform: "uppercase",
   },
   sessionCard: {
     borderRadius: 14,

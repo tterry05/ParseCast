@@ -216,7 +216,7 @@ export default function AccountScreen() {
       <View style={ui.card}>
         <Text style={ui.sectionTitle}>Navigation</Text>
         <Text style={ui.bodyText}>Return to Settings at any time to update voice and membership controls.</Text>
-        <Pressable style={ui.secondaryButton} onPress={() => router.push("/settings")}>
+        <Pressable style={ui.secondaryButton} onPress={() => router.push("/(tabs)/settings")}>
           <Text style={ui.secondaryButtonText}>Open Settings</Text>
         </Pressable>
       </View>

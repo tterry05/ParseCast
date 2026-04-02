@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAuthContext } from "../_shared/auth.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface HotStoryRow {
@@ -72,7 +73,9 @@ function toAgeHours(timestamp: string | null, nowMs: number): number | null {
   return Math.round((deltaMs / 3_600_000) * 10) / 10;
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("hot-stories-current", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

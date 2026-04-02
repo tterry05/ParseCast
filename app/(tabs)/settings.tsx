@@ -158,6 +158,12 @@ export default function SettingsScreen() {
   const setMonetizationState = useUserStore((state) => state.setMonetizationState);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountRouteAvailable = accountTabEnabled || __DEV__;
+  const accountRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
+  const accountPrimaryActionLabel = accountRouteAvailable ? "Sign In" : "Open Settings";
+  const accountSecondaryActionLabel = accountRouteAvailable ? "Create Account" : "Open Settings";
+  const accountManageActionLabel = accountRouteAvailable ? "Open Account" : "Open Settings";
 
   const adPlacement = getAdPlacementConfig();
   const platform: "ios" | "android" = process.env.EXPO_OS === "ios" ? "ios" : "android";
@@ -225,7 +231,7 @@ export default function SettingsScreen() {
       { label: "Session", value: isAnonymous ? "Anonymous" : "Signed in" },
       { label: "Current Tier", value: monetization.planTier.toUpperCase() },
       {
-        label: "Daily Quota",
+        label: "Character Budget",
         value: quotaSnapshot
           ? `${quotaSnapshot.charsUsedToday.toLocaleString()} / ${quotaSnapshot.totalBudgetChars.toLocaleString()} chars used`
           : "Profile unavailable",
@@ -513,18 +519,18 @@ export default function SettingsScreen() {
               <Pressable
                 style={[ui.primaryButton, styles.accountActionButton]}
                 onPress={() => {
-                  router.push("/(tabs)/account");
+                  router.push(accountRoute);
                 }}
               >
-                <Text style={ui.primaryButtonText}>Sign In</Text>
+                <Text style={ui.primaryButtonText}>{accountPrimaryActionLabel}</Text>
               </Pressable>
               <Pressable
                 style={[ui.secondaryButton, styles.accountActionButton, styles.accountSecondaryButton]}
                 onPress={() => {
-                  router.push("/(tabs)/account");
+                  router.push(accountRoute);
                 }}
               >
-                <Text style={ui.secondaryButtonText}>Create Account</Text>
+                <Text style={ui.secondaryButtonText}>{accountSecondaryActionLabel}</Text>
               </Pressable>
             </View>
           </>
@@ -534,10 +540,10 @@ export default function SettingsScreen() {
             <Pressable
               style={ui.secondaryButton}
               onPress={() => {
-                router.push("/(tabs)/account");
+                router.push(accountRoute);
               }}
             >
-              <Text style={ui.secondaryButtonText}>Open Account</Text>
+              <Text style={ui.secondaryButtonText}>{accountManageActionLabel}</Text>
             </Pressable>
           </>
         )}

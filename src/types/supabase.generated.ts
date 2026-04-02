@@ -14,6 +14,63 @@ export type Database = {
   }
   public: {
     Tables: {
+      ad_reward_events: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          ad_network: string | null
+          ad_unit_id: string | null
+          anonymous_device_id: string | null
+          created_at: string
+          id: string
+          placement: string | null
+          request_id: string
+          reward_chars: number
+          user_id: string | null
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          ad_network?: string | null
+          ad_unit_id?: string | null
+          anonymous_device_id?: string | null
+          created_at?: string
+          id?: string
+          placement?: string | null
+          request_id: string
+          reward_chars: number
+          user_id?: string | null
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          ad_network?: string | null
+          ad_unit_id?: string | null
+          anonymous_device_id?: string | null
+          created_at?: string
+          id?: string
+          placement?: string | null
+          request_id?: string
+          reward_chars?: number
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "ad_reward_events_anonymous_device_id_fkey"
+            columns: ["anonymous_device_id"]
+            isOneToOne: false
+            referencedRelation: "anonymous_usage_counters"
+            referencedColumns: ["device_id"]
+          },
+          {
+            foreignKeyName: "ad_reward_events_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       admin_allowlist: {
         Row: {
           created_at: string
@@ -126,8 +183,71 @@ export type Database = {
           },
         ]
       }
+      anonymous_character_usage_ledger: {
+        Row: {
+          ad_reward_chars: number
+          allowed: boolean
+          char_limit: number
+          chars_used_today: number
+          counted_as_usage: boolean
+          created_at: string
+          denial_reason: string | null
+          device_id: string
+          id: string
+          input_chars: number
+          is_cache_hit: boolean
+          reddit_url_hash: string
+          remaining: number
+          request_id: string
+          total_budget: number
+        }
+        Insert: {
+          ad_reward_chars: number
+          allowed: boolean
+          char_limit: number
+          chars_used_today: number
+          counted_as_usage?: boolean
+          created_at?: string
+          denial_reason?: string | null
+          device_id: string
+          id?: string
+          input_chars: number
+          is_cache_hit?: boolean
+          reddit_url_hash: string
+          remaining: number
+          request_id: string
+          total_budget: number
+        }
+        Update: {
+          ad_reward_chars?: number
+          allowed?: boolean
+          char_limit?: number
+          chars_used_today?: number
+          counted_as_usage?: boolean
+          created_at?: string
+          denial_reason?: string | null
+          device_id?: string
+          id?: string
+          input_chars?: number
+          is_cache_hit?: boolean
+          reddit_url_hash?: string
+          remaining?: number
+          request_id?: string
+          total_budget?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "anonymous_character_usage_ledger_device_id_fkey"
+            columns: ["device_id"]
+            isOneToOne: false
+            referencedRelation: "anonymous_usage_counters"
+            referencedColumns: ["device_id"]
+          },
+        ]
+      }
       anonymous_generation_events: {
         Row: {
+          cache_provenance: string
           cache_result: string
           created_at: string
           device_id: string
@@ -137,8 +257,10 @@ export type Database = {
           model_used: string | null
           reddit_url_hash: string
           request_id: string | null
+          storage_tier: string
         }
         Insert: {
+          cache_provenance?: string
           cache_result: string
           created_at?: string
           device_id: string
@@ -148,8 +270,10 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash: string
           request_id?: string | null
+          storage_tier?: string
         }
         Update: {
+          cache_provenance?: string
           cache_result?: string
           created_at?: string
           device_id?: string
@@ -159,6 +283,7 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash?: string
           request_id?: string | null
+          storage_tier?: string
         }
         Relationships: [
           {
@@ -225,7 +350,11 @@ export type Database = {
       }
       anonymous_usage_counters: {
         Row: {
+          ad_reward_chars: number
+          ad_reward_counter: number
           created_at: string
+          daily_char_limit: number
+          daily_chars_used: number
           daily_count: number
           daily_limit: number
           device_id: string
@@ -233,7 +362,11 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          ad_reward_chars?: number
+          ad_reward_counter?: number
           created_at?: string
+          daily_char_limit?: number
+          daily_chars_used?: number
           daily_count?: number
           daily_limit?: number
           device_id: string
@@ -241,7 +374,11 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ad_reward_chars?: number
+          ad_reward_counter?: number
           created_at?: string
+          daily_char_limit?: number
+          daily_chars_used?: number
           daily_count?: number
           daily_limit?: number
           device_id?: string
@@ -305,30 +442,39 @@ export type Database = {
           created_at: string
           diagnostics: Json
           dry_run: boolean
+          failure_category: string | null
           finished_at: string | null
           id: string
+          retry_count: number
           started_at: string
           status: string
+          trigger_source: string
           triggered_by: string | null
         }
         Insert: {
           created_at?: string
           diagnostics?: Json
           dry_run?: boolean
+          failure_category?: string | null
           finished_at?: string | null
           id?: string
+          retry_count?: number
           started_at?: string
           status: string
+          trigger_source?: string
           triggered_by?: string | null
         }
         Update: {
           created_at?: string
           diagnostics?: Json
           dry_run?: boolean
+          failure_category?: string | null
           finished_at?: string | null
           id?: string
+          retry_count?: number
           started_at?: string
           status?: string
+          trigger_source?: string
           triggered_by?: string | null
         }
         Relationships: [
@@ -432,90 +578,135 @@ export type Database = {
           audio_mime_type: string
           audio_url: string
           cache_hit_count: number
+          cache_provenance: string
           content_fingerprint: string | null
           created_at: string
           duration_seconds: number | null
           generation_model: string
           generation_prompt_version: string
           id: string
+          last_accessed_at: string
+          last_cache_hit_at: string | null
           reddit_url: string
           reddit_url_hash: string
           source_author: string | null
           source_post_id: string | null
+          storage_bucket: string
+          storage_path: string | null
+          storage_tier: string
           subreddit: string
           title: string
+          variant_generation_reason: string | null
           voice_id: string
         }
         Insert: {
           audio_mime_type?: string
           audio_url: string
           cache_hit_count?: number
+          cache_provenance?: string
           content_fingerprint?: string | null
           created_at?: string
           duration_seconds?: number | null
           generation_model: string
           generation_prompt_version?: string
           id?: string
+          last_accessed_at?: string
+          last_cache_hit_at?: string | null
           reddit_url: string
           reddit_url_hash: string
           source_author?: string | null
           source_post_id?: string | null
+          storage_bucket?: string
+          storage_path?: string | null
+          storage_tier?: string
           subreddit: string
           title: string
+          variant_generation_reason?: string | null
           voice_id?: string
         }
         Update: {
           audio_mime_type?: string
           audio_url?: string
           cache_hit_count?: number
+          cache_provenance?: string
           content_fingerprint?: string | null
           created_at?: string
           duration_seconds?: number | null
           generation_model?: string
           generation_prompt_version?: string
           id?: string
+          last_accessed_at?: string
+          last_cache_hit_at?: string | null
           reddit_url?: string
           reddit_url_hash?: string
           source_author?: string | null
           source_post_id?: string | null
+          storage_bucket?: string
+          storage_path?: string | null
+          storage_tier?: string
           subreddit?: string
           title?: string
+          variant_generation_reason?: string | null
           voice_id?: string
         }
         Relationships: []
       }
-      feature_flags: {
+      generation_character_usage_ledger: {
         Row: {
-          changed_by: string | null
+          ad_reward_chars: number
+          allowed: boolean
+          char_limit: number
+          chars_used_today: number
+          counted_as_usage: boolean
           created_at: string
-          description: string | null
-          enabled: boolean
-          is_public: boolean
-          key: string
-          updated_at: string
+          denial_reason: string | null
+          id: string
+          input_chars: number
+          is_cache_hit: boolean
+          reddit_url_hash: string
+          remaining: number
+          request_id: string
+          total_budget: number
+          user_id: string
         }
         Insert: {
-          changed_by?: string | null
+          ad_reward_chars: number
+          allowed: boolean
+          char_limit: number
+          chars_used_today: number
+          counted_as_usage?: boolean
           created_at?: string
-          description?: string | null
-          enabled?: boolean
-          is_public?: boolean
-          key: string
-          updated_at?: string
+          denial_reason?: string | null
+          id?: string
+          input_chars: number
+          is_cache_hit?: boolean
+          reddit_url_hash: string
+          remaining: number
+          request_id: string
+          total_budget: number
+          user_id: string
         }
         Update: {
-          changed_by?: string | null
+          ad_reward_chars?: number
+          allowed?: boolean
+          char_limit?: number
+          chars_used_today?: number
+          counted_as_usage?: boolean
           created_at?: string
-          description?: string | null
-          enabled?: boolean
-          is_public?: boolean
-          key?: string
-          updated_at?: string
+          denial_reason?: string | null
+          id?: string
+          input_chars?: number
+          is_cache_hit?: boolean
+          reddit_url_hash?: string
+          remaining?: number
+          request_id?: string
+          total_budget?: number
+          user_id?: string
         }
         Relationships: [
           {
-            foreignKeyName: "feature_flags_changed_by_fkey"
-            columns: ["changed_by"]
+            foreignKeyName: "generation_character_usage_ledger_user_id_fkey"
+            columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]
@@ -524,6 +715,7 @@ export type Database = {
       }
       generation_events: {
         Row: {
+          cache_provenance: string
           cache_result: string
           created_at: string
           http_status: number
@@ -532,9 +724,11 @@ export type Database = {
           model_used: string | null
           reddit_url_hash: string
           request_id: string | null
+          storage_tier: string
           user_id: string
         }
         Insert: {
+          cache_provenance?: string
           cache_result: string
           created_at?: string
           http_status: number
@@ -543,9 +737,11 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash: string
           request_id?: string | null
+          storage_tier?: string
           user_id: string
         }
         Update: {
+          cache_provenance?: string
           cache_result?: string
           created_at?: string
           http_status?: number
@@ -554,6 +750,7 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash?: string
           request_id?: string | null
+          storage_tier?: string
           user_id?: string
         }
         Relationships: [
@@ -619,6 +816,152 @@ export type Database = {
           },
         ]
       }
+      hot_story_refresh_events: {
+        Row: {
+          created_at: string
+          event_name: string
+          id: string
+          payload: Json
+          run_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          event_name: string
+          id?: string
+          payload?: Json
+          run_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          event_name?: string
+          id?: string
+          payload?: Json
+          run_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hot_story_refresh_events_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "curation_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      hot_story_refresh_state: {
+        Row: {
+          active_run_id: string | null
+          created_at: string
+          failure_streak: number
+          fallback_collection_id: string | null
+          id: number
+          in_progress: boolean
+          last_attempted_run_at: string | null
+          last_successful_run_at: string | null
+          lock_expires_at: string | null
+          mode: string
+          mode_updated_at: string
+          reason_code: string | null
+          reason_detail: string | null
+          success_streak: number
+          updated_at: string
+        }
+        Insert: {
+          active_run_id?: string | null
+          created_at?: string
+          failure_streak?: number
+          fallback_collection_id?: string | null
+          id?: number
+          in_progress?: boolean
+          last_attempted_run_at?: string | null
+          last_successful_run_at?: string | null
+          lock_expires_at?: string | null
+          mode?: string
+          mode_updated_at?: string
+          reason_code?: string | null
+          reason_detail?: string | null
+          success_streak?: number
+          updated_at?: string
+        }
+        Update: {
+          active_run_id?: string | null
+          created_at?: string
+          failure_streak?: number
+          fallback_collection_id?: string | null
+          id?: number
+          in_progress?: boolean
+          last_attempted_run_at?: string | null
+          last_successful_run_at?: string | null
+          lock_expires_at?: string | null
+          mode?: string
+          mode_updated_at?: string
+          reason_code?: string | null
+          reason_detail?: string | null
+          success_streak?: number
+          updated_at?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hot_story_refresh_state_active_run_id_fkey"
+            columns: ["active_run_id"]
+            isOneToOne: false
+            referencedRelation: "curation_runs"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hot_story_refresh_state_fallback_collection_id_fkey"
+            columns: ["fallback_collection_id"]
+            isOneToOne: false
+            referencedRelation: "weekly_collections"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "hot_story_refresh_state_fallback_collection_id_fkey"
+            columns: ["fallback_collection_id"]
+            isOneToOne: false
+            referencedRelation: "weekly_hot_stories_current"
+            referencedColumns: ["collection_id"]
+          },
+        ]
+      }
+      hot_story_refresh_transitions: {
+        Row: {
+          created_at: string
+          id: string
+          next_mode: string
+          previous_mode: string
+          reason_code: string | null
+          reason_detail: string | null
+          run_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          next_mode: string
+          previous_mode: string
+          reason_code?: string | null
+          reason_detail?: string | null
+          run_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          next_mode?: string
+          previous_mode?: string
+          reason_code?: string | null
+          reason_detail?: string | null
+          run_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "hot_story_refresh_transitions_run_id_fkey"
+            columns: ["run_id"]
+            isOneToOne: false
+            referencedRelation: "curation_runs"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       listening_sessions: {
         Row: {
           completed: boolean
@@ -654,6 +997,59 @@ export type Database = {
           },
           {
             foreignKeyName: "listening_sessions_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      playback_ad_events: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          ad_id: string | null
+          anonymous_device_id: string | null
+          created_at: string
+          elapsed_ms: number | null
+          episode_id: string
+          event_name: string
+          id: string
+          reason: string | null
+          request_id: string
+          user_id: string | null
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          ad_id?: string | null
+          anonymous_device_id?: string | null
+          created_at?: string
+          elapsed_ms?: number | null
+          episode_id: string
+          event_name: string
+          id?: string
+          reason?: string | null
+          request_id: string
+          user_id?: string | null
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          ad_id?: string | null
+          anonymous_device_id?: string | null
+          created_at?: string
+          elapsed_ms?: number | null
+          episode_id?: string
+          event_name?: string
+          id?: string
+          reason?: string | null
+          request_id?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "playback_ad_events_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -737,8 +1133,12 @@ export type Database = {
       }
       profiles: {
         Row: {
+          ad_reward_chars: number
+          ad_reward_counter: number
           ads_impression_count: number
           created_at: string
+          daily_char_limit: number
+          daily_chars_used: number
           daily_count: number
           daily_limit: number
           download_quota_bytes: number
@@ -755,8 +1155,12 @@ export type Database = {
           updated_at: string
         }
         Insert: {
+          ad_reward_chars?: number
+          ad_reward_counter?: number
           ads_impression_count?: number
           created_at?: string
+          daily_char_limit?: number
+          daily_chars_used?: number
           daily_count?: number
           daily_limit?: number
           download_quota_bytes?: number
@@ -773,8 +1177,12 @@ export type Database = {
           updated_at?: string
         }
         Update: {
+          ad_reward_chars?: number
+          ad_reward_counter?: number
           ads_impression_count?: number
           created_at?: string
+          daily_char_limit?: number
+          daily_chars_used?: number
           daily_count?: number
           daily_limit?: number
           download_quota_bytes?: number
@@ -838,6 +1246,183 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
+      }
+      search_abuse_blocks: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          blocked_until: string
+          created_at: string
+          last_observed_count: number
+          reason: string
+          threshold: number
+          updated_at: string
+          window_seconds: number
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          blocked_until: string
+          created_at?: string
+          last_observed_count?: number
+          reason?: string
+          threshold?: number
+          updated_at?: string
+          window_seconds?: number
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          blocked_until?: string
+          created_at?: string
+          last_observed_count?: number
+          reason?: string
+          threshold?: number
+          updated_at?: string
+          window_seconds?: number
+        }
+        Relationships: []
+      }
+      search_abuse_events: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          blocked_until: string
+          created_at: string
+          id: string
+          observed_count: number
+          reason: string
+          request_id: string | null
+          threshold: number
+          window_seconds: number
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          blocked_until: string
+          created_at?: string
+          id?: string
+          observed_count: number
+          reason: string
+          request_id?: string | null
+          threshold: number
+          window_seconds: number
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          blocked_until?: string
+          created_at?: string
+          id?: string
+          observed_count?: number
+          reason?: string
+          request_id?: string | null
+          threshold?: number
+          window_seconds?: number
+        }
+        Relationships: []
+      }
+      search_request_events: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          created_at: string
+          id: string
+          request_id: string
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          created_at?: string
+          id?: string
+          request_id: string
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          created_at?: string
+          id?: string
+          request_id?: string
+        }
+        Relationships: []
+      }
+      search_usage_counters: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          created_at: string
+          daily_count: number
+          daily_limit: number
+          last_reset_at: string
+          updated_at: string
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          created_at?: string
+          daily_count?: number
+          daily_limit?: number
+          last_reset_at?: string
+          updated_at?: string
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          created_at?: string
+          daily_count?: number
+          daily_limit?: number
+          last_reset_at?: string
+          updated_at?: string
+        }
+        Relationships: []
+      }
+      search_usage_ledger: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          allowed: boolean
+          created_at: string
+          daily_limit: number
+          denial_reason: string | null
+          id: string
+          query_hash: string
+          remaining: number
+          request_id: string
+          sort_mode: string
+          subreddit: string | null
+          used_today: number
+        }
+        Insert: {
+          actor_key: string
+          actor_type: string
+          allowed: boolean
+          created_at?: string
+          daily_limit: number
+          denial_reason?: string | null
+          id?: string
+          query_hash: string
+          remaining: number
+          request_id: string
+          sort_mode: string
+          subreddit?: string | null
+          used_today: number
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          allowed?: boolean
+          created_at?: string
+          daily_limit?: number
+          denial_reason?: string | null
+          id?: string
+          query_hash?: string
+          remaining?: number
+          request_id?: string
+          sort_mode?: string
+          subreddit?: string | null
+          used_today?: number
+        }
+        Relationships: []
       }
       story_intake_requests: {
         Row: {
@@ -966,6 +1551,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "weekly_collection_picks_collection_id_fkey"
+            columns: ["collection_id"]
+            isOneToOne: false
+            referencedRelation: "weekly_hot_stories_current"
+            referencedColumns: ["collection_id"]
+          },
+          {
             foreignKeyName: "weekly_collection_picks_episode_id_fkey"
             columns: ["episode_id"]
             isOneToOne: false
@@ -978,8 +1570,11 @@ export type Database = {
         Row: {
           created_at: string
           created_by: string | null
+          generated_at: string
           id: string
+          publish_mode: string
           published_at: string | null
+          source_run_id: string | null
           status: string
           updated_at: string
           week_start_date: string
@@ -987,8 +1582,11 @@ export type Database = {
         Insert: {
           created_at?: string
           created_by?: string | null
+          generated_at?: string
           id?: string
+          publish_mode?: string
           published_at?: string | null
+          source_run_id?: string | null
           status: string
           updated_at?: string
           week_start_date: string
@@ -996,8 +1594,11 @@ export type Database = {
         Update: {
           created_at?: string
           created_by?: string | null
+          generated_at?: string
           id?: string
+          publish_mode?: string
           published_at?: string | null
+          source_run_id?: string | null
           status?: string
           updated_at?: string
           week_start_date?: string
@@ -1010,6 +1611,13 @@ export type Database = {
             referencedRelation: "profiles"
             referencedColumns: ["id"]
           },
+          {
+            foreignKeyName: "weekly_collections_source_run_id_fkey"
+            columns: ["source_run_id"]
+            isOneToOne: false
+            referencedRelation: "curation_runs"
+            referencedColumns: ["id"]
+          },
         ]
       }
     }
@@ -1017,10 +1625,14 @@ export type Database = {
       weekly_hot_stories_current: {
         Row: {
           audio_url: string | null
+          collection_id: string | null
           duration_seconds: number | null
+          generated_at: string | null
           item_id: string | null
+          published_at: string | null
           rank: number | null
           reason: string | null
+          reddit_url: string | null
           subreddit: string | null
           title: string | null
           voice_id: string | null
@@ -1030,10 +1642,40 @@ export type Database = {
       }
     }
     Functions: {
+      _configured_generation_char_limit: {
+        Args: { p_plan_tier: string }
+        Returns: number
+      }
       can_add_to_library: { Args: { p_user_id: string }; Returns: boolean }
       can_download_episode: {
         Args: { p_file_size_bytes: number; p_user_id: string }
         Returns: boolean
+      }
+      check_search_abuse: {
+        Args: {
+          p_actor_key: string
+          p_actor_type: string
+          p_request_id: string
+        }
+        Returns: {
+          allowed: boolean
+          blocked_until: string
+          denial_reason: string
+          observed_count: number
+          threshold: number
+          window_seconds: number
+        }[]
+      }
+      get_anonymous_generation_char_quota: {
+        Args: { p_device_id: string }
+        Returns: {
+          ad_reward_chars: number
+          char_limit: number
+          chars_used_today: number
+          remaining: number
+          reset_at: string
+          total_budget: number
+        }[]
       }
       get_anonymous_generation_quota: {
         Args: { p_device_id: string }
@@ -1042,6 +1684,17 @@ export type Database = {
           remaining: number
           reset_at: string
           used_today: number
+        }[]
+      }
+      get_generation_char_quota: {
+        Args: { p_user_id: string }
+        Returns: {
+          ad_reward_chars: number
+          char_limit: number
+          chars_used_today: number
+          remaining: number
+          reset_at: string
+          total_budget: number
         }[]
       }
       get_listening_stats: {
@@ -1053,8 +1706,59 @@ export type Database = {
           total_minutes: number
         }[]
       }
+      get_search_quota: {
+        Args: {
+          p_actor_key: string
+          p_actor_type: string
+          p_plan_tier?: string
+        }
+        Returns: {
+          daily_limit: number
+          remaining: number
+          reset_at: string
+          used_today: number
+        }[]
+      }
+      hot_stories_refresh_run: {
+        Args: {
+          p_dry_run?: boolean
+          p_force?: boolean
+          p_requested_by?: string
+          p_trigger_source?: string
+        }
+        Returns: {
+          last_successful_run_at: string
+          mode: string
+          picks_published: number
+          reason: string
+          run_id: string
+          skipped: boolean
+          status: string
+        }[]
+      }
+      hot_stories_scheduler_tick: { Args: never; Returns: undefined }
       is_admin_user: { Args: never; Returns: boolean }
       is_owner_user: { Args: never; Returns: boolean }
+      reserve_anonymous_generation_char_quota: {
+        Args: {
+          p_device_id: string
+          p_input_chars: number
+          p_is_cache_hit: boolean
+          p_reddit_url_hash: string
+          p_request_id: string
+        }
+        Returns: {
+          ad_reward_chars: number
+          allowed: boolean
+          char_limit: number
+          chars_used_today: number
+          counted_as_usage: boolean
+          denial_reason: string
+          remaining: number
+          reset_at: string
+          total_budget: number
+        }[]
+      }
       reserve_anonymous_generation_quota: {
         Args: {
           p_device_id: string
@@ -1072,6 +1776,26 @@ export type Database = {
           used_today: number
         }[]
       }
+      reserve_generation_char_quota: {
+        Args: {
+          p_input_chars: number
+          p_is_cache_hit: boolean
+          p_reddit_url_hash: string
+          p_request_id: string
+          p_user_id: string
+        }
+        Returns: {
+          ad_reward_chars: number
+          allowed: boolean
+          char_limit: number
+          chars_used_today: number
+          counted_as_usage: boolean
+          denial_reason: string
+          remaining: number
+          reset_at: string
+          total_budget: number
+        }[]
+      }
       reserve_generation_quota: {
         Args: {
           p_is_cache_hit: boolean
@@ -1087,6 +1811,50 @@ export type Database = {
           remaining: number
           reset_at: string
           used_today: number
+        }[]
+      }
+      reserve_search_quota: {
+        Args: {
+          p_actor_key: string
+          p_actor_type: string
+          p_plan_tier: string
+          p_query_hash: string
+          p_request_id: string
+          p_sort_mode: string
+          p_subreddit: string
+        }
+        Returns: {
+          allowed: boolean
+          daily_limit: number
+          denial_reason: string
+          remaining: number
+          reset_at: string
+          used_today: number
+        }[]
+      }
+      resolve_search_daily_limit: {
+        Args: { p_plan_tier: string }
+        Returns: number
+      }
+      reward_generation_char_quota: {
+        Args: {
+          p_actor_type: string
+          p_ad_network?: string
+          p_ad_unit_id?: string
+          p_device_id: string
+          p_placement?: string
+          p_request_id: string
+          p_reward_chars: number
+          p_user_id: string
+        }
+        Returns: {
+          ad_reward_chars: number
+          char_limit: number
+          chars_used_today: number
+          remaining: number
+          reset_at: string
+          reward_applied: boolean
+          total_budget: number
         }[]
       }
     }

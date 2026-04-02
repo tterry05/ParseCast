@@ -821,6 +821,6 @@ values
   ('pro_daily_char_limit', '2147483647'::jsonb, true, 'Daily generation character budget for pro users'),
   ('free_post_char_cap', '20000'::jsonb, true, 'Maximum accepted input characters for free generation requests'),
   ('pro_post_char_cap', '2147483647'::jsonb, true, 'Maximum accepted input characters for pro generation requests'),
-  ('ad_reward_char_increment', '8000'::jsonb, true, 'Characters added per rewarded ad completion'),
+  ('ad_reward_char_increment', '5000'::jsonb, true, 'Characters added per rewarded ad completion'),
   ('count_cache_hit_as_usage', 'false'::jsonb, true, 'Whether cache hits should consume quota budget')
 on conflict (key) do nothing;

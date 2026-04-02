@@ -8,7 +8,6 @@ create table if not exists public.anonymous_usage_counters (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-
 create table if not exists public.anonymous_generation_usage_ledger (
   id uuid primary key default gen_random_uuid(),
   device_id text not null references public.anonymous_usage_counters(device_id) on delete cascade,
@@ -24,7 +23,6 @@ create table if not exists public.anonymous_generation_usage_ledger (
   created_at timestamptz not null default now(),
   unique (device_id, request_id)
 );
-
 create table if not exists public.anonymous_generation_events (
   id uuid primary key default gen_random_uuid(),
   device_id text not null references public.anonymous_usage_counters(device_id) on delete cascade,
@@ -36,25 +34,19 @@ create table if not exists public.anonymous_generation_events (
   model_used text,
   created_at timestamptz not null default now()
 );
-
 create unique index if not exists uq_anonymous_generation_events_device_request
   on public.anonymous_generation_events(device_id, request_id)
   where request_id is not null;
-
 create index if not exists idx_anonymous_generation_events_device_created
   on public.anonymous_generation_events(device_id, created_at desc);
-
 create index if not exists idx_anonymous_generation_usage_device_created
   on public.anonymous_generation_usage_ledger(device_id, created_at desc);
-
 create index if not exists idx_anonymous_generation_usage_hash
   on public.anonymous_generation_usage_ledger(reddit_url_hash);
-
 drop trigger if exists trg_anonymous_usage_counters_updated_at on public.anonymous_usage_counters;
 create trigger trg_anonymous_usage_counters_updated_at
 before update on public.anonymous_usage_counters
 for each row execute function public.update_updated_at();
-
 create or replace function public.reserve_anonymous_generation_quota(
   p_device_id text,
   p_request_id text,
@@ -202,7 +194,6 @@ begin
     v_count_request;
 end;
 $$;
-
 create or replace function public.get_anonymous_generation_quota(
   p_device_id text
 )
@@ -271,21 +262,16 @@ begin
     v_counter.last_reset_at + interval '1 day';
 end;
 $$;
-
 alter table public.anonymous_usage_counters enable row level security;
 alter table public.anonymous_generation_usage_ledger enable row level security;
 alter table public.anonymous_generation_events enable row level security;
-
 revoke all on public.anonymous_usage_counters from anon, authenticated;
 revoke all on public.anonymous_generation_usage_ledger from anon, authenticated;
 revoke all on public.anonymous_generation_events from anon, authenticated;
-
 grant all on public.anonymous_usage_counters to service_role;
 grant all on public.anonymous_generation_usage_ledger to service_role;
 grant all on public.anonymous_generation_events to service_role;
-
 revoke all on function public.reserve_anonymous_generation_quota(text, text, text, boolean) from public, anon, authenticated;
 revoke all on function public.get_anonymous_generation_quota(text) from public, anon, authenticated;
-
 grant execute on function public.reserve_anonymous_generation_quota(text, text, text, boolean) to service_role;
 grant execute on function public.get_anonymous_generation_quota(text) to service_role;

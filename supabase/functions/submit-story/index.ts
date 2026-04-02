@@ -1,5 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import { requireAuthContext } from "../_shared/auth.ts";
 import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
@@ -15,7 +16,9 @@ async function sha256Hex(input: string): Promise<string> {
   return [...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("submit-story", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

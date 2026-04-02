@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { clearConfigCache } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface VoicePolicyRequest {
@@ -12,7 +13,9 @@ interface VoicePolicyRequest {
   defaultVoiceId?: string;
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("admin-voice-policy-update", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

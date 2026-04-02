@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface UsageQuotaResponse {
@@ -74,7 +75,9 @@ function normalizeQuotaRow(row: GenerationCharQuotaRow | null): UsageQuotaRespon
   };
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("usage-quota", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

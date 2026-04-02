@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { getConfigValue } from "../_shared/config.ts";
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface SearchStoryRequest {
@@ -123,7 +124,9 @@ function toActorKey(isAnonymous: boolean, userId: string, anonymousDeviceId: str
   return userId;
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("search-story", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

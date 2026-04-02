@@ -2,6 +2,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { clearConfigCache } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface RatePolicyRequest {
@@ -10,7 +11,9 @@ interface RatePolicyRequest {
   adminRateLimitExempt?: boolean;
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("admin-rate-policy-update", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

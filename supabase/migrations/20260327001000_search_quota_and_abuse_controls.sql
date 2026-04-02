@@ -10,7 +10,6 @@ create table if not exists public.search_usage_counters (
   updated_at timestamptz not null default now(),
   primary key (actor_type, actor_key)
 );
-
 create table if not exists public.search_usage_ledger (
   id uuid primary key default gen_random_uuid(),
   actor_type text not null check (actor_type in ('user', 'anonymous')),
@@ -27,7 +26,6 @@ create table if not exists public.search_usage_ledger (
   created_at timestamptz not null default now(),
   unique (actor_type, actor_key, request_id)
 );
-
 create table if not exists public.search_request_events (
   id uuid primary key default gen_random_uuid(),
   actor_type text not null check (actor_type in ('user', 'anonymous')),
@@ -36,7 +34,6 @@ create table if not exists public.search_request_events (
   created_at timestamptz not null default now(),
   unique (actor_type, actor_key, request_id)
 );
-
 create table if not exists public.search_abuse_blocks (
   actor_type text not null check (actor_type in ('user', 'anonymous')),
   actor_key text not null,
@@ -49,7 +46,6 @@ create table if not exists public.search_abuse_blocks (
   updated_at timestamptz not null default now(),
   primary key (actor_type, actor_key)
 );
-
 create table if not exists public.search_abuse_events (
   id uuid primary key default gen_random_uuid(),
   actor_type text not null check (actor_type in ('user', 'anonymous')),
@@ -62,29 +58,22 @@ create table if not exists public.search_abuse_events (
   threshold integer not null check (threshold > 0),
   created_at timestamptz not null default now()
 );
-
 create index if not exists idx_search_usage_ledger_actor_created
   on public.search_usage_ledger(actor_type, actor_key, created_at desc);
-
 create index if not exists idx_search_usage_ledger_query_hash
   on public.search_usage_ledger(query_hash);
-
 create index if not exists idx_search_request_events_actor_created
   on public.search_request_events(actor_type, actor_key, created_at desc);
-
 create index if not exists idx_search_abuse_events_actor_created
   on public.search_abuse_events(actor_type, actor_key, created_at desc);
-
 drop trigger if exists trg_search_usage_counters_updated_at on public.search_usage_counters;
 create trigger trg_search_usage_counters_updated_at
 before update on public.search_usage_counters
 for each row execute function public.update_updated_at();
-
 drop trigger if exists trg_search_abuse_blocks_updated_at on public.search_abuse_blocks;
 create trigger trg_search_abuse_blocks_updated_at
 before update on public.search_abuse_blocks
 for each row execute function public.update_updated_at();
-
 create or replace function public.resolve_search_daily_limit(
   p_plan_tier text
 )
@@ -117,7 +106,6 @@ begin
   return v_limit;
 end;
 $$;
-
 create or replace function public.get_search_quota(
   p_actor_type text,
   p_actor_key text,
@@ -183,7 +171,6 @@ begin
     v_counter.last_reset_at + interval '1 day';
 end;
 $$;
-
 create or replace function public.reserve_search_quota(
   p_actor_type text,
   p_actor_key text,
@@ -329,7 +316,6 @@ begin
     v_denial_reason;
 end;
 $$;
-
 create or replace function public.check_search_abuse(
   p_actor_type text,
   p_actor_key text,
@@ -502,35 +488,29 @@ begin
     v_threshold;
 end;
 $$;
-
 alter table public.search_usage_counters enable row level security;
 alter table public.search_usage_ledger enable row level security;
 alter table public.search_request_events enable row level security;
 alter table public.search_abuse_blocks enable row level security;
 alter table public.search_abuse_events enable row level security;
-
 revoke all on public.search_usage_counters from anon, authenticated;
 revoke all on public.search_usage_ledger from anon, authenticated;
 revoke all on public.search_request_events from anon, authenticated;
 revoke all on public.search_abuse_blocks from anon, authenticated;
 revoke all on public.search_abuse_events from anon, authenticated;
-
 grant all on public.search_usage_counters to service_role;
 grant all on public.search_usage_ledger to service_role;
 grant all on public.search_request_events to service_role;
 grant all on public.search_abuse_blocks to service_role;
 grant all on public.search_abuse_events to service_role;
-
 revoke all on function public.resolve_search_daily_limit(text) from public, anon, authenticated;
 revoke all on function public.get_search_quota(text, text, text) from public, anon, authenticated;
 revoke all on function public.reserve_search_quota(text, text, text, text, text, text, text) from public, anon, authenticated;
 revoke all on function public.check_search_abuse(text, text, text) from public, anon, authenticated;
-
 grant execute on function public.resolve_search_daily_limit(text) to service_role;
 grant execute on function public.get_search_quota(text, text, text) to service_role;
 grant execute on function public.reserve_search_quota(text, text, text, text, text, text, text) to service_role;
 grant execute on function public.check_search_abuse(text, text, text) to service_role;
-
 insert into public.remote_config (key, value, is_public, description)
 values
   ('search_daily_limit_free', '30'::jsonb, true, 'Daily in-app search limit for free tier'),
@@ -542,7 +522,6 @@ values
   ('search_query_retry_max', '1'::jsonb, false, 'Bounded retry count for transient search query failures'),
   ('search_query_retry_delay_ms', '120'::jsonb, false, 'Delay between bounded search retries in milliseconds')
 on conflict (key) do nothing;
-
 insert into public.feature_flags (key, enabled, is_public, description)
 values
   ('feature.gr_02.enabled', false, true, 'Gate for placing Hot Stories under the Home URL CTA'),

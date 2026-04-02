@@ -121,9 +121,9 @@ export function useBootstrap(): BootstrapState {
 
   const bootstrapWithCaptcha = useCallback((captchaToken: string | null) => {
     const hasCaptchaToken = Boolean(captchaToken && captchaToken.trim().length > 0);
-    if (bootstrapStatus !== "idle") {
+    if (bootstrapStatus === "loading") {
       logger.debug("bootstrap.start.skipped", {
-        reason: "status-not-idle",
+        reason: "status-loading",
         bootstrapStatus,
         hasCaptchaToken,
       });

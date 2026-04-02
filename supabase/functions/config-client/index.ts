@@ -1,6 +1,7 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAuthContext } from "../_shared/auth.ts";
+import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface RemoteConfigRow {
@@ -10,7 +11,9 @@ interface RemoteConfigRow {
   updated_at: string;
 }
 
-Deno.serve(async (request) => {
+initSentry();
+
+serveWithSentry("config-client", async (request) => {
   const corsResponse = handleCors(request);
   if (corsResponse) {
     return corsResponse;

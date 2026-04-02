@@ -42,7 +42,8 @@ const SEARCH_DEBOUNCE_MS = 350;
 const SEARCH_MIN_QUERY_LENGTH = 3;
 const SEARCH_CACHE_TTL_MS = 45_000;
 const SEARCH_CACHE_MAX_ENTRIES = 24;
-const GENERATION_REWARD_FALLBACK_CHARS = 8000;
+const GENERATION_REWARD_FALLBACK_CHARS = 5000;
+const GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS = 5000;
 type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/hot-stories" | "/player";
 
 interface StoryCard {
@@ -129,6 +130,10 @@ function resolveGreetingByLocalHour(date: Date = new Date()): string {
 
 function buildSearchRequestId(): string {
   return `search-${Date.now()}-${Math.round(Math.random() * 1000)}`;
+}
+
+function buildGenerationRewardRequestId(): string {
+  return `generation-reward-${Date.now()}-${Math.round(Math.random() * 1000)}`;
 }
 
 function normalizeSearchSubreddit(value: string): string {
@@ -229,6 +234,7 @@ export default function HomeScreen() {
 
   const [redditUrl, setRedditUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [rewardMessage, setRewardMessage] = useState<string | null>(null);
   const [rewardLoading, setRewardLoading] = useState(false);
   const [hotStories, setHotStories] = useState<StoryCard[]>([]);
   const [isRefreshingStories, setIsRefreshingStories] = useState(false);
@@ -271,7 +277,7 @@ export default function HomeScreen() {
 
   const recentEpisodes = episodes.slice(0, 10);
   const featuredEpisodes = episodes.slice(0, 5);
-  const activeErrorMessage = errorMessage ?? saveError ?? problem?.detail ?? null;
+  const activeErrorMessage = errorMessage ?? saveError ?? (rewardMessage ? null : problem?.detail ?? null);
   const searchErrorMessage = resolveSearchErrorMessage(searchState.error);
   const searchActionMessage = resolveSearchActionMessage(searchState.error);
   const activeSearchQuota = searchQuota;
@@ -280,8 +286,11 @@ export default function HomeScreen() {
   const requiresMoreSearchInput =
     trimmedSearchQuery.length > 0 && trimmedSearchQuery.length < SEARCH_MIN_QUERY_LENGTH;
   const canRetrySearch = trimmedSearchQuery.length >= SEARCH_MIN_QUERY_LENGTH && !searchState.loading;
+  const remainingGenerationChars = profile?.quota.remainingChars ?? 0;
+  const nearGenerationLimit = remainingGenerationChars <= GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS;
   const hasQuotaReachedError = problem?.code === "quota-char-budget-reached";
-  const canWatchRewardAd = hasQuotaReachedError && !rewardLoading && !!profile;
+  const showGenerationRewardCta = Boolean(profile) && (nearGenerationLimit || (hasQuotaReachedError && !rewardMessage));
+  const canWatchRewardAd = showGenerationRewardCta && !rewardLoading && !loading;
 
   const fetchClientConfig = useCallback(async () => {
     const result = await audioService.getClientConfig();
@@ -482,6 +491,88 @@ export default function HomeScreen() {
     void runSearch(searchFilters.query, searchFilters.subreddit, searchFilters.sort);
   }, [canRetrySearch, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
 
+  const handleWatchRewardAdForCharacters = useCallback(async () => {
+    if (!profile || rewardLoading) {
+      return;
+    }
+
+    setRewardLoading(true);
+    setErrorMessage(null);
+    setRewardMessage(null);
+
+    const rewardRequestId = buildGenerationRewardRequestId();
+    const rewardPlacement = "home-generation-budget";
+
+    await audioService.trackPlaybackAdEvent({
+      requestId: rewardRequestId,
+      eventName: "generation_reward_ad_requested",
+      rewardRequestId,
+      rewardChars: GENERATION_REWARD_FALLBACK_CHARS,
+      placement: rewardPlacement,
+    });
+
+    try {
+      const rewardOutcome = await showRewardedAd();
+      if (!rewardOutcome.completed) {
+        const failureReason = rewardOutcome.errorReason ?? "Rewarded ad did not complete.";
+        await audioService.trackPlaybackAdEvent({
+          requestId: rewardRequestId,
+          eventName: "generation_reward_ad_failed",
+          rewardRequestId,
+          rewardChars: GENERATION_REWARD_FALLBACK_CHARS,
+          adNetwork: rewardOutcome.adNetwork,
+          adUnitId: rewardOutcome.adUnitId,
+          placement: rewardPlacement,
+          reason: failureReason,
+        });
+        setErrorMessage(failureReason);
+        return;
+      }
+
+      const rewardResult = await audioService.claimGenerationReward({
+        rewardRequestId,
+        rewardChars: GENERATION_REWARD_FALLBACK_CHARS,
+        adNetwork: rewardOutcome.adNetwork,
+        adUnitId: rewardOutcome.adUnitId,
+        placement: rewardPlacement,
+      });
+
+      if (rewardResult.error) {
+        setErrorMessage(rewardResult.error.detail ?? rewardResult.error.title);
+        return;
+      }
+
+      const updatedQuota = rewardResult.data.quota;
+      if (updatedQuota) {
+        setProfile({
+          ...profile,
+          dailyCharsUsed: updatedQuota.charsUsedToday,
+          dailyCharLimit: updatedQuota.baseCharLimit,
+          adRewardChars: updatedQuota.adRewardChars,
+          lastResetAt: updatedQuota.resetAt,
+          quota: {
+            charsUsedToday: updatedQuota.charsUsedToday,
+            baseCharLimit: updatedQuota.baseCharLimit,
+            adRewardChars: updatedQuota.adRewardChars,
+            totalBudgetChars: updatedQuota.totalBudgetChars,
+            remainingChars: updatedQuota.remainingChars,
+            resetAt: updatedQuota.resetAt,
+          },
+        });
+      }
+
+      if (rewardResult.data.rewardApplied) {
+        setRewardMessage(`Reward applied: +${GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} characters.`);
+      } else {
+        setRewardMessage("Reward already applied for this ad view.");
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to apply ad reward right now.");
+    } finally {
+      setRewardLoading(false);
+    }
+  }, [profile, rewardLoading, setProfile]);
+
   const handleGeneratePress = useCallback(async () => {
     const trimmedUrl = sanitizeInput(redditUrl);
     if (trimmedUrl.length === 0) {
@@ -497,6 +588,7 @@ export default function HomeScreen() {
     }
 
     setErrorMessage(null);
+    setRewardMessage(null);
     const success = await generate({
       redditUrl: trimmedUrl,
       voiceId: voicePreference,
@@ -660,7 +752,32 @@ export default function HomeScreen() {
             </View>
 
           {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
+          {rewardMessage ? <Text style={styles.rewardSuccessText}>{rewardMessage}</Text> : null}
           {activeErrorMessage ? <Text style={styles.errorText}>{activeErrorMessage}</Text> : null}
+          {showGenerationRewardCta ? (
+            <View style={styles.rewardCtaContainer}>
+              <Text style={styles.rewardCtaText}>
+                {hasQuotaReachedError
+                  ? `You are out of characters for now. Watch a video ad to unlock +${GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} characters.`
+                  : `Only ${remainingGenerationChars.toLocaleString()} characters left. Watch a video ad to add +${GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} more.`}
+              </Text>
+              <Pressable
+                style={[styles.rewardCtaButton, !canWatchRewardAd ? styles.rewardCtaButtonDisabled : null]}
+                onPress={() => {
+                  void handleWatchRewardAdForCharacters();
+                }}
+                disabled={!canWatchRewardAd}
+              >
+                {rewardLoading ? (
+                  <ActivityIndicator size="small" color="#000000" />
+                ) : (
+                  <Text style={styles.rewardCtaButtonLabel}>
+                    Watch video for +{GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} chars
+                  </Text>
+                )}
+              </Pressable>
+            </View>
+          ) : null}
         </View>
 
         {clientToggles.hotStoriesEnabled ? renderHotStoriesSection() : null}
@@ -1120,6 +1237,11 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 12,
       marginTop: spacing.sm,
     },
+    rewardSuccessText: {
+      color: palette.success,
+      fontSize: 12,
+      marginTop: spacing.xs,
+    },
     loadingOverlay: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
@@ -1161,6 +1283,38 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 12,
       marginTop: spacing.xs,
+    },
+    rewardCtaContainer: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginTop: spacing.sm,
+      padding: spacing.sm,
+    },
+    rewardCtaText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    rewardCtaButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 10,
+      justifyContent: "center",
+      marginTop: spacing.sm,
+      minHeight: 38,
+      paddingHorizontal: spacing.sm,
+    },
+    rewardCtaButtonDisabled: {
+      opacity: 0.65,
+    },
+    rewardCtaButtonLabel: {
+      color: "#000000",
+      fontSize: 12,
+      fontWeight: "800",
+      textAlign: "center",
+      textTransform: "uppercase",
     },
     searchSection: {
       backgroundColor: palette.surface,

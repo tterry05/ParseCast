@@ -119,7 +119,9 @@ create policy "hot_story_refresh_events_admin_read"
   to authenticated
   using (public.is_admin_user());
 
-create or replace view public.weekly_hot_stories_current as
+drop view if exists public.weekly_hot_stories_current;
+
+create view public.weekly_hot_stories_current as
 select
   c.id as collection_id,
   c.week_start_date,
@@ -144,6 +146,8 @@ where c.status = 'published'
     where c2.status = 'published'
   )
 order by p.rank asc;
+
+grant select on public.weekly_hot_stories_current to anon, authenticated;
 
 alter view public.weekly_hot_stories_current
   set (security_invoker = true);

@@ -17,7 +17,6 @@ where u.id = p.id
       )
     )
   );
-
 drop policy if exists "profiles_insert_own" on public.profiles;
 create policy "profiles_insert_own"
   on public.profiles
@@ -27,7 +26,6 @@ create policy "profiles_insert_own"
     (select (auth.jwt() ->> 'is_anonymous')::boolean) is false
     and auth.uid() = id
   );
-
 create or replace function public.prevent_anonymous_profile_rows()
 returns trigger
 language plpgsql
@@ -66,7 +64,6 @@ begin
   return NEW;
 end;
 $$;
-
 drop trigger if exists trg_profiles_prevent_anonymous_insert on public.profiles;
 create trigger trg_profiles_prevent_anonymous_insert
 before insert on public.profiles

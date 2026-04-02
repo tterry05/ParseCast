@@ -16,16 +16,13 @@ create table if not exists public.downloaded_episodes (
   last_accessed_at timestamptz not null default now(),
   unique(user_id, episode_id)
 );
-
 create index if not exists idx_downloaded_episodes_user_id 
   on public.downloaded_episodes(user_id);
 create index if not exists idx_downloaded_episodes_last_accessed 
   on public.downloaded_episodes(last_accessed_at);
-
 comment on table public.downloaded_episodes is 'Pro users offline download tracking';
 comment on column public.downloaded_episodes.local_file_uri is 'Local device file path or URI';
 comment on column public.downloaded_episodes.last_accessed_at is 'For LRU cleanup policies';
-
 -- ============================================================================
 -- 2. Playlists (Pro Feature)
 -- ============================================================================
@@ -39,15 +36,12 @@ create table if not exists public.playlists (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()
 );
-
 create index if not exists idx_playlists_user_id 
   on public.playlists(user_id);
 create index if not exists idx_playlists_user_created 
   on public.playlists(user_id, created_at desc);
-
 comment on table public.playlists is 'User-created playlists for organizing episodes';
 comment on column public.playlists.is_system is 'True for auto-generated playlists like Favorites';
-
 -- Playlist items with ordering
 create table if not exists public.playlist_items (
   playlist_id uuid not null references public.playlists(id) on delete cascade,
@@ -56,12 +50,9 @@ create table if not exists public.playlist_items (
   added_at timestamptz not null default now(),
   primary key (playlist_id, episode_id)
 );
-
 create index if not exists idx_playlist_items_playlist_position 
   on public.playlist_items(playlist_id, position);
-
 comment on table public.playlist_items is 'Episodes within playlists with ordering';
-
 -- ============================================================================
 -- 3. Listening Analytics (Pro Feature)
 -- ============================================================================
@@ -74,14 +65,11 @@ create table if not exists public.listening_sessions (
   completed boolean not null default false,
   listened_at timestamptz not null default now()
 );
-
 create index if not exists idx_listening_sessions_user_listened 
   on public.listening_sessions(user_id, listened_at desc);
 create index if not exists idx_listening_sessions_episode 
   on public.listening_sessions(episode_id);
-
 comment on table public.listening_sessions is 'Analytics for Pro users listening history and stats';
-
 -- ============================================================================
 -- 4. Extend Profiles for Premium Features
 -- ============================================================================
@@ -92,14 +80,12 @@ alter table public.profiles add column if not exists preferred_voice text;
 alter table public.profiles add column if not exists preferred_playback_speed real default 1.0 check (preferred_playback_speed >= 0.5 and preferred_playback_speed <= 3.0);
 alter table public.profiles add column if not exists preferred_audio_quality text default 'standard' check (preferred_audio_quality in ('standard', 'high', 'premium'));
 alter table public.profiles add column if not exists download_quota_bytes bigint not null default 0 check (download_quota_bytes >= 0);
-
 comment on column public.profiles.library_item_count is 'Cached count for enforcing free tier limits';
 comment on column public.profiles.total_downloads_bytes is 'Total size of downloaded files for this user';
 comment on column public.profiles.preferred_voice is 'User preferred voice ID for new generations';
 comment on column public.profiles.preferred_playback_speed is 'Default playback speed (0.5x to 3.0x)';
 comment on column public.profiles.preferred_audio_quality is 'Preferred audio quality level';
 comment on column public.profiles.download_quota_bytes is 'Download storage quota in bytes (0 for free, configurable for pro)';
-
 -- ============================================================================
 -- 5. Triggers for Automated Counters
 -- ============================================================================
@@ -124,17 +110,14 @@ begin
   return null;
 end;
 $$;
-
 drop trigger if exists trg_user_library_count_insert on public.user_library;
 create trigger trg_user_library_count_insert
   after insert on public.user_library
   for each row execute function public.update_library_count();
-
 drop trigger if exists trg_user_library_count_delete on public.user_library;
 create trigger trg_user_library_count_delete
   after delete on public.user_library
   for each row execute function public.update_library_count();
-
 -- Auto-update total_downloads_bytes on downloaded_episodes changes
 create or replace function public.update_download_size()
 returns trigger
@@ -156,17 +139,14 @@ begin
   return null;
 end;
 $$;
-
 drop trigger if exists trg_downloaded_episodes_size_insert on public.downloaded_episodes;
 create trigger trg_downloaded_episodes_size_insert
   after insert on public.downloaded_episodes
   for each row execute function public.update_download_size();
-
 drop trigger if exists trg_downloaded_episodes_size_delete on public.downloaded_episodes;
 create trigger trg_downloaded_episodes_size_delete
   after delete on public.downloaded_episodes
   for each row execute function public.update_download_size();
-
 -- Auto-update playlist updated_at timestamp
 create or replace function public.update_playlist_timestamp()
 returns trigger
@@ -180,12 +160,10 @@ begin
   return NEW;
 end;
 $$;
-
 drop trigger if exists trg_playlist_items_update_timestamp on public.playlist_items;
 create trigger trg_playlist_items_update_timestamp
   after insert or delete on public.playlist_items
   for each row execute function public.update_playlist_timestamp();
-
 -- ============================================================================
 -- 6. RLS Policies for Premium Tables
 -- ============================================================================
@@ -194,52 +172,44 @@ alter table public.downloaded_episodes enable row level security;
 alter table public.playlists enable row level security;
 alter table public.playlist_items enable row level security;
 alter table public.listening_sessions enable row level security;
-
 -- Downloaded episodes: users can only manage their own downloads
 drop policy if exists "downloaded_episodes_select_own" on public.downloaded_episodes;
 create policy "downloaded_episodes_select_own"
   on public.downloaded_episodes
   for select
   using (auth.uid() = user_id);
-
 drop policy if exists "downloaded_episodes_insert_own" on public.downloaded_episodes;
 create policy "downloaded_episodes_insert_own"
   on public.downloaded_episodes
   for insert
   with check (auth.uid() = user_id);
-
 drop policy if exists "downloaded_episodes_delete_own" on public.downloaded_episodes;
 create policy "downloaded_episodes_delete_own"
   on public.downloaded_episodes
   for delete
   using (auth.uid() = user_id);
-
 -- Playlists: users can only manage their own playlists
 drop policy if exists "playlists_select_own" on public.playlists;
 create policy "playlists_select_own"
   on public.playlists
   for select
   using (auth.uid() = user_id);
-
 drop policy if exists "playlists_insert_own" on public.playlists;
 create policy "playlists_insert_own"
   on public.playlists
   for insert
   with check (auth.uid() = user_id and is_system = false);
-
 drop policy if exists "playlists_update_own" on public.playlists;
 create policy "playlists_update_own"
   on public.playlists
   for update
   using (auth.uid() = user_id)
   with check (auth.uid() = user_id);
-
 drop policy if exists "playlists_delete_own" on public.playlists;
 create policy "playlists_delete_own"
   on public.playlists
   for delete
   using (auth.uid() = user_id);
-
 -- Playlist items: users can only manage items in their own playlists
 drop policy if exists "playlist_items_select_own" on public.playlist_items;
 create policy "playlist_items_select_own"
@@ -251,7 +221,6 @@ create policy "playlist_items_select_own"
       where p.id = playlist_id and p.user_id = auth.uid()
     )
   );
-
 drop policy if exists "playlist_items_insert_own" on public.playlist_items;
 create policy "playlist_items_insert_own"
   on public.playlist_items
@@ -262,7 +231,6 @@ create policy "playlist_items_insert_own"
       where p.id = playlist_id and p.user_id = auth.uid()
     )
   );
-
 drop policy if exists "playlist_items_delete_own" on public.playlist_items;
 create policy "playlist_items_delete_own"
   on public.playlist_items
@@ -273,20 +241,17 @@ create policy "playlist_items_delete_own"
       where p.id = playlist_id and p.user_id = auth.uid()
     )
   );
-
 -- Listening sessions: users can only see their own analytics
 drop policy if exists "listening_sessions_select_own" on public.listening_sessions;
 create policy "listening_sessions_select_own"
   on public.listening_sessions
   for select
   using (auth.uid() = user_id);
-
 drop policy if exists "listening_sessions_insert_own" on public.listening_sessions;
 create policy "listening_sessions_insert_own"
   on public.listening_sessions
   for insert
   with check (auth.uid() = user_id);
-
 -- ============================================================================
 -- 7. Helper Functions for Premium Features
 -- ============================================================================
@@ -325,9 +290,7 @@ begin
   return v_current_count < v_max_items;
 end;
 $$;
-
 comment on function public.can_add_to_library is 'Check if user can add more items to library based on plan tier';
-
 -- Check if user can download (Pro only)
 create or replace function public.can_download_episode(p_user_id uuid, p_file_size_bytes bigint)
 returns boolean
@@ -361,9 +324,7 @@ begin
   return (v_current_bytes + p_file_size_bytes) <= v_quota_bytes;
 end;
 $$;
-
 comment on function public.can_download_episode is 'Check if Pro user can download episode within storage quota';
-
 -- Get user listening stats (Pro only)
 create or replace function public.get_listening_stats(p_user_id uuid, p_days integer default 30)
 returns table (
@@ -387,9 +348,7 @@ begin
     and listened_at >= now() - (p_days || ' days')::interval;
 end;
 $$;
-
 comment on function public.get_listening_stats is 'Get Pro user listening analytics for specified time period';
-
 -- ============================================================================
 -- 8. Add Premium Configuration to remote_config
 -- ============================================================================
