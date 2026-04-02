@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { TrackRow } from "@/src/components/ui/TrackRow";
 import { useLibrary } from "@/src/features/library";
+import { isAccountTabAvailable, resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -56,7 +57,7 @@ export default function LibraryScreen() {
   const profile = useUserStore((state) => state.profile);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const [localError, setLocalError] = useState<string | null>(null);
-  const accountRouteAvailable = accountTabEnabled || __DEV__;
+  const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
 
   useFocusEffect(
     useCallback(() => {
@@ -70,7 +71,7 @@ export default function LibraryScreen() {
       ? "Create an account on the Account page to sync saves and playlists."
       : "Create an account in Settings to sync saves and playlists."
     : "Generate a story on Home and tap Save.";
-  const accountRoute: LibraryRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
+  const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
 
   return (
     <View style={styles.screen}>

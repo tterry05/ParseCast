@@ -1,30 +1,25 @@
 import { useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
-import { useCallback, useEffect, useMemo } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { useHotStoriesFeed } from "@/src/features/hot-stories";
+import { filterHotStoryCards, useHotStoriesFeed, type HotStoriesFilterState } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 
-function formatWeekLabel(weekStartDate: string | null): string {
-  if (!weekStartDate) {
-    return "Not published yet";
-  }
+const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
+  { value: "popular", label: "Popular" },
+  { value: "trending", label: "Trending" },
+  { value: "newest", label: "Newest" },
+];
 
-  const parsedDate = new Date(weekStartDate);
-  if (Number.isNaN(parsedDate.getTime())) {
-    return weekStartDate;
-  }
-
-  return parsedDate.toLocaleDateString(undefined, {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
-}
+const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: string }> = [
+  { value: "all", label: "Any time" },
+  { value: "24h", label: "24h" },
+  { value: "3d", label: "3 days" },
+  { value: "7d", label: "7 days" },
+];
 
 function formatTimestamp(value: string | null): string {
   if (!value) {
@@ -61,6 +56,42 @@ function formatHourAgeLabel(hours: number | null): string {
   return `${days}d`;
 }
 
+function formatDurationLabel(seconds: number | null): string {
+  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
+    return "Unknown length";
+  }
+
+  if (seconds < 60) {
+    return `${Math.max(1, Math.round(seconds))}s`;
+  }
+
+  return `${Math.max(1, Math.round(seconds / 60))}m`;
+}
+
+function formatCacheHitLabel(cacheHitCount: number): string {
+  if (!Number.isFinite(cacheHitCount) || cacheHitCount <= 0) {
+    return "0 hits";
+  }
+
+  return `${Math.trunc(cacheHitCount).toLocaleString()} hits`;
+}
+
+function formatTrendScore(trendScore: number): string {
+  if (!Number.isFinite(trendScore) || trendScore < 0) {
+    return "0.0";
+  }
+
+  return trendScore.toFixed(1);
+}
+
+function formatHashPreview(redditUrlHash: string | null): string {
+  if (!redditUrlHash) {
+    return "n/a";
+  }
+
+  return redditUrlHash.slice(0, 12);
+}
+
 function normalizeSubreddit(subreddit: string): string {
   const trimmed = subreddit.trim();
   if (trimmed.length === 0) {
@@ -76,15 +107,15 @@ export default function HotStoriesScreen() {
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
 
-  const isAdmin = useUserStore((state) => {
-    const role = state.profile?.role;
-    return role === "admin" || role === "owner";
-  });
-
   const { feed, cards, status, errorMessage, isFetching, hasPicks, lastSuccessfulFetchAt, refetch, retry } =
     useHotStoriesFeed();
-
-  const hotStoriesAutomationEnabled = feed?.canAutoRefresh ?? true;
+  const [filters, setFilters] = useState<HotStoriesFilterState>({
+    query: "",
+    subreddit: "all",
+    voiceId: "all",
+    age: "all",
+    sort: "popular",
+  });
 
   useEffect(() => {
     void refetch("mount");
@@ -96,11 +127,48 @@ export default function HotStoriesScreen() {
     }, [refetch])
   );
 
-  const weekStartLabel = formatWeekLabel(feed?.weekStartDate ?? null);
-  const lastSuccessLabel = formatTimestamp(feed?.lastSuccessfulRunAt ?? feed?.feedGeneratedAt ?? lastSuccessfulFetchAt ?? null);
-  const modeReasonDetail = feed?.modeReasonDetail ?? "Automatic refresh is using the most recent successful set.";
-  const fallbackAgeLabel = formatHourAgeLabel(feed?.fallbackFeedAgeHours ?? null);
-  const feedAgeLabel = formatHourAgeLabel(feed?.feedAgeHours ?? null);
+  const fetchedAtLabel = formatTimestamp(feed?.fetchedAt ?? lastSuccessfulFetchAt);
+  const filteredCards = useMemo(() => filterHotStoryCards(cards, filters), [cards, filters]);
+  const hasFilteredPicks = filteredCards.length > 0;
+  const storyCountLabel = hasFilteredPicks
+    ? `${filteredCards.length}/${cards.length} shown`
+    : hasPicks
+      ? "No matches"
+      : "No stories yet";
+  const availableSubreddits = useMemo(
+    () =>
+      Array.from(new Set(cards.map((card) => card.subreddit.trim()).filter((value) => value.length > 0))).sort((left, right) =>
+        left.localeCompare(right)
+      ),
+    [cards]
+  );
+  const availableVoices = useMemo(
+    () =>
+      Array.from(
+        new Set(cards.map((card) => (card.voiceId ?? "Unknown").trim()).filter((value) => value.length > 0))
+      ).sort((left, right) => left.localeCompare(right)),
+    [cards]
+  );
+
+  const updateFilter = useCallback(
+    <TKey extends keyof HotStoriesFilterState>(key: TKey, value: HotStoriesFilterState[TKey]) => {
+      setFilters((current) => ({
+        ...current,
+        [key]: value,
+      }));
+    },
+    []
+  );
+
+  const clearFilters = useCallback(() => {
+    setFilters({
+      query: "",
+      subreddit: "all",
+      voiceId: "all",
+      age: "all",
+      sort: "popular",
+    });
+  }, []);
 
   return (
     <ScrollView
@@ -119,56 +187,134 @@ export default function HotStoriesScreen() {
           Hot This Week
         </Text>
         <Text style={ui.heroSubtitle}>
-          {feed?.mode === "degraded"
-            ? "Using the latest reliable picks while upstream providers recover."
-            : "Fresh community picks curated for quick listening sessions."}
+          User-submitted stories ranked by popularity and momentum.
         </Text>
         <View style={styles.heroMetaRow}>
-          <Text style={styles.heroChip}>Week • {weekStartLabel}</Text>
-          <Text style={styles.heroChip}>{hasPicks ? `${cards.length} picks` : "Awaiting publish"}</Text>
-          <Text style={styles.heroChip}>Last success • {lastSuccessLabel}</Text>
-          <Text style={styles.heroChip}>Auto refresh • {feed?.refreshIntervalHours ?? 72}h</Text>
+          <Text style={styles.heroChip}>{storyCountLabel}</Text>
+          <Text style={styles.heroChip}>Fetched • {fetchedAtLabel}</Text>
+          <Text style={styles.heroChip}>Community ranked</Text>
         </View>
       </View>
 
-      {status !== "loading" && !hotStoriesAutomationEnabled ? (
-        <View style={ui.placeholderCard}>
-          <View style={ui.placeholderHeader}>
-            <Text style={ui.placeholderTitle}>Hot Stories is temporarily paused</Text>
-          </View>
-          <Text style={ui.bodyText}>This feed is currently disabled by an operational safety toggle.</Text>
+      <View style={ui.card}>
+        <Text style={styles.filterTitle}>Search and filter</Text>
+        <TextInput
+          value={filters.query}
+          onChangeText={(value) => {
+            updateFilter("query", value);
+          }}
+          placeholder="Search title, subreddit, reason, or author"
+          placeholderTextColor={palette.textMuted}
+          autoCapitalize="none"
+          autoCorrect={false}
+          style={styles.searchInput}
+        />
+        <View style={styles.filterGroup}>
+          <Text style={styles.filterLabel}>Sort</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
+            {hotStoriesSortOptions.map((option) => {
+              const active = filters.sort === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => {
+                    updateFilter("sort", option.value);
+                  }}
+                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                >
+                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{option.label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
-      ) : null}
-
-      {hotStoriesAutomationEnabled && feed?.mode === "degraded" ? (
-        <View style={styles.degradedCard}>
-          <Text style={styles.degradedTitle}>Degraded mode active</Text>
-          <Text style={styles.degradedText}>{modeReasonDetail}</Text>
-          <Text style={styles.degradedMeta}>
-            Fallback feed age: {fallbackAgeLabel} • last generated {formatTimestamp(feed.feedGeneratedAt)}
-          </Text>
+        <View style={styles.filterGroup}>
+          <Text style={styles.filterLabel}>Age</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
+            {hotStoriesAgeOptions.map((option) => {
+              const active = filters.age === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  onPress={() => {
+                    updateFilter("age", option.value);
+                  }}
+                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                >
+                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{option.label}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
-      ) : null}
-
-      {hotStoriesAutomationEnabled && feed?.isStale ? (
-        <View style={styles.staleCard}>
-          <Text style={styles.staleTitle}>Feed is older than SLA</Text>
-          <Text style={styles.staleText}>
-            Current feed age is {feedAgeLabel}. The service is still serving the latest successful publish while retrying
-            automation.
-          </Text>
+        <View style={styles.filterGroup}>
+          <Text style={styles.filterLabel}>Subreddit</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
+            <Pressable
+              onPress={() => {
+                updateFilter("subreddit", "all");
+              }}
+              style={[styles.filterChip, filters.subreddit === "all" ? styles.filterChipActive : null]}
+            >
+              <Text style={[styles.filterChipText, filters.subreddit === "all" ? styles.filterChipTextActive : null]}>All</Text>
+            </Pressable>
+            {availableSubreddits.map((subreddit) => {
+              const active = filters.subreddit === subreddit;
+              return (
+                <Pressable
+                  key={subreddit}
+                  onPress={() => {
+                    updateFilter("subreddit", subreddit);
+                  }}
+                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                >
+                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{subreddit}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
         </View>
-      ) : null}
+        <View style={styles.filterGroup}>
+          <Text style={styles.filterLabel}>Voice</Text>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
+            <Pressable
+              onPress={() => {
+                updateFilter("voiceId", "all");
+              }}
+              style={[styles.filterChip, filters.voiceId === "all" ? styles.filterChipActive : null]}
+            >
+              <Text style={[styles.filterChipText, filters.voiceId === "all" ? styles.filterChipTextActive : null]}>All</Text>
+            </Pressable>
+            {availableVoices.map((voice) => {
+              const active = filters.voiceId === voice;
+              return (
+                <Pressable
+                  key={voice}
+                  onPress={() => {
+                    updateFilter("voiceId", voice);
+                  }}
+                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                >
+                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{voice}</Text>
+                </Pressable>
+              );
+            })}
+          </ScrollView>
+        </View>
+        <Pressable style={styles.clearFiltersButton} onPress={clearFilters}>
+          <Text style={styles.clearFiltersButtonText}>Clear filters</Text>
+        </Pressable>
+      </View>
 
-      {hotStoriesAutomationEnabled && status === "loading" && !hasPicks ? (
+      {status === "loading" && !hasPicks ? (
         <View style={ui.card}>
           <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={ui.bodyText}>Loading this week&apos;s picks...</Text>
+          <Text style={ui.bodyText}>Loading hot stories...</Text>
         </View>
       ) : null}
 
-      {hotStoriesAutomationEnabled && hasPicks
-        ? cards.map((pick) => (
+      {hasFilteredPicks
+        ? filteredCards.map((pick) => (
             <View key={pick.key} style={styles.pickCard}>
               <View style={styles.pickHeader}>
                 <Text style={styles.rankBadge}>#{pick.rank}</Text>
@@ -181,41 +327,51 @@ export default function HotStoriesScreen() {
                     {pick.title}
                   </Text>
                   <Text style={styles.pickMeta} selectable>
-                    {normalizeSubreddit(pick.subreddit)} • {pick.durationSeconds ?? 0}s • {pick.voiceId ?? "Unknown voice"}
+                    {normalizeSubreddit(pick.subreddit)} • {formatDurationLabel(pick.durationSeconds)} •{" "}
+                    {pick.voiceId ?? "Unknown voice"}
                   </Text>
                 </View>
               </View>
               <Text style={styles.pickReason}>{pick.reason}</Text>
+              <View style={styles.pickDataRow}>
+                <Text style={styles.pickDataChip}>Trend {formatTrendScore(pick.trendScore)}</Text>
+                <Text style={styles.pickDataChip}>{formatCacheHitLabel(pick.cacheHitCount)}</Text>
+                <Text style={styles.pickDataChip}>Age {formatHourAgeLabel(pick.ageHours)}</Text>
+              </View>
+              <Text style={styles.pickMetaDetail}>
+                Published {formatTimestamp(pick.createdAt)} • {pick.sourceAuthor ? `u/${pick.sourceAuthor}` : "unknown author"} •
+                hash {formatHashPreview(pick.redditUrlHash)}
+              </Text>
             </View>
           ))
         : null}
 
-      {hotStoriesAutomationEnabled && status === "empty" ? (
+      {status === "empty" || (hasPicks && !hasFilteredPicks) ? (
         <View style={ui.placeholderCard}>
           <View style={ui.placeholderHeader}>
-            <Text style={ui.placeholderTitle}>No picks yet</Text>
+            <Text style={ui.placeholderTitle}>{status === "empty" ? "No hot stories yet" : "No stories match filters"}</Text>
           </View>
           <Text style={ui.bodyText}>
-            {isAdmin
-              ? "No published picks are available yet. Hot Stories refreshes automatically every few days and keeps the last successful set."
-              : "No published picks are available yet. This feed refreshes automatically every few days."}
+            {status === "empty"
+              ? "No episodes are currently available in the ranked feed. Check back after more stories are generated."
+              : "Try clearing filters or broadening your search query to discover more stories."}
           </Text>
-          <Text style={styles.emptyMeta}>Last successful refresh: {lastSuccessLabel}</Text>
+          <Text style={styles.emptyMeta}>Last fetched: {fetchedAtLabel}</Text>
         </View>
       ) : null}
 
-      {hotStoriesAutomationEnabled && status !== "error" && errorMessage && hasPicks ? (
+      {status !== "error" && errorMessage && hasFilteredPicks ? (
         <View style={styles.refreshWarningCard}>
-          <Text style={styles.refreshWarningTitle}>Showing last successful feed</Text>
+          <Text style={styles.refreshWarningTitle}>Couldn&apos;t refresh feed</Text>
           <Text style={styles.refreshWarningText}>{errorMessage}</Text>
         </View>
       ) : null}
 
-      {hotStoriesAutomationEnabled && status === "error" ? (
+      {status === "error" ? (
         <View style={ui.errorCard}>
           <Text style={ui.sectionTitle}>Unable to load hot stories</Text>
           <Text style={ui.errorText} selectable>
-            {errorMessage ?? "Automatic refresh failed. Retry to fetch the latest successful feed."}
+            {errorMessage ?? "The feed request failed. Retry to load the latest ranked stories."}
           </Text>
           <Pressable style={styles.retryButton} onPress={() => void retry()}>
             <Text style={styles.retryButtonText}>Retry</Text>
@@ -223,10 +379,10 @@ export default function HotStoriesScreen() {
         </View>
       ) : null}
 
-      {hotStoriesAutomationEnabled && isFetching && hasPicks ? (
+      {isFetching && hasFilteredPicks ? (
         <View style={styles.fetchingInline}>
           <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={styles.fetchingInlineText}>Refreshing picks in the background...</Text>
+          <Text style={styles.fetchingInlineText}>Refreshing hot stories…</Text>
         </View>
       ) : null}
     </ScrollView>
@@ -251,50 +407,76 @@ const createStyles = (palette: AppPalette) =>
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.xs,
     },
-    degradedCard: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.border,
-      borderRadius: 20,
-      borderWidth: 1,
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
-    },
-    degradedTitle: {
+    filterTitle: {
       color: palette.textPrimary,
       fontSize: 18,
-      fontWeight: "800",
-      marginBottom: spacing.xs,
+      fontWeight: "700",
+      marginBottom: spacing.sm,
     },
-    degradedText: {
-      color: palette.textSecondary,
-      fontSize: 15,
-      lineHeight: 22,
-    },
-    degradedMeta: {
-      color: palette.textMuted,
-      fontSize: 13,
-      marginTop: spacing.sm,
-    },
-    staleCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.warning,
-      borderRadius: 20,
+    searchInput: {
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 12,
       borderWidth: 1,
-      marginBottom: spacing.md,
-      paddingHorizontal: spacing.lg,
-      paddingVertical: spacing.md,
+      color: palette.textPrimary,
+      fontSize: 15,
+      marginBottom: spacing.sm,
+      minHeight: 46,
+      paddingHorizontal: spacing.md,
     },
-    staleTitle: {
-      color: palette.warning,
-      fontSize: 16,
-      fontWeight: "800",
+    filterGroup: {
+      marginTop: spacing.xs,
       marginBottom: spacing.xs,
     },
-    staleText: {
+    filterLabel: {
       color: palette.textSecondary,
-      fontSize: 14,
-      lineHeight: 21,
+      fontSize: 13,
+      fontWeight: "700",
+      marginBottom: spacing.xs,
+      textTransform: "uppercase",
+    },
+    filterChipRow: {
+      gap: spacing.xs,
+      paddingRight: spacing.sm,
+    },
+    filterChip: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      minHeight: 34,
+      justifyContent: "center",
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xxs,
+    },
+    filterChipActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+    },
+    filterChipText: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    filterChipTextActive: {
+      color: palette.textPrimary,
+      fontWeight: "700",
+    },
+    clearFiltersButton: {
+      alignItems: "center",
+      alignSelf: "flex-start",
+      borderColor: palette.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      marginTop: spacing.sm,
+      minHeight: 34,
+      justifyContent: "center",
+      paddingHorizontal: spacing.sm,
+    },
+    clearFiltersButtonText: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: "600",
     },
     pickCard: {
       backgroundColor: palette.surface,
@@ -345,6 +527,27 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textSecondary,
       fontSize: 16,
       lineHeight: 24,
+    },
+    pickDataRow: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    pickDataChip: {
+      backgroundColor: palette.accentMuted,
+      borderRadius: 999,
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      overflow: "hidden",
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xxs,
+    },
+    pickMetaDetail: {
+      color: palette.textMuted,
+      fontSize: 12,
+      marginTop: spacing.sm,
     },
     emptyMeta: {
       color: palette.textMuted,

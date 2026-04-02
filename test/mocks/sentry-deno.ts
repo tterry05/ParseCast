@@ -23,3 +23,12 @@ export function setUser(_user: { id?: string | null }): void {}
 export function captureException(_error: Error): void {}
 
 export function captureMessage(_message: string): void {}
+
+export function addBreadcrumb(
+  _breadcrumb: {
+    category: string;
+    message: string;
+    level?: "debug" | "info" | "warning" | "error";
+    data?: Record<string, unknown>;
+  }
+): void {}

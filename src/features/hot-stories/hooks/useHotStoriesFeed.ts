@@ -2,6 +2,13 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AudioService, subredditIconService } from "@/src/services";
 import type { HotStoriesResponse, HotStoryItem, ProblemDetails } from "@/src/types";
+export { deriveHotStoriesFacetOptions, filterHotStoryCards } from "@/src/features/hot-stories/filters";
+export type {
+  HotStoriesAgeFilter,
+  HotStoriesFacetOptions,
+  HotStoriesFilterState,
+  HotStoriesSortMode,
+} from "@/src/features/hot-stories/filters";
 
 const audioService = new AudioService();
 const AUTO_REFETCH_COOLDOWN_MS = 12_000;
@@ -15,10 +22,18 @@ export interface HotStoryCardModel {
   title: string;
   subreddit: string;
   reason: string;
+  cacheHitCount: number;
+  trendScore: number;
+  ageHours: number | null;
+  createdAt: string;
   durationSeconds: number | null;
   voiceId: string | null;
+  audioMimeType: string | null;
+  redditUrlHash: string | null;
   episodeId: string | null;
   redditUrl: string | null;
+  sourceAuthor: string | null;
+  sourcePostId: string | null;
   iconUrl: string | null;
 }
 
@@ -96,10 +111,18 @@ function mapHotStoryCards(
       title: pick.title,
       subreddit: normalizedSubreddit,
       reason: pick.reason,
+      cacheHitCount: pick.cacheHitCount,
+      trendScore: pick.trendScore,
+      ageHours: pick.ageHours,
+      createdAt: pick.createdAt,
       durationSeconds: pick.durationSeconds,
       voiceId: pick.voiceId,
+      audioMimeType: pick.audioMimeType,
+      redditUrlHash: pick.redditUrlHash,
       episodeId: pick.episodeId,
       redditUrl: pick.redditUrl,
+      sourceAuthor: pick.sourceAuthor,
+      sourcePostId: pick.sourcePostId,
       iconUrl: iconMap.get(normalizedSubreddit.toLowerCase()) ?? null,
     };
   });
@@ -201,7 +224,8 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
 
         const iconMap = new Map<string, string>(iconPairs);
         const normalizedFeed: HotStoriesResponse = {
-          ...result.data,
+          fetchedAt: result.data.fetchedAt,
+          totalStories: dedupedPicks.length,
           picks: dedupedPicks,
         };
 

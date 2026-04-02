@@ -1,5 +1,6 @@
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 
+import { isAccountTabAvailable } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useKeyboardVisible } from "@/src/hooks/useKeyboardVisible";
 import { useUserStore } from "@/src/store";
@@ -8,10 +9,10 @@ import { colors } from "@/src/theme";
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
-  const userRole = useUserStore((state) => state.profile?.role ?? "user");
   const hotStoriesVisible = true;
-  const isAdmin = userRole === "admin" || userRole === "owner";
   const keyboardVisible = useKeyboardVisible();
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
 
   return (
     <NativeTabs
@@ -56,14 +57,9 @@ export default function TabLayout() {
         <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
 
-      <NativeTabs.Trigger name="account" hidden>
+      <NativeTabs.Trigger name="account" hidden={!accountRouteAvailable}>
         <NativeTabs.Trigger.Icon sf="person.crop.circle.fill" md="account_circle" />
         <NativeTabs.Trigger.Label>Account</NativeTabs.Trigger.Label>
-      </NativeTabs.Trigger>
-
-      <NativeTabs.Trigger name="admin" hidden={!isAdmin}>
-        <NativeTabs.Trigger.Icon sf="lock.shield.fill" md="admin_panel_settings" />
-        <NativeTabs.Trigger.Label>Admin</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
     </NativeTabs>
   );

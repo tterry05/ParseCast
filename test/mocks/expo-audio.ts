@@ -21,6 +21,9 @@ type PlayerSubscription = {
   remove: () => void;
 };
 
+let nextSetAudioModeDelayMs = 0;
+let setAudioModeCallCount = 0;
+
 class MockAudioPlayer {
   public currentStatus: AudioStatus = {
     id: `player-${Math.random().toString(36).slice(2, 10)}`,
@@ -102,6 +105,14 @@ export async function setAudioModeAsync(_mode: {
   shouldRouteThroughEarpiece?: boolean;
   interruptionMode?: "mixWithOthers" | "doNotMix" | "duckOthers";
 }): Promise<void> {
+  setAudioModeCallCount += 1;
+  if (nextSetAudioModeDelayMs > 0) {
+    const delay = nextSetAudioModeDelayMs;
+    nextSetAudioModeDelayMs = 0;
+    await new Promise<void>((resolve) => {
+      setTimeout(resolve, delay);
+    });
+  }
   return;
 }
 
@@ -123,4 +134,14 @@ export function __resetExpoAudioMock(): void {
     player.remove();
   });
   playerRegistry.clear();
+  nextSetAudioModeDelayMs = 0;
+  setAudioModeCallCount = 0;
+}
+
+export function __setNextSetAudioModeDelay(delayMs: number): void {
+  nextSetAudioModeDelayMs = Math.max(0, Math.round(delayMs));
+}
+
+export function __getSetAudioModeCallCount(): number {
+  return setAudioModeCallCount;
 }

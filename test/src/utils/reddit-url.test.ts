@@ -64,6 +64,15 @@ describe("normalizeRedditUrl", () => {
       },
     },
     {
+      input: "reddit.com/r/ClaudeCode/s/ZN33IMTBqa",
+      expected: {
+        canonicalUrl: "https://www.reddit.com/r/claudecode/comments/ZN33IMTBqa/",
+        subreddit: "r/claudecode",
+        postId: "ZN33IMTBqa",
+        isShareLink: true,
+      },
+    },
+    {
       input: "https://www.reddit.com/s/Qwe987?utm=share",
       expected: {
         canonicalUrl: "https://www.reddit.com/comments/Qwe987/",

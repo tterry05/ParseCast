@@ -154,27 +154,26 @@ export interface HotStoryItem {
   title: string;
   subreddit: string;
   reason: string;
+  cacheHitCount: number;
+  trendScore: number;
+  ageHours: number | null;
+  createdAt: string;
   episodeId: string | null;
   audioUrl: string | null;
+  audioMimeType: string | null;
   durationSeconds: number | null;
   voiceId: string | null;
   redditUrl: string | null;
+  redditUrlHash: string | null;
+  sourcePostId: string | null;
+  sourceAuthor: string | null;
+  generationModel: string | null;
+  generationPromptVersion: string | null;
 }
 
 export interface HotStoriesResponse {
-  weekStartDate: string | null;
-  feedGeneratedAt: string | null;
-  feedAgeHours: number | null;
-  fallbackFeedAgeHours: number | null;
-  mode: "automatic" | "degraded";
-  modeReasonCode: string | null;
-  modeReasonDetail: string | null;
-  modeUpdatedAt: string | null;
-  lastSuccessfulRunAt: string | null;
-  canAutoRefresh: boolean;
-  refreshIntervalHours: number;
-  staleAfterHours: number;
-  isStale: boolean;
+  fetchedAt: string;
+  totalStories: number;
   picks: HotStoryItem[];
 }
 
@@ -228,27 +227,6 @@ export interface SubmitStoryResponse {
   resolvedRedditUrl: string | null;
   resolvedRedditUrlHash: string | null;
   notes: string | null;
-}
-
-export interface AdminOperationResponse {
-  success: true;
-  action: string;
-  updatedAt: string;
-  runId?: string;
-  candidateCount?: number;
-}
-
-export interface AdminManualPickInput {
-  rank: number;
-  episodeId?: string | null;
-  title?: string;
-  subreddit?: string;
-  reason?: string;
-}
-
-export interface PublishCurationRequest {
-  runId: string;
-  picks: AdminManualPickInput[];
 }
 
 export type ApiResult<TData> =

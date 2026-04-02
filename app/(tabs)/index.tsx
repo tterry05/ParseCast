@@ -19,6 +19,7 @@ import { SectionHeader } from "@/src/components/ui/SectionHeader";
 import { TrackRow } from "@/src/components/ui/TrackRow";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary, useSaveToLibrary } from "@/src/features/library";
+import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { DEFAULT_CLIENT_CONFIG_TOGGLES, readClientConfigToggles, type ClientConfigToggles } from "@/src/config";
 import { AudioService, subredditIconService } from "@/src/services";
@@ -262,8 +263,7 @@ export default function HomeScreen() {
   const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const accountRouteAvailable = accountTabEnabled || __DEV__;
-  const accountRoute: HomeRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
+  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const navigateToAccountFlow = useCallback(() => {
     navigateWithLogging(accountRoute, "home.auth-cta");
   }, [accountRoute]);

@@ -1,5 +1,6 @@
 import * as hashUtils from "@/src/utils/hash";
 import * as redditUrlUtils from "@/src/utils/reddit-url";
+import * as redditShareUtils from "@/src/utils/reddit-share";
 import { canonicalizeAndHashRedditUrl } from "@/src/utils/url";
 
 describe("canonicalizeAndHashRedditUrl", () => {
@@ -55,5 +56,80 @@ describe("canonicalizeAndHashRedditUrl", () => {
     await expect(canonicalizeAndHashRedditUrl("xyz789")).rejects.toThrow("hash failed");
     expect(hashSpy).toHaveBeenCalledTimes(1);
     expect(hashSpy).toHaveBeenCalledWith(normalized.canonicalUrl);
+  });
+
+  it("resolves share-token canonical url before hashing when share URL can be expanded", async () => {
+    const normalizedShare: redditUrlUtils.NormalizedRedditUrl = {
+      canonicalUrl: "https://www.reddit.com/r/claudecode/comments/ZN33IMTBqa/",
+      subreddit: "r/claudecode",
+      postId: "ZN33IMTBqa",
+      isShareLink: true,
+    };
+    const normalizedResolved: redditUrlUtils.NormalizedRedditUrl = {
+      canonicalUrl: "https://www.reddit.com/r/claudecode/comments/abc123/",
+      subreddit: "r/claudecode",
+      postId: "abc123",
+      isShareLink: false,
+    };
+    const hashResult: hashUtils.UrlHashResult = {
+      algorithm: "SHA-256",
+      value: "hash-resolved-123",
+    };
+
+    const normalizeSpy = jest
+      .spyOn(redditUrlUtils, "normalizeRedditUrl")
+      .mockReturnValueOnce(normalizedShare)
+      .mockReturnValueOnce(normalizedResolved);
+    const shareResolveSpy = jest
+      .spyOn(redditShareUtils, "resolveRedditShareUrlToCanonicalPostUrl")
+      .mockResolvedValueOnce("https://www.reddit.com/r/claudecode/comments/abc123/");
+    const hashSpy = jest.spyOn(hashUtils, "hashRedditCanonicalUrl").mockResolvedValueOnce(hashResult);
+
+    const result = await canonicalizeAndHashRedditUrl("reddit.com/r/ClaudeCode/s/ZN33IMTBqa");
+
+    expect(normalizeSpy).toHaveBeenCalledTimes(2);
+    expect(shareResolveSpy).toHaveBeenCalledTimes(1);
+    expect(shareResolveSpy).toHaveBeenCalledWith({
+      postId: "ZN33IMTBqa",
+      subreddit: "r/claudecode",
+    });
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+    expect(hashSpy).toHaveBeenCalledWith(normalizedResolved.canonicalUrl);
+    expect(result).toEqual({
+      normalized: normalizedResolved,
+      hash: hashResult,
+    });
+  });
+
+  it("falls back to share-derived canonical url when share URL cannot be expanded", async () => {
+    const normalizedShare: redditUrlUtils.NormalizedRedditUrl = {
+      canonicalUrl: "https://www.reddit.com/r/claudecode/comments/ZN33IMTBqa/",
+      subreddit: "r/claudecode",
+      postId: "ZN33IMTBqa",
+      isShareLink: true,
+    };
+    const hashResult: hashUtils.UrlHashResult = {
+      algorithm: "SHA-256",
+      value: "hash-share-fallback",
+    };
+
+    const normalizeSpy = jest.spyOn(redditUrlUtils, "normalizeRedditUrl").mockReturnValueOnce(normalizedShare);
+    const shareResolveSpy = jest.spyOn(redditShareUtils, "resolveRedditShareUrlToCanonicalPostUrl").mockResolvedValueOnce(null);
+    const hashSpy = jest.spyOn(hashUtils, "hashRedditCanonicalUrl").mockResolvedValueOnce(hashResult);
+
+    const result = await canonicalizeAndHashRedditUrl("reddit.com/r/ClaudeCode/s/ZN33IMTBqa");
+
+    expect(normalizeSpy).toHaveBeenCalledTimes(1);
+    expect(shareResolveSpy).toHaveBeenCalledTimes(1);
+    expect(shareResolveSpy).toHaveBeenCalledWith({
+      postId: "ZN33IMTBqa",
+      subreddit: "r/claudecode",
+    });
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+    expect(hashSpy).toHaveBeenCalledWith(normalizedShare.canonicalUrl);
+    expect(result).toEqual({
+      normalized: normalizedShare,
+      hash: hashResult,
+    });
   });
 });

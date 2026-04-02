@@ -1,6 +1,4 @@
 import type {
-  AdminManualPickInput,
-  AdminOperationResponse,
   ApiResult,
   ClientConfigResponse,
   Episode,
@@ -14,7 +12,6 @@ import type {
   HotStoriesResponse,
   PrerollDecisionRequest,
   ProblemDetails,
-  PublishCurationRequest,
   ProfileRow,
   SearchStoryRequest,
   SearchQuotaResponse,
@@ -31,7 +28,10 @@ import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.serv
 import { supabase } from "@/src/services/supabase";
 import { canonicalizeAndHashRedditUrl } from "@/src/utils";
 import { createClientLogger } from "@/src/utils/client-logger";
-import { normalizeRedditUrl } from "@/src/utils/reddit-url";
+import {
+  looksLikeRedditShareToken,
+  resolveRedditShareUrlToCanonicalPostUrl,
+} from "@/src/utils/reddit-share";
 
 const audioServiceLogger = createClientLogger("audio-service");
 
@@ -445,105 +445,7 @@ function parseRedditPostRecord(payload: unknown): Record<string, unknown> | null
   return firstChild.data;
 }
 
-const REDDIT_COMMENTS_URL_PATTERN = /https:\/\/www\.reddit\.com\/(?:r\/[a-z0-9_]+\/)?comments\/[a-z0-9]+\/?/i;
-const ESCAPED_REDDIT_COMMENTS_URL_PATTERN =
-  /https:\\\/\\\/www\.reddit\.com\\\/(?:r\\\/[a-z0-9_]+\\\/)?comments\\\/[a-z0-9]+\\\/?/i;
-
-function normalizeCanonicalPostUrlCandidate(rawUrl: string): string | null {
-  const trimmed = rawUrl.trim();
-  if (trimmed.length === 0) {
-    return null;
-  }
-
-  const decoded = trimmed.replace(/\\\//g, "/");
-  try {
-    const normalized = normalizeRedditUrl(decoded);
-    if (!normalized.postId || normalized.isShareLink) {
-      return null;
-    }
-    return normalized.canonicalUrl;
-  } catch {
-    return null;
-  }
-}
-
-function extractCanonicalPostUrlFromShareHtml(html: string): string | null {
-  const canonicalMatch = html.match(/<link[^>]+rel=["']canonical["'][^>]+href=["']([^"']+)/i);
-  if (canonicalMatch?.[1]) {
-    const canonicalUrl = normalizeCanonicalPostUrlCandidate(canonicalMatch[1]);
-    if (canonicalUrl) {
-      return canonicalUrl;
-    }
-  }
-
-  const commentsMatch = html.match(REDDIT_COMMENTS_URL_PATTERN);
-  if (commentsMatch?.[0]) {
-    const commentsUrl = normalizeCanonicalPostUrlCandidate(commentsMatch[0]);
-    if (commentsUrl) {
-      return commentsUrl;
-    }
-  }
-
-  const escapedCommentsMatch = html.match(ESCAPED_REDDIT_COMMENTS_URL_PATTERN);
-  if (escapedCommentsMatch?.[0]) {
-    const escapedCommentsUrl = normalizeCanonicalPostUrlCandidate(escapedCommentsMatch[0]);
-    if (escapedCommentsUrl) {
-      return escapedCommentsUrl;
-    }
-  }
-
-  return null;
-}
-
-function looksLikeRedditShareToken(postId: string): boolean {
-  return /[A-Z]/.test(postId) || postId.length > 8;
-}
-
 export class AudioService implements IAudioService {
-  private async resolveShareUrlToCanonicalPostUrl(params: {
-    postId: string;
-    subreddit: string | null;
-  }): Promise<string | null> {
-    const shareCandidateUrls = new Set<string>([`https://www.reddit.com/s/${params.postId}/`]);
-    if (params.subreddit) {
-      shareCandidateUrls.add(`https://www.reddit.com/${params.subreddit}/s/${params.postId}/`);
-    }
-
-    let lastShareError: Error | null = null;
-    for (const shareCandidateUrl of shareCandidateUrls) {
-      try {
-        const response = await fetch(shareCandidateUrl, {
-          headers: {
-            Accept: "text/html",
-            "User-Agent": "ParseCast/1.0",
-          },
-        });
-        if (!response.ok) {
-          continue;
-        }
-
-        const redirectedCanonicalUrl = normalizeCanonicalPostUrlCandidate(response.url);
-        if (redirectedCanonicalUrl) {
-          return redirectedCanonicalUrl;
-        }
-
-        const html = await response.text();
-        const canonicalFromHtml = extractCanonicalPostUrlFromShareHtml(html);
-        if (canonicalFromHtml) {
-          return canonicalFromHtml;
-        }
-      } catch (error) {
-        lastShareError = error instanceof Error ? error : new Error("Unknown Reddit share link resolution error.");
-      }
-    }
-
-    if (lastShareError) {
-      throw lastShareError;
-    }
-
-    return null;
-  }
-
   private async fetchRedditJson(url: string): Promise<RedditPostForGeneration> {
     const jsonUrl = url.endsWith(".json") ? url : `${url.replace(/\/$/, "")}.json`;
     const response = await fetch(jsonUrl, {
@@ -626,7 +528,7 @@ export class AudioService implements IAudioService {
     );
     let shareResolvedCanonicalUrl: string | null = null;
     if (shouldAttemptShareResolution && params.postId) {
-      shareResolvedCanonicalUrl = await this.resolveShareUrlToCanonicalPostUrl({
+      shareResolvedCanonicalUrl = await resolveRedditShareUrlToCanonicalPostUrl({
         postId: params.postId,
         subreddit: params.subreddit,
       });
@@ -1819,17 +1721,6 @@ export interface ILibraryService {
   removeEpisode(userId: string, episodeId: string): Promise<void>;
 }
 
-export interface IAdminService {
-  updateConfig(payload: { key: string; value: unknown }): Promise<ApiResult<AdminOperationResponse>>;
-  runCurationNow(payload?: { dryRun?: boolean }): Promise<ApiResult<AdminOperationResponse>>;
-  publishCuration(payload: PublishCurationRequest): Promise<ApiResult<AdminOperationResponse>>;
-  validateManualPicksPayload(payloadText: string): { picks: AdminManualPickInput[] };
-  updateVoicePolicy(payload: { mode: string }): Promise<ApiResult<AdminOperationResponse>>;
-  updateRatePolicy(payload: { hardDailyLimit: number }): Promise<ApiResult<AdminOperationResponse>>;
-  updateSafetyRules(payload: { minimumTextLength?: number; nsfwAllowed?: boolean }): Promise<ApiResult<AdminOperationResponse>>;
-  toggleKillSwitch(payload: { enabled: boolean; reason?: string }): Promise<ApiResult<AdminOperationResponse>>;
-}
-
 function toEpisodeRow(value: unknown): EpisodeRow | null {
   if (!value || typeof value !== "object") {
     return null;
@@ -1922,158 +1813,6 @@ export class LibraryService implements ILibraryService {
     if (error) {
       throw new Error(error.message);
     }
-  }
-}
-
-async function invokeAdminEndpoint<TPayload extends object>(
-  endpoint: string,
-  payload: TPayload
-): Promise<ApiResult<AdminOperationResponse>> {
-  const { data, error } = await invokeEdgeFunction<AdminOperationResponse>(endpoint, {
-    body: payload,
-  });
-
-  if (error) {
-    return {
-      data: null,
-      error: await mapFunctionError(error),
-    };
-  }
-
-  if (!data) {
-    return {
-      data: null,
-      error: mapProblem(500, "Admin action failed", "The admin endpoint returned no data.", "urn:parsecast:problems:admin-action-failed"),
-    };
-  }
-
-  return { data, error: null };
-}
-
-export class AdminService implements IAdminService {
-  updateConfig(payload: { key: string; value: unknown }): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-config-update", payload);
-  }
-
-  runCurationNow(payload: { dryRun?: boolean } = {}): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-curation-run-now", payload);
-  }
-
-  publishCuration(payload: PublishCurationRequest): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-curation-publish", payload);
-  }
-
-  validateManualPicksPayload(payloadText: string): { picks: AdminManualPickInput[] } {
-    let parsed: unknown;
-    try {
-      parsed = JSON.parse(payloadText) as unknown;
-    } catch {
-      throw new Error("Manual picks JSON must be valid JSON.");
-    }
-
-    if (!Array.isArray(parsed)) {
-      throw new Error("Manual picks JSON must be an array.");
-    }
-
-    if (parsed.length !== 5) {
-      throw new Error("Manual picks JSON must contain exactly 5 picks.");
-    }
-
-    const validatedPicks: AdminManualPickInput[] = [];
-    const rankSet = new Set<number>();
-    const expectedRanks = new Set([1, 2, 3, 4, 5]);
-
-    for (const [index, value] of parsed.entries()) {
-      if (!value || typeof value !== "object") {
-        throw new Error(`Pick ${index + 1} must be a JSON object.`);
-      }
-
-      const candidate = value as {
-        rank?: unknown;
-        episodeId?: unknown;
-        title?: unknown;
-        subreddit?: unknown;
-        reason?: unknown;
-      };
-
-      if (typeof candidate.rank !== "number" || !Number.isInteger(candidate.rank) || candidate.rank < 1 || candidate.rank > 5) {
-        throw new Error(`Pick ${index + 1} must include integer rank between 1 and 5.`);
-      }
-
-      if (rankSet.has(candidate.rank)) {
-        throw new Error(`Duplicate rank detected: ${candidate.rank}.`);
-      }
-      rankSet.add(candidate.rank);
-
-      const normalizedEpisodeId =
-        typeof candidate.episodeId === "string" && candidate.episodeId.trim().length > 0
-          ? candidate.episodeId.trim()
-          : null;
-      const normalizedTitle = typeof candidate.title === "string" ? candidate.title.trim() : "";
-      const normalizedSubreddit = typeof candidate.subreddit === "string" ? candidate.subreddit.trim() : "";
-      const normalizedReason = typeof candidate.reason === "string" ? candidate.reason.trim() : "";
-
-      const hasManualFields =
-        normalizedTitle.length > 0 &&
-        normalizedSubreddit.length > 0 &&
-        normalizedReason.length > 0;
-
-      if (normalizedReason.length === 0) {
-        throw new Error(`Pick with rank ${candidate.rank} must include reason.`);
-      }
-
-      if (!normalizedEpisodeId && !hasManualFields) {
-        throw new Error(
-          `Pick with rank ${candidate.rank} must provide episodeId or both title and subreddit.`
-        );
-      }
-
-      const validatedPick: AdminManualPickInput = {
-        rank: candidate.rank,
-        episodeId: normalizedEpisodeId,
-      };
-
-      if (normalizedTitle.length > 0) {
-        validatedPick.title = normalizedTitle;
-      }
-
-      if (normalizedSubreddit.length > 0) {
-        validatedPick.subreddit = normalizedSubreddit;
-      }
-
-      if (normalizedReason.length > 0) {
-        validatedPick.reason = normalizedReason;
-      }
-
-      validatedPicks.push(validatedPick);
-    }
-
-    for (const expectedRank of expectedRanks) {
-      if (!rankSet.has(expectedRank)) {
-        throw new Error("Manual picks JSON must include ranks 1 through 5 exactly once.");
-      }
-    }
-
-    return { picks: validatedPicks };
-  }
-
-  updateVoicePolicy(payload: { mode: string }): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-voice-policy-update", payload);
-  }
-
-  updateRatePolicy(payload: { hardDailyLimit: number }): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-rate-policy-update", payload);
-  }
-
-  updateSafetyRules(payload: {
-    minimumTextLength?: number;
-    nsfwAllowed?: boolean;
-  }): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-safety-rules-update", payload);
-  }
-
-  toggleKillSwitch(payload: { enabled: boolean; reason?: string }): Promise<ApiResult<AdminOperationResponse>> {
-    return invokeAdminEndpoint("admin-kill-switch-toggle", payload);
   }
 }
 

@@ -1,7 +1,6 @@
 import { router } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  ActivityIndicator,
   Alert,
   Linking,
   Platform,
@@ -15,18 +14,12 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { getSupportedVoices } from "@/src/services";
-import {
-  getAdPlacementConfig,
-  getRevenueCatApiKey,
-  hasAdMobAppId,
-  hasRevenueCatKey,
-  RevenueCatService,
-} from "@/src/services/monetization";
 import { useUserStore } from "@/src/store";
 import type { VoiceId } from "@/src/types";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import { createClientLogger } from "@/src/utils/client-logger";
 import { PRIVACY_POLICY_URL, TERMS_AND_CONDITIONS_URL } from "@/src/features/trust";
+import { isAccountTabAvailable, resolveAccountEntryRoute } from "@/src/features/auth";
 
 interface VoiceOptionConfig {
   id: VoiceId;
@@ -40,8 +33,21 @@ type ExpoAudioModule = typeof import("expo-audio");
 type AudioPlayer = import("expo-audio").AudioPlayer;
 type PlayerSubscription = { remove: () => void };
 type PreviewStopReason = "toggle-stop" | "replace-preview" | "playback-error" | "playback-finished" | "unmount";
+type PreviewPlaybackPhase = "idle" | "starting" | "playing";
+
+interface VoicePreviewPlaybackState {
+  phase: PreviewPlaybackPhase;
+  voiceId: VoiceId | null;
+  showLoading: boolean;
+}
 
 const EXPO_AUDIO_UNAVAILABLE_PREFIX = "expo-audio native module is unavailable in this app binary.";
+const PREVIEW_LOADING_VISIBILITY_DELAY_MS = 160;
+const idlePreviewPlaybackState: VoicePreviewPlaybackState = {
+  phase: "idle",
+  voiceId: null,
+  showLoading: false,
+};
 
 interface LoadedExpoAudioModule {
   module: ExpoAudioModule | null;
@@ -154,111 +160,79 @@ export default function SettingsScreen() {
 
   const selectedVoice = useUserStore((state) => state.voicePreference);
   const setVoicePreference = useUserStore((state) => state.setVoicePreference);
-  const monetization = useUserStore((state) => state.monetization);
-  const setMonetizationState = useUserStore((state) => state.setMonetizationState);
-  const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const accountRouteAvailable = accountTabEnabled || __DEV__;
-  const accountRoute = accountRouteAvailable ? "/(tabs)/account" : "/(tabs)/settings";
+  const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
+  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const accountPrimaryActionLabel = accountRouteAvailable ? "Sign In" : "Open Settings";
   const accountSecondaryActionLabel = accountRouteAvailable ? "Create Account" : "Open Settings";
   const accountManageActionLabel = accountRouteAvailable ? "Open Account" : "Open Settings";
 
-  const adPlacement = getAdPlacementConfig();
-  const platform: "ios" | "android" = process.env.EXPO_OS === "ios" ? "ios" : "android";
-  const revenueCatReady = hasRevenueCatKey(platform);
-  const adMobReady = hasAdMobAppId();
-  const isAdmin = profile?.role === "admin" || profile?.role === "owner";
-
-  const [refreshError, setRefreshError] = useState<string | null>(null);
-  const [previewLoadingVoice, setPreviewLoadingVoice] = useState<VoiceId | null>(null);
-  const [activePreviewVoice, setActivePreviewVoice] = useState<VoiceId | null>(null);
+  const [previewPlayback, setPreviewPlayback] = useState<VoicePreviewPlaybackState>(idlePreviewPlaybackState);
   const [previewError, setPreviewError] = useState<string | null>(null);
   const previewPlayerRef = useRef<AudioPlayer | null>(null);
   const previewStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
   const previewLifecycleIdRef = useRef(0);
-  const activePreviewVoiceRef = useRef<VoiceId | null>(null);
-  const previewLoadingVoiceRef = useRef<VoiceId | null>(null);
+  const previewPlaybackRef = useRef<VoicePreviewPlaybackState>(idlePreviewPlaybackState);
+  const previewLoadingDelayTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const quotaSnapshot = useMemo(() => {
-    if (!profile) {
-      return null;
+  const clearPreviewLoadingDelayTimeout = useCallback((): void => {
+    if (previewLoadingDelayTimeoutRef.current !== null) {
+      clearTimeout(previewLoadingDelayTimeoutRef.current);
+      previewLoadingDelayTimeoutRef.current = null;
     }
-
-    const quotaCharsUsed =
-      typeof profile.quota?.charsUsedToday === "number" && Number.isFinite(profile.quota.charsUsedToday)
-        ? profile.quota.charsUsedToday
-        : null;
-    const quotaTotalBudget =
-      typeof profile.quota?.totalBudgetChars === "number" && Number.isFinite(profile.quota.totalBudgetChars)
-        ? profile.quota.totalBudgetChars
-        : null;
-    const fallbackCharsUsed =
-      typeof profile.dailyCharsUsed === "number" && Number.isFinite(profile.dailyCharsUsed) ? profile.dailyCharsUsed : 0;
-    const fallbackTotalBudgetBase =
-      typeof profile.dailyCharLimit === "number" && Number.isFinite(profile.dailyCharLimit) ? profile.dailyCharLimit : 0;
-    const fallbackRewardChars =
-      typeof profile.adRewardChars === "number" && Number.isFinite(profile.adRewardChars) ? profile.adRewardChars : 0;
-    const fallbackTotalBudget = Math.max(fallbackTotalBudgetBase + fallbackRewardChars, 0);
-
-    return {
-      charsUsedToday: quotaCharsUsed ?? fallbackCharsUsed,
-      totalBudgetChars: Math.max(quotaTotalBudget ?? fallbackTotalBudget, 0),
-      usedFallback: quotaCharsUsed === null || quotaTotalBudget === null,
-    };
-  }, [profile]);
-
-  useEffect(() => {
-    if (!profile || !quotaSnapshot?.usedFallback) {
-      return;
-    }
-
-    logger.warn("settings.quota.fallback-applied", {
-      userId: profile.id,
-      hasQuotaObject: typeof profile.quota === "object" && profile.quota !== null,
-      hasQuotaCharsUsed: typeof profile.quota?.charsUsedToday === "number",
-      hasQuotaTotalBudget: typeof profile.quota?.totalBudgetChars === "number",
-    });
-  }, [profile, quotaSnapshot]);
-
-  const quotaRatio = quotaSnapshot
-    ? Math.min(1, quotaSnapshot.charsUsedToday / Math.max(quotaSnapshot.totalBudgetChars, 1))
-    : 0;
-
-  const adminPlanRows = useMemo(
-    () => [
-      { label: "Session", value: isAnonymous ? "Anonymous" : "Signed in" },
-      { label: "Current Tier", value: monetization.planTier.toUpperCase() },
-      {
-        label: "Character Budget",
-        value: quotaSnapshot
-          ? `${quotaSnapshot.charsUsedToday.toLocaleString()} / ${quotaSnapshot.totalBudgetChars.toLocaleString()} chars used`
-          : "Profile unavailable",
-      },
-      { label: "Entitlement", value: monetization.entitlements.proAccess },
-    ],
-    [isAnonymous, monetization.entitlements.proAccess, monetization.planTier, quotaSnapshot]
-  );
-
-  const adRows = useMemo(
-    () => [
-      { label: "Interstitial Frequency", value: `Every ${monetization.adPolicy.interstitialFrequency} generations` },
-      { label: "Banner Unit ID", value: adPlacement.bannerUnitId || "Missing AdMob banner ID" },
-      { label: "Interstitial Unit ID", value: adPlacement.interstitialUnitId || "Missing AdMob interstitial ID" },
-    ],
-    [adPlacement.bannerUnitId, adPlacement.interstitialUnitId, monetization.adPolicy.interstitialFrequency]
-  );
-
-  const setPreviewLoadingVoiceState = useCallback((voice: VoiceId | null): void => {
-    previewLoadingVoiceRef.current = voice;
-    setPreviewLoadingVoice(voice);
   }, []);
 
-  const setActivePreviewVoiceState = useCallback((voice: VoiceId | null): void => {
-    activePreviewVoiceRef.current = voice;
-    setActivePreviewVoice(voice);
+  const setPreviewPlaybackState = useCallback((nextState: VoicePreviewPlaybackState): void => {
+    previewPlaybackRef.current = nextState;
+    setPreviewPlayback(nextState);
   }, []);
+
+  const resetPreviewPlaybackState = useCallback((): void => {
+    clearPreviewLoadingDelayTimeout();
+    setPreviewPlaybackState(idlePreviewPlaybackState);
+  }, [clearPreviewLoadingDelayTimeout, setPreviewPlaybackState]);
+
+  const beginPreviewPlaybackStart = useCallback(
+    (voiceId: VoiceId, lifecycleId: number): void => {
+      clearPreviewLoadingDelayTimeout();
+      setPreviewPlaybackState({
+        phase: "starting",
+        voiceId,
+        showLoading: false,
+      });
+
+      previewLoadingDelayTimeoutRef.current = setTimeout(() => {
+        if (previewLifecycleIdRef.current !== lifecycleId) {
+          return;
+        }
+
+        const currentPlayback = previewPlaybackRef.current;
+        if (currentPlayback.phase !== "starting" || currentPlayback.voiceId !== voiceId || currentPlayback.showLoading) {
+          return;
+        }
+
+        setPreviewPlaybackState({
+          phase: "starting",
+          voiceId,
+          showLoading: true,
+        });
+      }, PREVIEW_LOADING_VISIBILITY_DELAY_MS);
+    },
+    [clearPreviewLoadingDelayTimeout, setPreviewPlaybackState]
+  );
+
+  const setPreviewPlaybackPlaying = useCallback(
+    (voiceId: VoiceId): void => {
+      clearPreviewLoadingDelayTimeout();
+      setPreviewPlaybackState({
+        phase: "playing",
+        voiceId,
+        showLoading: false,
+      });
+    },
+    [clearPreviewLoadingDelayTimeout, setPreviewPlaybackState]
+  );
 
   const cleanupPreviewResources = useCallback(async (reason: string, metadata?: Record<string, unknown>): Promise<void> => {
     const { player, subscription } = detachPreviewPlayer(previewPlayerRef, previewStatusSubscriptionRef);
@@ -315,17 +289,18 @@ export default function SettingsScreen() {
   const stopVoicePreview = useCallback(
     async (reason: PreviewStopReason): Promise<void> => {
       const lifecycleId = ++previewLifecycleIdRef.current;
+      const currentPlayback = previewPlaybackRef.current;
       logger.debug("settings.voice-preview.stop-request", {
         reason,
         lifecycleId,
-        activeVoice: activePreviewVoiceRef.current,
-        loadingVoice: previewLoadingVoiceRef.current,
+        phase: currentPlayback.phase,
+        voiceId: currentPlayback.voiceId,
+        showLoading: currentPlayback.showLoading,
       });
-      setPreviewLoadingVoiceState(null);
-      setActivePreviewVoiceState(null);
+      resetPreviewPlaybackState();
       await cleanupPreviewResources("stop-request", { reason, lifecycleId });
     },
-    [cleanupPreviewResources, setActivePreviewVoiceState, setPreviewLoadingVoiceState]
+    [cleanupPreviewResources, resetPreviewPlaybackState]
   );
 
   useEffect(() => {
@@ -335,35 +310,16 @@ export default function SettingsScreen() {
   }, [stopVoicePreview]);
 
   useEffect(() => {
+    return () => {
+      clearPreviewLoadingDelayTimeout();
+    };
+  }, [clearPreviewLoadingDelayTimeout]);
+
+  useEffect(() => {
     if (isAnonymous && isPremiumVoice(selectedVoice)) {
       setVoicePreference("Puck");
     }
   }, [isAnonymous, selectedVoice, setVoicePreference]);
-
-  const handleRefreshEntitlements = async () => {
-    if (!revenueCatReady) {
-      setRefreshError("RevenueCat key missing for this platform.");
-      return;
-    }
-
-    try {
-      const service = new RevenueCatService();
-      const key = getRevenueCatApiKey(platform);
-      await service.configure(key);
-      const snapshot = await service.getSnapshot();
-      setMonetizationState({
-        ...monetization,
-        entitlements: {
-          proAccess: snapshot.entitlementStatus,
-        },
-        planTier: snapshot.entitlementStatus === "active" ? "pro" : "free",
-      });
-      setRefreshError(null);
-    } catch (error) {
-      const message = error instanceof Error ? error.message : "RevenueCat module unavailable.";
-      setRefreshError(message);
-    }
-  };
 
   const handleVoiceSelectionPress = useCallback(
     (voiceOption: VoiceOptionConfig) => {
@@ -378,12 +334,12 @@ export default function SettingsScreen() {
   );
 
   const handleVoicePreviewPress = useCallback(async (voiceOption: VoiceOptionConfig) => {
-    const currentActiveVoice = activePreviewVoiceRef.current;
-    const currentLoadingVoice = previewLoadingVoiceRef.current;
+    const currentPlayback = previewPlaybackRef.current;
     logger.debug("settings.voice-preview.press", {
       voiceId: voiceOption.id,
-      activeVoice: currentActiveVoice,
-      loadingVoice: currentLoadingVoice,
+      phase: currentPlayback.phase,
+      currentVoiceId: currentPlayback.voiceId,
+      showLoading: currentPlayback.showLoading,
     });
 
     setPreviewError(null);
@@ -393,29 +349,27 @@ export default function SettingsScreen() {
       return;
     }
 
-    if (currentActiveVoice === voiceOption.id || currentLoadingVoice === voiceOption.id) {
+    if (currentPlayback.voiceId === voiceOption.id && currentPlayback.phase !== "idle") {
       await stopVoicePreview("toggle-stop");
       return;
     }
 
-    if (currentActiveVoice !== null || currentLoadingVoice !== null || previewPlayerRef.current !== null) {
+    if (currentPlayback.phase !== "idle" || previewPlayerRef.current !== null) {
       await stopVoicePreview("replace-preview");
     }
 
     const lifecycleId = ++previewLifecycleIdRef.current;
-    setPreviewLoadingVoiceState(voiceOption.id);
-    setActivePreviewVoiceState(null);
+    beginPreviewPlaybackStart(voiceOption.id, lifecycleId);
 
     const loaded = loadExpoAudioModule();
-      if (!loaded.module) {
-        logger.warn("settings.voice-preview.audio-module-unavailable", {
-          voiceId: voiceOption.id,
+    if (!loaded.module) {
+      logger.warn("settings.voice-preview.audio-module-unavailable", {
+        voiceId: voiceOption.id,
         lifecycleId,
         reason: loaded.reason ?? "Unknown expo-audio module load failure.",
       });
       setPreviewError(PREVIEW_UNAVAILABLE_MESSAGE);
-      setPreviewLoadingVoiceState(null);
-      setActivePreviewVoiceState(null);
+      resetPreviewPlaybackState();
       return;
     }
 
@@ -473,8 +427,7 @@ export default function SettingsScreen() {
 
       previewPlayerRef.current = player;
       previewStatusSubscriptionRef.current = statusSubscription;
-      setPreviewLoadingVoiceState(null);
-      setActivePreviewVoiceState(voiceOption.id);
+      setPreviewPlaybackPlaying(voiceOption.id);
       player.play();
       logger.debug("settings.voice-preview.load-success", {
         voiceId: voiceOption.id,
@@ -493,7 +446,7 @@ export default function SettingsScreen() {
       setPreviewError(toVoicePreviewErrorMessage(error));
       await stopVoicePreview("playback-error");
     }
-  }, [setActivePreviewVoiceState, setPreviewLoadingVoiceState, stopVoicePreview]);
+  }, [beginPreviewPlaybackStart, resetPreviewPlaybackState, setPreviewPlaybackPlaying, stopVoicePreview]);
 
   return (
     <ScrollView
@@ -556,9 +509,10 @@ export default function SettingsScreen() {
           </Text>
           {voiceOptions.map((voice) => {
             const isSelected = voice.id === selectedVoice;
-            const isPreviewLoading = previewLoadingVoice === voice.id;
-            const isPreviewActive = activePreviewVoice === voice.id;
-            const isCurrentPreviewVoice = isPreviewLoading || isPreviewActive;
+            const isPreviewStarting = previewPlayback.phase === "starting" && previewPlayback.voiceId === voice.id;
+            const isPreviewLoading = isPreviewStarting && previewPlayback.showLoading;
+            const isPreviewActive = previewPlayback.phase === "playing" && previewPlayback.voiceId === voice.id;
+            const isCurrentPreviewVoice = isPreviewStarting || isPreviewActive;
             const isLockedForAnonymous = isAnonymous && voice.isPremium;
             const isPreviewDisabled = voice.sampleAsset === null;
             const previewButtonLabel = isPreviewLoading ? "Loading..." : isCurrentPreviewVoice ? "Stop" : "Play";
@@ -604,7 +558,7 @@ export default function SettingsScreen() {
                   accessibilityLabel={`${previewButtonLabel} ${voice.label} preview`}
                   style={[
                     styles.previewControlButton,
-                    isPreviewActive ? styles.previewControlButtonActive : null,
+                    isCurrentPreviewVoice ? styles.previewControlButtonActive : null,
                     isPreviewDisabled ? styles.previewControlButtonDisabled : null,
                   ]}
                   onPress={() => {
@@ -615,7 +569,7 @@ export default function SettingsScreen() {
                   <Text
                     style={[
                       styles.previewControlButtonText,
-                      isPreviewActive ? styles.previewControlButtonTextActive : null,
+                      isCurrentPreviewVoice ? styles.previewControlButtonTextActive : null,
                       isPreviewDisabled ? styles.previewControlButtonTextDisabled : null,
                     ]}
                   >
@@ -658,61 +612,6 @@ export default function SettingsScreen() {
           <Text style={ui.secondaryButtonText}>Open Terms & Conditions</Text>
         </Pressable>
       </View>
-
-      {isAdmin ? (
-        <View style={ui.card}>
-          <Text style={ui.sectionTitle}>Plan & Quota</Text>
-          {adminPlanRows.map((row) => (
-            <View key={row.label} style={styles.settingRow}>
-              <Text style={styles.settingLabel}>{row.label}</Text>
-              <Text style={styles.settingValue}>{row.value}</Text>
-            </View>
-          ))}
-          {profile ? (
-            <View style={styles.quotaTrack}>
-              <View style={[styles.quotaFill, { width: `${quotaRatio * 100}%` }]} />
-            </View>
-          ) : null}
-          <Pressable style={ui.primaryButton} onPress={() => void handleRefreshEntitlements()}>
-            <Text style={ui.primaryButtonText}>
-              {revenueCatReady ? "Refresh Entitlements" : "RevenueCat key missing (skipped in dev)"}
-            </Text>
-          </Pressable>
-        </View>
-      ) : null}
-
-      {isAdmin ? (
-        <View style={ui.card}>
-          <Text style={ui.sectionTitle}>Ads & Runtime (Admin)</Text>
-          {adRows.map((row) => (
-            <View key={row.label} style={styles.settingRow}>
-              <Text style={styles.settingLabel}>{row.label}</Text>
-              <Text style={styles.settingValue}>{row.value}</Text>
-            </View>
-          ))}
-          <View style={styles.runtimeBlock}>
-            <View style={styles.runtimeRow}>
-              <ActivityIndicator size="small" color={palette.accent} />
-              <Text style={styles.runtimeText}>
-                Entitlement: {monetization.entitlements.proAccess} • Voice: {selectedVoice}
-              </Text>
-            </View>
-            <Text style={styles.runtimeText}>AdMob runtime: {adMobReady ? "configured" : "testing mode"}</Text>
-          </View>
-        </View>
-      ) : null}
-
-      {refreshError && isAdmin ? (
-        <View style={ui.errorCard}>
-          <Text style={ui.sectionTitle}>Recovery Guidance</Text>
-          <Text style={ui.errorText} selectable>
-            Verify RevenueCat keys and platform app IDs, then retry entitlement sync.
-          </Text>
-          <Text style={ui.errorText} selectable>
-            Last entitlement sync error: {refreshError}
-          </Text>
-        </View>
-      ) : null}
     </ScrollView>
   );
 }
@@ -866,52 +765,5 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 13,
       marginTop: spacing.xs,
-    },
-    settingRow: {
-      borderBottomColor: palette.border,
-      borderBottomWidth: 1,
-      marginBottom: spacing.sm,
-      paddingBottom: spacing.sm,
-    },
-    settingLabel: {
-      color: palette.textMuted,
-      fontSize: 13,
-      marginBottom: spacing.xxs,
-      textTransform: "uppercase",
-    },
-    settingValue: {
-      color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: "600",
-    },
-    quotaTrack: {
-      backgroundColor: palette.surfaceElevated,
-      borderRadius: 999,
-      height: 10,
-      marginBottom: spacing.md,
-      marginTop: spacing.sm,
-      overflow: "hidden",
-      width: "100%",
-    },
-    quotaFill: {
-      backgroundColor: palette.accent,
-      height: "100%",
-    },
-    runtimeBlock: {
-      backgroundColor: palette.accentMuted,
-      borderRadius: 14,
-      marginTop: spacing.sm,
-      padding: spacing.md,
-    },
-    runtimeRow: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: spacing.sm,
-      marginBottom: spacing.xs,
-    },
-    runtimeText: {
-      color: palette.textSecondary,
-      fontSize: 15,
-      lineHeight: 21,
     },
   });

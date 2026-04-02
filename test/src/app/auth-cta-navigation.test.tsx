@@ -1,0 +1,258 @@
+import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import HomeScreen from "@/app/(tabs)/index";
+import LibraryScreen from "@/app/(tabs)/library";
+import { useAudioStore, useUserStore } from "@/src/store";
+import type { AppStore } from "@/src/store/store.types";
+import { router } from "expo-router";
+
+jest.mock("expo-router", () => ({
+  router: {
+    push: jest.fn(),
+  },
+  useFocusEffect: jest.fn(),
+}));
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
+}));
+
+jest.mock("@/src/store", () => ({
+  useAudioStore: jest.fn(),
+  useUserStore: jest.fn(),
+}));
+
+jest.mock("@/src/features/generation", () => ({
+  useGenerateAudio: () => ({
+    loading: false,
+    problem: null,
+    statusMessage: "Ready",
+    generate: jest.fn(async () => false),
+  }),
+}));
+
+jest.mock("@/src/features/library", () => ({
+  useLibrary: () => ({
+    episodes: [],
+    loading: false,
+    errorMessage: null,
+    refresh: jest.fn(async () => undefined),
+    removeEpisode: jest.fn(async () => undefined),
+  }),
+  useSaveToLibrary: () => ({
+    saveCurrentEpisode: jest.fn(async () => false),
+    isSaving: false,
+    saveError: null,
+  }),
+}));
+
+jest.mock("@/src/services", () => {
+  const mockAudioService = {
+    getClientConfig: jest.fn(async () => ({
+      error: null,
+      data: {
+        config: [],
+      },
+    })),
+    getHotStories: jest.fn(async () => ({
+      error: null,
+      data: {
+        picks: [],
+      },
+    })),
+    getSearchQuota: jest.fn(async () => ({
+      error: null,
+      data: {
+        quota: {
+          remaining: 10,
+          dailyLimit: 10,
+          resetAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    })),
+    searchStory: jest.fn(async () => ({
+      error: null,
+      data: {
+        requestId: "request-1",
+        candidates: [],
+        quota: {
+          remaining: 10,
+          dailyLimit: 10,
+          resetAt: "2026-01-01T00:00:00.000Z",
+        },
+      },
+    })),
+    trackPlaybackAdEvent: jest.fn(async () => ({
+      error: null,
+      data: {},
+    })),
+    claimGenerationReward: jest.fn(async () => ({
+      error: null,
+      data: {
+        rewardApplied: false,
+        quota: null,
+      },
+    })),
+  };
+
+  return {
+    AudioService: jest.fn().mockImplementation(() => mockAudioService),
+    subredditIconService: {
+      getIconUrl: jest.fn(async () => "https://example.com/icon.png"),
+    },
+  };
+});
+
+jest.mock("@/src/services/monetization", () => ({
+  showRewardedAd: jest.fn(async () => ({
+    completed: false,
+    errorReason: "No ad available",
+  })),
+}));
+
+jest.mock("@/src/components/ui/MiniPlayer", () => ({
+  MiniPlayer: () => null,
+}));
+
+jest.mock("@/src/components/ui/AlbumCard", () => ({
+  AlbumCard: () => null,
+}));
+
+jest.mock("@/src/components/ui/TrackRow", () => ({
+  TrackRow: () => null,
+}));
+
+jest.mock("@/src/components/ui/SectionHeader", () => ({
+  SectionHeader: ({ title }: { title: string }) => <>{title}</>,
+}));
+
+type UserStateForCta = Pick<AppStore, "isAnonymous" | "profile" | "voicePreference" | "safetyToggles" | "setProfile">;
+type AudioStateForCta = Pick<AppStore, "currentEpisode" | "setCurrentEpisode">;
+type DevGlobal = typeof globalThis & { __DEV__?: boolean };
+
+const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
+const originalDev = (globalThis as DevGlobal).__DEV__;
+
+const baseUserState: UserStateForCta = {
+  isAnonymous: true,
+  profile: null,
+  voicePreference: "Puck",
+  safetyToggles: {
+    accountTabEnabled: true,
+    sessionDiagnosticsEnabled: false,
+  },
+  setProfile: jest.fn(),
+};
+
+const baseAudioState: AudioStateForCta = {
+  currentEpisode: null,
+  setCurrentEpisode: jest.fn(),
+};
+
+function mockStores(overrides?: {
+  user?: Partial<UserStateForCta>;
+  audio?: Partial<AudioStateForCta>;
+}): void {
+  const userState: UserStateForCta = {
+    ...baseUserState,
+    ...overrides?.user,
+  };
+  const audioState: AudioStateForCta = {
+    ...baseAudioState,
+    ...overrides?.audio,
+  };
+
+  mockUseUserStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
+  );
+  mockUseAudioStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(audioState as unknown as AppStore)) as typeof useAudioStore
+  );
+}
+
+function setDevFlag(value: boolean): void {
+  Object.defineProperty(globalThis, "__DEV__", {
+    configurable: true,
+    value,
+    writable: true,
+  });
+}
+
+describe("Auth CTA navigation flows", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    setDevFlag(true);
+    mockStores();
+  });
+
+  afterAll(() => {
+    if (typeof originalDev === "undefined") {
+      Reflect.deleteProperty(globalThis, "__DEV__");
+      return;
+    }
+
+    Object.defineProperty(globalThis, "__DEV__", {
+      configurable: true,
+      value: originalDev,
+      writable: true,
+    });
+  });
+
+  it("pushes /(tabs)/account from Home Sign In CTA", () => {
+    render(<HomeScreen />);
+
+    fireEvent.press(screen.getByText("Sign In"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/account");
+  });
+
+  it("pushes /(tabs)/settings from Home Create Account CTA when account tab is disabled in production", () => {
+    setDevFlag(false);
+    mockStores({
+      user: {
+        safetyToggles: {
+          accountTabEnabled: false,
+          sessionDiagnosticsEnabled: false,
+        },
+      },
+    });
+
+    render(<HomeScreen />);
+    fireEvent.press(screen.getByText("Create Account"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/settings");
+  });
+
+  it("pushes /(tabs)/account from Library Open Account CTA", () => {
+    render(<LibraryScreen />);
+
+    fireEvent.press(screen.getByText("Open Account"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/account");
+  });
+
+  it("pushes /(tabs)/settings from Library empty-state CTA when account tab is disabled in production", () => {
+    setDevFlag(false);
+    mockStores({
+      user: {
+        safetyToggles: {
+          accountTabEnabled: false,
+          sessionDiagnosticsEnabled: false,
+        },
+      },
+    });
+
+    render(<LibraryScreen />);
+    fireEvent.press(screen.getByText("Open Settings"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/settings");
+  });
+});
