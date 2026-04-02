@@ -4,23 +4,12 @@ import { clearConfigCache } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
+import { ALLOWED_GEMINI_TEXT_MODELS, ALLOWED_GEMINI_TTS_MODELS } from "../_shared/gemini-models.ts";
 
 interface ConfigUpdateRequest {
   key: string;
   value: unknown;
 }
-
-const allowedGeminiTextModels = new Set<string>([
-  "gemini-3.1-flash-lite",
-  "gemini-2.5-flash-lite",
-  "gemini-3-flash",
-  "gemini-2.5-flash",
-]);
-
-const allowedGeminiTtsModels = new Set<string>([
-  "gemini-2.5-flash-preview-tts",
-  "gemini-2.5-flash-tts",
-]);
 
 function validateConfigInput(payload: ConfigUpdateRequest): string | null {
   if (!payload.key || payload.key.trim().length === 0) {
@@ -50,13 +39,13 @@ function validateConfigInput(payload: ConfigUpdateRequest): string | null {
   }
 
   if (payload.key === "gemini_text_model") {
-    if (typeof payload.value !== "string" || !allowedGeminiTextModels.has(payload.value)) {
+    if (typeof payload.value !== "string" || !ALLOWED_GEMINI_TEXT_MODELS.has(payload.value)) {
       return "gemini_text_model is invalid";
     }
   }
 
   if (payload.key === "gemini_tts_model") {
-    if (typeof payload.value !== "string" || !allowedGeminiTtsModels.has(payload.value)) {
+    if (typeof payload.value !== "string" || !ALLOWED_GEMINI_TTS_MODELS.has(payload.value)) {
       return "gemini_tts_model is invalid";
     }
   }

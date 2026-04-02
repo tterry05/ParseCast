@@ -4,6 +4,7 @@ import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import { requireAuthContext } from "../_shared/auth.ts";
 import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
+import { resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
 
 interface SubmitStoryRequest {
   inputText: string;
@@ -59,7 +60,16 @@ serveWithSentry("submit-story", async (request) => {
 
   if (payload.inputType === "url" || payload.inputType === "share" || payload.inputType === "clipboard") {
     try {
-      const normalized = normalizeRedditUrl(inputText);
+      let normalized = normalizeRedditUrl(inputText);
+      if (normalized.isShareLink && normalized.postId) {
+        const resolvedCanonicalUrl = await resolveRedditShareUrlToCanonicalPostUrl({
+          postId: normalized.postId,
+          subreddit: normalized.subreddit,
+        });
+        if (resolvedCanonicalUrl) {
+          normalized = normalizeRedditUrl(resolvedCanonicalUrl);
+        }
+      }
       resolvedUrl = normalized.canonicalUrl;
       resolvedHash = await sha256Hex(normalized.canonicalUrl);
       status = "resolved";

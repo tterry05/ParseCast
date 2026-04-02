@@ -1,6 +1,14 @@
 import * as Sentry from "npm:@sentry/deno";
 
 export type SentryMessageLevel = "info" | "warning" | "error";
+export type SentryBreadcrumbLevel = "debug" | "info" | "warning" | "error";
+
+export interface SentryBreadcrumb {
+  category: string;
+  message: string;
+  level?: SentryBreadcrumbLevel;
+  data?: Record<string, unknown>;
+}
 
 export interface SentryCaptureContext {
   functionName?: string;
@@ -10,6 +18,8 @@ export interface SentryCaptureContext {
   statusCode?: number;
   requestId?: string | null;
   level?: SentryMessageLevel;
+  tags?: Record<string, string | number | boolean | null | undefined>;
+  contexts?: Record<string, Record<string, unknown>>;
 }
 
 export type EdgeRequestHandler = (request: Request) => Promise<Response> | Response;
@@ -80,6 +90,30 @@ function applyContextToScope(scope: SentryScope, context: SentryCaptureContext |
     scope.setContext("request", requestData);
   }
 
+  if (context.tags) {
+    for (const [key, value] of Object.entries(context.tags)) {
+      if (typeof value === "string") {
+        if (value.trim().length > 0) {
+          scope.setTag(key, value);
+        }
+        continue;
+      }
+
+      if (typeof value === "number" || typeof value === "boolean") {
+        scope.setTag(key, String(value));
+      }
+    }
+  }
+
+  if (context.contexts) {
+    for (const [name, value] of Object.entries(context.contexts)) {
+      if (!value || typeof value !== "object") {
+        continue;
+      }
+      scope.setContext(name, value);
+    }
+  }
+
   if (context.userId) {
     scope.setUser({
       id: context.userId,
@@ -112,6 +146,78 @@ function parseRequestPath(url: string): string {
   } catch {
     return "unknown";
   }
+}
+
+function toBoundedString(value: string, maxLength: number): string {
+  return value.length <= maxLength ? value : `${value.slice(0, maxLength)}…`;
+}
+
+function isJsonContentType(contentType: string | undefined): boolean {
+  if (!contentType) {
+    return false;
+  }
+
+  const mimeType = contentType.split(";", 1)[0]?.trim().toLowerCase();
+  if (!mimeType) {
+    return false;
+  }
+
+  return mimeType.endsWith("/json") || mimeType.endsWith("+json");
+}
+
+async function readResponseProblemContext(response: Response): Promise<Record<string, unknown>> {
+  const context: Record<string, unknown> = {};
+  const contentTypeHeader = response.headers.get("content-type");
+  const contentType = contentTypeHeader?.toLowerCase();
+  if (contentTypeHeader) {
+    context.contentType = contentTypeHeader;
+  }
+
+  let responseClone: Response;
+  try {
+    responseClone = response.clone();
+  } catch {
+    context.responsePreview = "[unavailable]";
+    return context;
+  }
+
+  try {
+    const rawText = (await responseClone.text()).trim();
+    if (rawText.length === 0) {
+      return context;
+    }
+
+    if (isJsonContentType(contentType)) {
+      try {
+        const payload = JSON.parse(rawText) as unknown;
+        if (payload && typeof payload === "object") {
+          const record = payload as Record<string, unknown>;
+          if (typeof record.type === "string") {
+            context.problemType = record.type;
+          }
+          if (typeof record.title === "string") {
+            context.problemTitle = toBoundedString(record.title, 240);
+          }
+          if (typeof record.detail === "string") {
+            context.problemDetail = toBoundedString(record.detail, 480);
+          }
+          if (typeof record.instance === "string") {
+            context.problemInstance = toBoundedString(record.instance, 240);
+          }
+        }
+        return context;
+      } catch {
+        context.responsePreview = toBoundedString(rawText, 480);
+        return context;
+      }
+    }
+
+    context.responsePreview = toBoundedString(rawText, 480);
+  } catch {
+    context.responsePreview = "[unavailable]";
+  }
+
+  return context;
 }
 
 function decodeBase64Url(value: string): string {
@@ -227,13 +333,21 @@ export async function captureException(
     return;
   }
 
-  Sentry.withScope((scope) => {
-    if (context?.level) {
-      scope.setLevel(context.level);
-    }
-    applyContextToScope(scope as SentryScope, context);
-    Sentry.captureException(toError(error));
-  });
+  try {
+    Sentry.withScope((scope) => {
+      if (context?.level) {
+        scope.setLevel(context.level);
+      }
+      applyContextToScope(scope as SentryScope, context);
+      Sentry.captureException(toError(error));
+    });
+  } catch (captureError) {
+    console.warn(
+      "[sentry] capture-exception-failed",
+      captureError instanceof Error ? captureError.message : String(captureError)
+    );
+    return;
+  }
 
   await flushSentry();
 }
@@ -247,15 +361,60 @@ export async function captureMessage(
     return;
   }
 
-  Sentry.withScope((scope) => {
-    if (context?.level) {
-      scope.setLevel(context.level);
-    }
-    applyContextToScope(scope as SentryScope, context);
-    Sentry.captureMessage(message);
-  });
+  try {
+    Sentry.withScope((scope) => {
+      if (context?.level) {
+        scope.setLevel(context.level);
+      }
+      applyContextToScope(scope as SentryScope, context);
+      Sentry.captureMessage(message);
+    });
+  } catch (captureError) {
+    console.warn(
+      "[sentry] capture-message-failed",
+      captureError instanceof Error ? captureError.message : String(captureError)
+    );
+    return;
+  }
 
   await flushSentry();
+}
+
+export function addBreadcrumb(breadcrumb: SentryBreadcrumb): void {
+  initSentry();
+  if (!sentryEnabled) {
+    return;
+  }
+
+  const sanitizedCategory = breadcrumb.category.trim();
+  const sanitizedMessage = breadcrumb.message.trim();
+  if (sanitizedCategory.length === 0 || sanitizedMessage.length === 0) {
+    return;
+  }
+
+  const payload: {
+    category: string;
+    message: string;
+    level: SentryBreadcrumbLevel;
+    data?: Record<string, unknown>;
+  } = {
+    category: sanitizedCategory,
+    message: sanitizedMessage,
+    level: breadcrumb.level ?? "info",
+  };
+
+  if (breadcrumb.data && Object.keys(breadcrumb.data).length > 0) {
+    payload.data = breadcrumb.data;
+  }
+
+  try {
+    Sentry.addBreadcrumb(payload);
+  } catch (error) {
+    console.warn(
+      "[sentry] breadcrumb-failed",
+      error instanceof Error ? error.message : String(error)
+    );
+  }
 }
 
 export function serveWithSentry(
@@ -276,6 +435,7 @@ export function serveWithSentry(
 
       if (response.status >= 400) {
         const responseRequestId = response.headers.get("x-parsecast-request-id");
+        const problemContext = await readResponseProblemContext(response);
         await captureMessage(`Edge function returned HTTP ${response.status}`, {
           functionName,
           requestPath,
@@ -284,6 +444,12 @@ export function serveWithSentry(
           requestId: responseRequestId,
           statusCode: response.status,
           level: response.status >= 500 ? "error" : "warning",
+          contexts: {
+            response: {
+              status: response.status,
+              ...(Object.keys(problemContext).length > 0 ? problemContext : {}),
+            },
+          },
         });
       }
 

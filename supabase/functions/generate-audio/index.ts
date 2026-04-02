@@ -13,6 +13,16 @@ import {
   type RequestLogger,
 } from "../_shared/log.ts";
 import { normalizeRedditUrl, type NormalizedRedditUrl } from "../_shared/reddit-url.ts";
+import { resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
+import {
+  ALLOWED_GEMINI_TEXT_MODELS,
+  ALLOWED_GEMINI_TTS_MODELS,
+  DEFAULT_GEMINI_TEXT_MODEL,
+  DEFAULT_GEMINI_TTS_MODEL,
+  resolveGeminiTextModel,
+  resolveGeminiTtsModel,
+} from "../_shared/gemini-models.ts";
+import { formatGeminiHttpFailure } from "../_shared/gemini-http.ts";
 
 interface GenerateAudioRequest {
   reddit?: {
@@ -306,8 +316,6 @@ interface GeminiGenerateContentResponse {
 }
 
 const FUNCTION_NAME = "generate-audio";
-const DEFAULT_GEMINI_TEXT_MODEL = "gemini-3.1-flash-lite";
-const DEFAULT_GEMINI_TTS_MODEL = "gemini-2.5-flash-preview-tts";
 const PROMPT_VERSION = "v2";
 const DEFAULT_VOICE = "Puck";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
@@ -742,13 +750,15 @@ async function callGeminiTranscript(
       diagnosticHeaders: pickDiagnosticHeaders(response.headers),
       responsePreview,
     });
-    if (response.status === 429) {
-      throw new Error("upstream-gemini-timeout");
-    }
-    if (response.status >= 500) {
-      throw new Error(`Gemini upstream error (${response.status}).`);
-    }
-    throw new Error(`Gemini transcript request failed (${response.status} ${response.statusText || "unknown"}).`);
+    throw new Error(
+      formatGeminiHttpFailure({
+        phase: "transcript",
+        status: response.status,
+        statusText: response.statusText,
+        model: textModel,
+        responsePreview,
+      })
+    );
   }
 
   let payload: GeminiGenerateContentResponse;
@@ -874,13 +884,15 @@ async function callGeminiAudio(
       diagnosticHeaders: pickDiagnosticHeaders(response.headers),
       responsePreview,
     });
-    if (response.status === 429) {
-      throw new Error("upstream-gemini-timeout");
-    }
-    if (response.status >= 500) {
-      throw new Error(`Gemini upstream error (${response.status}).`);
-    }
-    throw new Error(`Gemini TTS request failed (${response.status} ${response.statusText || "unknown"}).`);
+    throw new Error(
+      formatGeminiHttpFailure({
+        phase: "tts",
+        status: response.status,
+        statusText: response.statusText,
+        model: ttsModel,
+        responsePreview,
+      })
+    );
   }
 
   let payload: GeminiGenerateContentResponse;
@@ -1119,11 +1131,11 @@ function invalidPayload(requestId: string, detail: string): { data: null; respon
   };
 }
 
-function validateRedditPayload(
+async function validateRedditPayload(
   redditCandidate: unknown,
   requestId: string,
   logger: RequestLogger
-): { data: ValidatedRedditPayload | null; response: Response | null } {
+): Promise<{ data: ValidatedRedditPayload | null; response: Response | null }> {
   if (!isRecord(redditCandidate)) {
     return invalidPayload(requestId, "reddit payload object is required.");
   }
@@ -1143,6 +1155,16 @@ function validateRedditPayload(
       error: errorToLog(error),
     });
     return invalidPayload(requestId, "reddit.canonicalUrl must be a valid Reddit post URL.");
+  }
+
+  if (normalizedCanonical.isShareLink && normalizedCanonical.postId) {
+    const resolvedCanonicalUrl = await resolveRedditShareUrlToCanonicalPostUrl({
+      postId: normalizedCanonical.postId,
+      subreddit: normalizedCanonical.subreddit,
+    });
+    if (resolvedCanonicalUrl) {
+      normalizedCanonical = normalizeRedditUrl(resolvedCanonicalUrl);
+    }
   }
 
   const titleRaw = redditCandidate.title;
@@ -1249,11 +1271,11 @@ function validateRedditPayload(
   };
 }
 
-function resolveCanonicalUrl(
+async function resolveCanonicalUrl(
   payload: GenerateAudioRequest,
   requestId: string,
   logger: RequestLogger
-): { canonicalUrl: string | null; redditPost: ValidatedRedditPayload | null; response: Response | null } {
+): Promise<{ canonicalUrl: string | null; redditPost: ValidatedRedditPayload | null; response: Response | null }> {
   if (!payload.reddit) {
     return {
       canonicalUrl: null,
@@ -1268,7 +1290,7 @@ function resolveCanonicalUrl(
     };
   }
 
-  const validated = validateRedditPayload(payload.reddit, requestId, logger);
+  const validated = await validateRedditPayload(payload.reddit, requestId, logger);
   if (validated.response || !validated.data) {
     return {
       canonicalUrl: null,
@@ -1353,7 +1375,7 @@ serveWithSentry("generate-audio", async (request) => {
 
   const { voiceId, requestId: clientRequestId } = payload;
 
-  const canonicalResolution = resolveCanonicalUrl(payload, requestId, logger);
+  const canonicalResolution = await resolveCanonicalUrl(payload, requestId, logger);
   if (canonicalResolution.response || !canonicalResolution.canonicalUrl) {
     logger.warn("invalid-reddit-input", {
       hasRedditPayload: Boolean(payload.reddit),
@@ -1439,14 +1461,51 @@ serveWithSentry("generate-audio", async (request) => {
     "gemini_text_model",
     DEFAULT_GEMINI_TEXT_MODEL
   );
-  const geminiTextModel =
-    typeof configuredGeminiTextModel === "string" && configuredGeminiTextModel.trim().length > 0
-      ? configuredGeminiTextModel.trim()
-      : DEFAULT_GEMINI_TEXT_MODEL;
-  const geminiTtsModel =
-    typeof configuredGeminiTtsModel === "string" && configuredGeminiTtsModel.trim().length > 0
-      ? configuredGeminiTtsModel.trim()
-      : DEFAULT_GEMINI_TTS_MODEL;
+  const resolvedGeminiTextModel = resolveGeminiTextModel(configuredGeminiTextModel);
+  const resolvedGeminiTtsModel = resolveGeminiTtsModel(configuredGeminiTtsModel);
+  const geminiTextModel = resolvedGeminiTextModel.resolvedModel;
+  const geminiTtsModel = resolvedGeminiTtsModel.resolvedModel;
+
+  if (!ALLOWED_GEMINI_TEXT_MODELS.has(geminiTextModel)) {
+    logger.error("request-invalid-gemini-text-model", {
+      configuredGeminiTextModel: resolvedGeminiTextModel.configuredModel,
+      resolvedGeminiTextModel: geminiTextModel,
+      allowlistedTextModels: Array.from(ALLOWED_GEMINI_TEXT_MODELS),
+    });
+    return problem({
+      type: "urn:parsecast:problems:invalid-gemini-model",
+      title: "Invalid Gemini text model configuration",
+      status: 500,
+      detail:
+        `Configured text model '${resolvedGeminiTextModel.configuredModel ?? "null"}' resolves to '${geminiTextModel}', which is not allowlisted. ` +
+        `Allowed values: ${Array.from(ALLOWED_GEMINI_TEXT_MODELS).join(", ")}.`,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
+  if (!ALLOWED_GEMINI_TTS_MODELS.has(geminiTtsModel)) {
+    logger.error("request-invalid-gemini-tts-model", {
+      configuredGeminiTtsModel: resolvedGeminiTtsModel.configuredModel,
+      resolvedGeminiTtsModel: geminiTtsModel,
+      allowlistedTtsModels: Array.from(ALLOWED_GEMINI_TTS_MODELS),
+    });
+    return problem({
+      type: "urn:parsecast:problems:invalid-gemini-model",
+      title: "Invalid Gemini TTS model configuration",
+      status: 500,
+      detail:
+        `Configured TTS model '${resolvedGeminiTtsModel.configuredModel ?? "null"}' resolves to '${geminiTtsModel}', which is not allowlisted. ` +
+        `Allowed values: ${Array.from(ALLOWED_GEMINI_TTS_MODELS).join(", ")}.`,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
+  if (resolvedGeminiTextModel.aliasApplied) {
+    logger.warn("request-gemini-text-model-alias-applied", {
+      configuredGeminiTextModel: resolvedGeminiTextModel.configuredModel,
+      resolvedGeminiTextModel: geminiTextModel,
+    });
+  }
   const generationModelId = `${geminiTextModel}+${geminiTtsModel}`;
   const premiumVoiceAllowlist = await getConfigValue<string[]>(
     authContext.serviceClient,
@@ -1492,7 +1551,10 @@ serveWithSentry("generate-audio", async (request) => {
     requestedVoiceVariantGenerationEnabled,
     defaultVoice,
     requestedVoiceId,
+    configuredGeminiTextModel: resolvedGeminiTextModel.configuredModel,
     geminiTextModel,
+    geminiTextModelAliasApplied: resolvedGeminiTextModel.aliasApplied,
+    configuredGeminiTtsModel: resolvedGeminiTtsModel.configuredModel,
     geminiTtsModel,
     voiceGenerationAllowedOnCacheHit,
     voiceGenerationProOnly,
