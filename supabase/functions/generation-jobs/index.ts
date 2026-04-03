@@ -1,6 +1,5 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-import { getConfigValue } from "../_shared/config.ts";
 import type { AuthContext } from "../_shared/auth.ts";
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
@@ -110,10 +109,6 @@ interface RedditGenerationPayload {
   };
 }
 
-interface ProfileTierRow {
-  plan_tier: "free" | "pro";
-}
-
 interface ActorContext {
   actorType: "user" | "anonymous";
   actorKey: string;
@@ -123,7 +118,6 @@ interface ActorContext {
 
 const FUNCTION_NAME = "generation-jobs";
 const DEFAULT_VOICE = "Puck";
-const DEFAULT_UNLOCK_WINDOW_SECONDS = 3600;
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 50;
 const REDDIT_FETCH_TIMEOUT_MS = 10_000;
@@ -448,53 +442,6 @@ async function fetchRedditPayload(canonicalUrl: string): Promise<RedditGeneratio
   };
 }
 
-async function ensureProfilePlanTier(
-  authContext: AuthContext
-): Promise<"free" | "pro" | Response> {
-  const { data: profile, error: profileError } = await authContext.serviceClient
-    .from("profiles")
-    .select("plan_tier")
-    .eq("id", authContext.userId)
-    .limit(1)
-    .maybeSingle<ProfileTierRow>();
-
-  if (profileError) {
-    return problem({
-      type: "urn:parsecast:problems:profile-query",
-      title: "Profile query failed",
-      status: 500,
-      detail: profileError.message,
-      instance: `urn:parsecast:req:${authContext.requestId}`,
-    });
-  }
-
-  if (profile?.plan_tier === "pro" || profile?.plan_tier === "free") {
-    return profile.plan_tier;
-  }
-
-  const { data: insertedProfile, error: insertProfileError } = await authContext.serviceClient
-    .from("profiles")
-    .insert({
-      id: authContext.userId,
-      role: "user",
-      plan_tier: "free",
-    })
-    .select("plan_tier")
-    .single<ProfileTierRow>();
-
-  if (insertProfileError || !insertedProfile) {
-    return problem({
-      type: "urn:parsecast:problems:profile-create",
-      title: "Profile create failed",
-      status: 500,
-      detail: insertProfileError?.message ?? "Unable to create profile row.",
-      instance: `urn:parsecast:req:${authContext.requestId}`,
-    });
-  }
-
-  return insertedProfile.plan_tier;
-}
-
 function resolveActorContext(authContext: AuthContext): ActorContext | Response {
   if (authContext.isAnonymous) {
     const anonymousDeviceId = requireAnonymousDeviceId(authContext);
@@ -516,46 +463,6 @@ function resolveActorContext(authContext: AuthContext): ActorContext | Response 
     userId: authContext.userId,
     anonymousDeviceId: null,
   };
-}
-
-async function hasRecentPodcastUnlock(
-  authContext: AuthContext,
-  actorContext: ActorContext
-): Promise<boolean | Response> {
-  const unlockWindowSeconds = Math.max(
-    60,
-    Math.round(
-      await getConfigValue<number>(
-        authContext.serviceClient,
-        "podcast_mode_unlock_window_seconds",
-        DEFAULT_UNLOCK_WINDOW_SECONDS
-      )
-    )
-  );
-  const cutoffIso = new Date(Date.now() - unlockWindowSeconds * 1000).toISOString();
-
-  const { data, error } = await authContext.serviceClient
-    .from("ad_reward_events")
-    .select("id, created_at")
-    .eq("actor_type", actorContext.actorType)
-    .eq("actor_key", actorContext.actorKey)
-    .eq("placement", "podcast-mode-unlock")
-    .gte("created_at", cutoffIso)
-    .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle<{ id: string; created_at: string }>();
-
-  if (error) {
-    return problem({
-      type: "urn:parsecast:problems:podcast-unlock-check-failed",
-      title: "Podcast unlock check failed",
-      status: 500,
-      detail: error.message,
-      instance: `urn:parsecast:req:${authContext.requestId}`,
-    });
-  }
-
-  return Boolean(data);
 }
 
 async function updateJobFailed(
@@ -628,6 +535,11 @@ async function processGenerationJob(params: {
       headers: {
         "content-type": "application/json",
         authorization: params.authorizationHeader,
+        ...(runningJob.anonymous_device_id
+          ? {
+              "x-parsecast-anonymous-device-id": runningJob.anonymous_device_id,
+            }
+          : {}),
       },
       body: JSON.stringify({
         reddit: redditPayload,
@@ -919,35 +831,6 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       detail: "Reddit URL could not be normalized.",
       instance: `urn:parsecast:req:${requestId}`,
     });
-  }
-
-  if (generationMode === "podcast") {
-    let podcastModeAllowedByPlan = false;
-    if (!authContext.isAnonymous) {
-      const planTier = await ensureProfilePlanTier(authContext);
-      if (planTier instanceof Response) {
-        return planTier;
-      }
-
-      podcastModeAllowedByPlan = planTier === "pro";
-    }
-
-    if (!podcastModeAllowedByPlan) {
-      const hasUnlock = await hasRecentPodcastUnlock(authContext, actorContext);
-      if (hasUnlock instanceof Response) {
-        return hasUnlock;
-      }
-
-      if (!hasUnlock) {
-        return problem({
-          type: "urn:parsecast:problems:podcast-mode-locked",
-          title: "Podcast Mode locked",
-          status: 403,
-          detail: "Podcast Mode requires ParseCast Pro or a recent rewarded ad unlock.",
-          instance: `urn:parsecast:req:${requestId}`,
-        });
-      }
-    }
   }
 
   const redditUrlHash = await sha256Hex(canonicalUrl);

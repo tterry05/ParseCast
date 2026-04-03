@@ -4,6 +4,12 @@ export type EntitlementStatus = "active" | "inactive" | "unknown";
 
 export interface Entitlements {
   proAccess: EntitlementStatus;
+  generationAccess: "allowed" | "blocked" | "unknown";
+  trialGenerationsRemaining: number;
+  creditBalance: number;
+  rewardedGrantCount: number;
+  isPremium: boolean;
+  premiumExpiresAt: string | null;
 }
 
 export interface PremiumFeatureFlags {

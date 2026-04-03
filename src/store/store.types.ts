@@ -15,6 +15,7 @@ export interface AudioSlice extends AudioState {
 export type BootstrapStatus = "idle" | "loading" | "ready" | "error";
 
 export interface SafetyTogglesState {
+  hotStoriesEnabled: boolean;
   accountTabEnabled: boolean;
   sessionDiagnosticsEnabled: boolean;
   bannerMessage: string | null;

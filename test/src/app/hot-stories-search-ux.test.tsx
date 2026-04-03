@@ -6,7 +6,7 @@ import HomeScreen, {
 } from "@/app/(tabs)/index";
 import HotStoriesScreen from "@/app/(tabs)/hot-stories";
 import { useHotStoriesFeed } from "@/src/features/hot-stories";
-import { useAudioStore, useUserStore } from "@/src/store";
+import { useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import type { UserProfile } from "@/src/types";
 import { useFocusEffect } from "expo-router";
@@ -76,12 +76,12 @@ jest.mock("@/src/components/ui/SectionHeader", () => ({
   SectionHeader: ({ title }: { title: string }) => <>{title}</>,
 }));
 
-jest.mock("@/src/services", () => ({
-  __mockAudioService: {
+jest.mock("@/src/services", () => {
+  const mockAudioService = {
     searchStory: jest.fn(),
-    getSearchQuota: jest.fn(),
     getHotStories: jest.fn(),
     getClientConfig: jest.fn(),
+    getLockdownStatus: jest.fn(),
     listGenerationJobs: jest.fn(async () => ({
       error: null,
       data: {
@@ -91,20 +91,22 @@ jest.mock("@/src/services", () => ({
     })),
     trackPlaybackAdEvent: jest.fn(async () => ({ data: {}, error: null })),
     claimGenerationReward: jest.fn(async () => ({ data: { rewardApplied: false, quota: null }, error: null })),
-  },
-  AudioService: jest.fn().mockImplementation(() => ({
-    searchStory: jest.requireMock("@/src/services").__mockAudioService.searchStory,
-    getSearchQuota: jest.requireMock("@/src/services").__mockAudioService.getSearchQuota,
-    getHotStories: jest.requireMock("@/src/services").__mockAudioService.getHotStories,
-    getClientConfig: jest.requireMock("@/src/services").__mockAudioService.getClientConfig,
-    listGenerationJobs: jest.requireMock("@/src/services").__mockAudioService.listGenerationJobs,
-    trackPlaybackAdEvent: jest.requireMock("@/src/services").__mockAudioService.trackPlaybackAdEvent,
-    claimGenerationReward: jest.requireMock("@/src/services").__mockAudioService.claimGenerationReward,
-  })),
-  subredditIconService: {
-    getIconUrl: jest.fn(async () => "https://example.com/icon.png"),
-  },
-}));
+    checkEntitlement: jest.fn(async () => ({ data: { allowed: true, source: "trial" }, error: null })),
+    grantRewardedGeneration: jest.fn(async () => ({ data: { granted: true }, error: null })),
+    recordPlay: jest.fn(async () => ({
+      data: { episodeId: "ep-1", playCount: 1, recordedAt: "2026-01-01T00:00:00.000Z" },
+      error: null,
+    })),
+  };
+
+  return {
+    __mockAudioService: mockAudioService,
+    audioService: mockAudioService,
+    subredditIconService: {
+      getIconUrl: jest.fn(async () => "https://example.com/icon.png"),
+    },
+  };
+});
 
 jest.mock("@/src/services/monetization", () => ({
   showRewardedAd: jest.fn(async () => ({
@@ -115,6 +117,7 @@ jest.mock("@/src/services/monetization", () => ({
 
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
+  useSystemStore: jest.fn(),
   useUserStore: jest.fn(),
 }));
 
@@ -122,17 +125,21 @@ type HotStoriesFeedResult = ReturnType<typeof useHotStoriesFeed>;
 type ServicesMockModule = {
   __mockAudioService: {
     searchStory: jest.Mock;
-    getSearchQuota: jest.Mock;
     getHotStories: jest.Mock;
     getClientConfig: jest.Mock;
+    getLockdownStatus: jest.Mock;
     listGenerationJobs: jest.Mock;
     trackPlaybackAdEvent: jest.Mock;
     claimGenerationReward: jest.Mock;
+    checkEntitlement: jest.Mock;
+    grantRewardedGeneration: jest.Mock;
+    recordPlay: jest.Mock;
   };
 };
 
 const mockUseHotStoriesFeed = useHotStoriesFeed as jest.MockedFunction<typeof useHotStoriesFeed>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseFocusEffect = useFocusEffect as jest.MockedFunction<typeof useFocusEffect>;
 const servicesMock = jest.requireMock("@/src/services") as ServicesMockModule;
@@ -141,6 +148,7 @@ let registeredFocusEffects: Array<() => void | (() => void)> = [];
 
 type HomeUserState = Pick<AppStore, "voicePreference" | "profile" | "isAnonymous" | "safetyToggles" | "setProfile">;
 type HomeAudioState = Pick<AppStore, "currentEpisode" | "setCurrentEpisode">;
+type HomeSystemState = Pick<AppStore, "isGenerationLocked" | "lockdownReason" | "setGenerationLockdown">;
 
 const baseProfile: UserProfile = {
   id: "user-1",
@@ -155,6 +163,11 @@ const baseProfile: UserProfile = {
   lastResetAt: "2026-01-01T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-01-01T00:00:00.000Z",
+  trialGenerationsRemaining: 3,
+  creditBalance: 0,
+  isPremium: false,
+  premiumExpiresAt: null,
+  rewardedGrantCount: 0,
   quota: {
     charsUsedToday: 0,
     baseCharLimit: 20000,
@@ -176,8 +189,11 @@ const baseUserState: HomeUserState = {
   profile: baseProfile,
   isAnonymous: false,
   safetyToggles: {
+    hotStoriesEnabled: true,
     accountTabEnabled: true,
     sessionDiagnosticsEnabled: false,
+    bannerMessage: null,
+    bannerType: null,
   },
   setProfile: jest.fn(),
 };
@@ -185,6 +201,12 @@ const baseUserState: HomeUserState = {
 const baseAudioState: HomeAudioState = {
   currentEpisode: null,
   setCurrentEpisode: jest.fn(),
+};
+
+const baseSystemState: HomeSystemState = {
+  isGenerationLocked: false,
+  lockdownReason: null,
+  setGenerationLockdown: jest.fn(),
 };
 
 const baseHotStoriesFeed: HotStoriesFeedResult = {
@@ -210,6 +232,10 @@ const baseHotStoriesFeed: HotStoriesFeedResult = {
       sourceAuthor: "alice",
       sourcePostId: "1",
       iconUrl: null,
+      audioUrl: "https://example.com/audio.wav",
+      generationMode: "narration",
+      podcastHostVoiceId: null,
+      podcastGuestVoiceId: null,
     },
   ],
   error: null,
@@ -224,6 +250,7 @@ const baseHotStoriesFeed: HotStoriesFeedResult = {
 function mockStores(overrides?: {
   user?: Partial<HomeUserState>;
   audio?: Partial<HomeAudioState>;
+  system?: Partial<HomeSystemState>;
 }): void {
   const userState: HomeUserState = {
     ...baseUserState,
@@ -233,12 +260,19 @@ function mockStores(overrides?: {
     ...baseAudioState,
     ...overrides?.audio,
   };
+  const systemState: HomeSystemState = {
+    ...baseSystemState,
+    ...overrides?.system,
+  };
 
   mockUseUserStore.mockImplementation(
     ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
   );
   mockUseAudioStore.mockImplementation(
     ((selector: (store: AppStore) => unknown) => selector(audioState as unknown as AppStore)) as typeof useAudioStore
+  );
+  mockUseSystemStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(systemState as unknown as AppStore)) as typeof useSystemStore
   );
 }
 
@@ -257,27 +291,9 @@ describe("Hot stories and search UX updates", () => {
       data: {
         requestId: "request-1",
         query: "react",
-        subreddit: "technology",
+        subreddit: "r/technology",
         sort: "best",
         candidates: [],
-        quota: {
-          usedToday: 0,
-          dailyLimit: 10,
-          remaining: 10,
-          resetAt: "2026-01-01T00:00:00.000Z",
-        },
-      },
-      error: null,
-    });
-    mockAudioService.getSearchQuota.mockResolvedValue({
-      data: {
-        requestId: "quota-1",
-        quota: {
-          usedToday: 0,
-          dailyLimit: 10,
-          remaining: 10,
-          resetAt: "2026-01-01T00:00:00.000Z",
-        },
       },
       error: null,
     });
@@ -292,6 +308,13 @@ describe("Hot stories and search UX updates", () => {
     mockAudioService.getClientConfig.mockResolvedValue({
       data: {
         config: [],
+      },
+      error: null,
+    });
+    mockAudioService.getLockdownStatus.mockResolvedValue({
+      data: {
+        isLocked: false,
+        reason: null,
       },
       error: null,
     });
@@ -365,7 +388,7 @@ describe("Hot stories and search UX updates", () => {
 
     render(<HomeScreen />);
     await waitFor(() => {
-      expect(mockAudioService.getSearchQuota).toHaveBeenCalledTimes(1);
+      expect(registeredFocusEffects.length).toBeGreaterThan(0);
     });
     const focusEffect = registeredFocusEffects[0];
     expect(focusEffect).toBeDefined();

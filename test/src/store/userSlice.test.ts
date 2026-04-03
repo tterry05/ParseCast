@@ -2,6 +2,7 @@ import { createStore } from "zustand/vanilla";
 
 import { createAudioSlice } from "@/src/store/audioSlice";
 import { createUserSlice } from "@/src/store/userSlice";
+import { createSystemSlice } from "@/src/store/systemSlice";
 import type { AppStore } from "@/src/store/store.types";
 import type { UserProfile } from "@/src/types/profile";
 
@@ -9,6 +10,7 @@ const createTestStore = () =>
   createStore<AppStore>()((...args) => ({
     ...createAudioSlice(...args),
     ...createUserSlice(...args),
+    ...createSystemSlice(...args),
   }));
 
 const freeProfile: UserProfile = {
@@ -24,6 +26,11 @@ const freeProfile: UserProfile = {
   lastResetAt: "2026-02-01T00:00:00.000Z",
   createdAt: "2026-01-01T00:00:00.000Z",
   updatedAt: "2026-02-01T01:00:00.000Z",
+  trialGenerationsRemaining: 3,
+  creditBalance: 0,
+  isPremium: false,
+  premiumExpiresAt: null,
+  rewardedGrantCount: 0,
   quota: {
     charsUsedToday: 4_000,
     baseCharLimit: 20_000,
@@ -48,6 +55,11 @@ const proProfile: UserProfile = {
   dailyCharLimit: 250_000,
   adRewardChars: 8_000,
   adRewardCounter: 1,
+  trialGenerationsRemaining: 0,
+  creditBalance: 10,
+  isPremium: true,
+  premiumExpiresAt: "2026-03-01T00:00:00.000Z",
+  rewardedGrantCount: 1,
   quota: {
     charsUsedToday: 12_000,
     baseCharLimit: 250_000,
@@ -77,6 +89,9 @@ describe("userSlice", () => {
     expect(sessionState.profile).toEqual(proProfile);
     expect(sessionState.monetization.planTier).toBe("pro");
     expect(sessionState.monetization.entitlements.proAccess).toBe("active");
+    expect(sessionState.monetization.entitlements.isPremium).toBe(true);
+    expect(sessionState.monetization.entitlements.creditBalance).toBe(10);
+    expect(sessionState.monetization.entitlements.trialGenerationsRemaining).toBe(0);
     expect(sessionState.monetization.adPolicy.interstitialCounter).toBe(0);
     expect(sessionState.monetization.adPolicy.prerollCounter).toBe(0);
 
@@ -106,6 +121,9 @@ describe("userSlice", () => {
     expect(state.profile).toEqual(freeProfile);
     expect(state.monetization.planTier).toBe("free");
     expect(state.monetization.entitlements.proAccess).toBe("inactive");
+    expect(state.monetization.entitlements.isPremium).toBe(false);
+    expect(state.monetization.entitlements.creditBalance).toBe(0);
+    expect(state.monetization.entitlements.trialGenerationsRemaining).toBe(3);
     expect(state.monetization.adPolicy.interstitialCounter).toBe(6);
     expect(state.monetization.adPolicy.prerollDailyCount).toBe(3);
   });

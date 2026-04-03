@@ -3,12 +3,14 @@ import { createStore } from "zustand/vanilla";
 import { createAudioSlice } from "../../../src/store/audioSlice";
 import type { AppStore } from "../../../src/store/store.types";
 import { createUserSlice } from "../../../src/store/userSlice";
+import { createSystemSlice } from "../../../src/store/systemSlice";
 import type { Episode } from "../../../src/types/episode";
 
 const createTestStore = () =>
   createStore<AppStore>()((...args) => ({
     ...createAudioSlice(...args),
     ...createUserSlice(...args),
+    ...createSystemSlice(...args),
   }));
 
 const episodeFixture: Episode = {

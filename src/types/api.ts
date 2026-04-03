@@ -119,6 +119,14 @@ export interface ProblemDetails {
   limitKind?: "quota" | "abuse";
   resetAt?: string;
   blockedUntil?: string;
+  entitlement?: {
+    reason: EntitlementDenialReason;
+    requiredCredits?: number;
+    trialRemaining?: number;
+    creditBalance?: number;
+    rewardedGrantCount?: number;
+    premiumRequired?: boolean;
+  };
 }
 
 export interface UsageQuotaResponse {
@@ -139,6 +147,34 @@ export interface ClientConfigResponse {
   version: string;
   config: ClientConfigEntry[];
   fetchedAt: string;
+}
+
+export interface AdminOperationResponse {
+  success: true;
+  action: string;
+  updatedAt: string;
+}
+
+export interface AdminConfigUpdateRequest {
+  key: string;
+  value: unknown;
+}
+
+export interface AdminCurationRunNowResponse extends AdminOperationResponse {
+  runId: string;
+  candidateCount: number;
+}
+
+export interface AdminCurationPickInput {
+  rank: number;
+  episodeId?: string | null;
+  title?: string;
+  subreddit?: string;
+  reason?: string;
+}
+
+export interface AdminCurationPublishResponse extends AdminOperationResponse {
+  runId: string;
 }
 
 export interface LockdownStatusResponse {
@@ -286,6 +322,58 @@ export interface SearchStoryResponse {
 export interface SearchQuotaResponse {
   requestId: string;
   quota: SearchQuota;
+}
+
+export type EntitlementSource = "premium" | "trial" | "credit" | "rewarded_ad";
+export type EntitlementDenialReason = "no_trial" | "no_credits" | "not_premium";
+
+export interface EntitlementSnapshot {
+  trialRemaining: number;
+  creditBalance: number;
+  rewardedGrantCount: number;
+  isPremium: boolean;
+  premiumExpiresAt: string | null;
+}
+
+export interface CheckEntitlementRequest {
+  requiredCredits: number;
+  requestId?: string;
+}
+
+export type CheckEntitlementResponse =
+  | ({
+      allowed: true;
+      source: EntitlementSource;
+      requiredCredits: number;
+    } & EntitlementSnapshot)
+  | ({
+      allowed: false;
+      reason: EntitlementDenialReason;
+      requiredCredits: number;
+    } & EntitlementSnapshot);
+
+export interface GrantRewardedGenerationRequest {
+  adImpressionId: string;
+  adNetwork?: string;
+  adUnitId?: string;
+  placement?: string;
+}
+
+export interface GrantRewardedGenerationResponse extends EntitlementSnapshot {
+  granted: boolean;
+  source: "rewarded_ad";
+  adImpressionId: string;
+  grantId: string;
+}
+
+export interface RecordPlayRequest {
+  episodeId: string;
+}
+
+export interface RecordPlayResponse {
+  episodeId: string;
+  playCount: number;
+  recordedAt: string;
 }
 
 export interface SubmitStoryRequest {

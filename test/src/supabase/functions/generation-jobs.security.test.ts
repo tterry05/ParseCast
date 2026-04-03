@@ -15,14 +15,11 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     expect(source).toContain("runInBackground(");
   });
 
-  it("enforces podcast unlock + dual-voice validation before queuing", () => {
+  it("enforces dual-voice validation before queuing", () => {
     const source = readGenerationJobsSource();
 
     expect(source).toContain("podcastHostVoiceId and podcastGuestVoiceId are required for podcast mode.");
     expect(source).toContain("podcastHostVoiceId and podcastGuestVoiceId must be different.");
-    expect(source).toContain("Podcast Mode requires ParseCast Pro or a recent rewarded ad unlock.");
-    expect(source).toContain(".from(\"ad_reward_events\")");
-    expect(source).toContain(".eq(\"placement\", \"podcast-mode-unlock\")");
   });
 
   it("hydrates reddit payload from canonical .json and invokes generate-audio", () => {

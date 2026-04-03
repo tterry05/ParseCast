@@ -58,21 +58,17 @@ export function toUserFriendlyCaptchaErrorMessage(codeOrMessage: string): string
 
 export class CaptchaService implements ICaptchaService {
   isEnabled(): boolean {
-    const enabled = runtimeConfig.hcaptchaSiteKey.trim().length > 0;
-    logger.debug("captcha.enabled.check", { enabled });
-    return enabled;
+    return runtimeConfig.hcaptchaSiteKey.trim().length > 0;
   }
 
   validateConfig(): { valid: boolean; message: string | null } {
     const siteKey = runtimeConfig.hcaptchaSiteKey.trim();
     if (siteKey.length === 0) {
-      logger.info("captcha.config.disabled");
       return { valid: true, message: null };
     }
 
     const baseUrl = runtimeConfig.hcaptchaBaseUrl.trim();
     if (baseUrl.length === 0) {
-      logger.info("captcha.config.valid", { hasBaseUrlOverride: false });
       return { valid: true, message: null };
     }
 
@@ -89,7 +85,6 @@ export class CaptchaService implements ICaptchaService {
         };
       }
 
-      logger.info("captcha.config.valid", { hasBaseUrlOverride: true });
       return { valid: true, message: null };
     } catch (error) {
       logger.error("captcha.config.invalid-base-url", error, {

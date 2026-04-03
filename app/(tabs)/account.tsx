@@ -1,4 +1,4 @@
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState, type ComponentType, type Ref } from "react";
 import {
   KeyboardAvoidingView,
@@ -23,6 +23,7 @@ const profileService = new ProfileService();
 const logger = createClientLogger("account-auth");
 
 type AuthMode = "signin" | "signup";
+type AuthStep = "credentials" | "verify-email";
 
 type HCaptchaSuccessEvent = {
   nativeEvent: {
@@ -87,6 +88,20 @@ interface PendingAuthRequest {
   emailDomain: string;
 }
 
+interface PendingEmailVerificationState {
+  email: string;
+  userId: string;
+  password: string;
+}
+
+const PENDING_EMAIL_VERIFICATION_FILE = "pending-email-verification.json";
+
+interface PendingEmailVerificationPersisted {
+  email: string;
+  userId: string;
+  password: string;
+}
+
 function resolveEmailDomain(email: string): string {
   const normalized = email.trim().toLowerCase();
   const atIndex = normalized.lastIndexOf("@");
@@ -148,11 +163,71 @@ export default function AccountScreen() {
   const [authPassword, setAuthPassword] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
   const [authMessage, setAuthMessage] = useState<string | null>(null);
+  const [authStep, setAuthStep] = useState<AuthStep>("credentials");
+  const [verificationCode, setVerificationCode] = useState("");
+  const [pendingVerification, setPendingVerification] = useState<PendingEmailVerificationState | null>(null);
   const [captchaPending, setCaptchaPending] = useState(false);
   const [captchaErrorMessage, setCaptchaErrorMessage] = useState<string | null>(null);
   const [pendingAuthRequest, setPendingAuthRequest] = useState<PendingAuthRequest | null>(null);
 
   const captchaRef = useRef<ConfirmHcaptchaRef | null>(null);
+
+  const savePendingVerification = useCallback((value: PendingEmailVerificationState | null) => {
+    try {
+      const fileModule = require("expo-file-system") as typeof import("expo-file-system");
+      const directory = new fileModule.Directory(fileModule.Paths.document, "parsecast");
+      if (!directory.exists) {
+        directory.create({ intermediates: true, idempotent: true });
+      }
+      const file = new fileModule.File(directory, PENDING_EMAIL_VERIFICATION_FILE);
+      if (!value) {
+        if (file.exists) {
+          file.delete();
+        }
+        return;
+      }
+      file.create({ intermediates: true, overwrite: true });
+      file.write(JSON.stringify(value));
+    } catch (error) {
+      logger.warn("auth.pending-verification.persist.failed", {
+        reason: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }, []);
+
+  const hydratePendingVerification = useCallback(async () => {
+    try {
+      const fileModule = require("expo-file-system") as typeof import("expo-file-system");
+      const file = new fileModule.File(new fileModule.Directory(fileModule.Paths.document, "parsecast"), PENDING_EMAIL_VERIFICATION_FILE);
+      if (!file.exists) {
+        return;
+      }
+      const parsed = JSON.parse(await file.text()) as Partial<PendingEmailVerificationPersisted>;
+      if (
+        typeof parsed.email !== "string" ||
+        parsed.email.trim().length === 0 ||
+        typeof parsed.userId !== "string" ||
+        parsed.userId.trim().length === 0 ||
+        typeof parsed.password !== "string"
+      ) {
+        return;
+      }
+      const restoredState: PendingEmailVerificationState = {
+        email: parsed.email.trim().toLowerCase(),
+        userId: parsed.userId.trim(),
+        password: parsed.password,
+      };
+      setPendingVerification(restoredState);
+      setAuthEmail(restoredState.email);
+      setAuthPassword(restoredState.password);
+      setAuthStep("verify-email");
+      setAuthMessage("Finish creating your account by entering the latest email code.");
+    } catch (error) {
+      logger.warn("auth.pending-verification.hydrate.failed", {
+        reason: error instanceof Error ? error.message : "unknown",
+      });
+    }
+  }, []);
 
   const captchaConfig = captchaService.validateConfig();
   const captchaConfigured = captchaService.isEnabled();
@@ -215,32 +290,65 @@ export default function AccountScreen() {
       setAuthLoading(true);
       setAuthMessage(null);
       try {
-        const nextProfile =
-          request.mode === "signup"
-            ? await profileService.signUpWithEmail(request.email, request.password, captchaToken)
-            : await profileService.signInWithEmail(request.email, request.password, captchaToken);
+        if (request.mode === "signup") {
+          const signUpResult = await profileService.signUpWithEmail(request.email, request.password, captchaToken);
+          if (signUpResult.status === "verification_required") {
+            const nextPendingVerification: PendingEmailVerificationState = {
+              email: signUpResult.email,
+              userId: signUpResult.userId,
+              password: request.password,
+            };
+            setPendingVerification(nextPendingVerification);
+            savePendingVerification(nextPendingVerification);
+            setAuthStep("verify-email");
+            setVerificationCode("");
+            setAuthMessage(signUpResult.message);
+            return;
+          }
 
+          const signedInProfile = signUpResult.profile;
+          setPendingVerification(null);
+          savePendingVerification(null);
+          setAuthStep("credentials");
+          setVerificationCode("");
+          logger.info("auth.request.success", {
+            mode: request.mode,
+            emailDomain: request.emailDomain,
+            userId: signedInProfile.id,
+            planTier: signedInProfile.planTier,
+            captchaTokenStatus,
+          });
+          setUserSession({
+            userId: signedInProfile.id,
+            isAnonymous: false,
+            profile: signedInProfile,
+          });
+          setLastSignOutReason(null);
+          setAuthGuidance(null);
+          recordAuthFunnelEvent("auth_success");
+          setAuthPassword("");
+          setAuthMessage("Account created and signed in.");
+          return;
+        }
+
+        const signedInProfile = await profileService.signInWithEmail(request.email, request.password, captchaToken);
         logger.info("auth.request.success", {
           mode: request.mode,
           emailDomain: request.emailDomain,
-          userId: nextProfile.id,
-          planTier: nextProfile.planTier,
+          userId: signedInProfile.id,
+          planTier: signedInProfile.planTier,
           captchaTokenStatus,
         });
         setUserSession({
-          userId: nextProfile.id,
+          userId: signedInProfile.id,
           isAnonymous: false,
-          profile: nextProfile,
+          profile: signedInProfile,
         });
         setLastSignOutReason(null);
         setAuthGuidance(null);
         recordAuthFunnelEvent("auth_success");
         setAuthPassword("");
-        setAuthMessage(
-          request.mode === "signup"
-            ? "Account created. Check your inbox to verify your email before your next sign-in."
-            : "Signed in successfully."
-        );
+        setAuthMessage("Signed in successfully.");
       } catch (error) {
         const normalizedMessage = error instanceof Error ? error.message.trim().toLowerCase() : "";
         const captchaFailure =
@@ -270,6 +378,7 @@ export default function AccountScreen() {
     [
       inferCaptchaTokenStatus,
       isAnonymous,
+      savePendingVerification,
       recordAuthFunnelEvent,
       setAuthGuidance,
       setLastSignOutReason,
@@ -377,6 +486,12 @@ export default function AccountScreen() {
     }, [recordAuthFunnelEvent])
   );
 
+  useFocusEffect(
+    useCallback(() => {
+      void hydratePendingVerification();
+    }, [hydratePendingVerification])
+  );
+
   const handleAuth = async (mode: AuthMode) => {
     const trimmedEmail = authEmail.trim().toLowerCase();
     if (trimmedEmail.length === 0 || authPassword.length === 0) {
@@ -415,7 +530,71 @@ export default function AccountScreen() {
       setLastSignOutReason("manual");
       setAuthGuidance(null);
       setAuthPassword("");
+      setAuthStep("credentials");
+      setPendingVerification(null);
+      setVerificationCode("");
+      savePendingVerification(null);
       setAuthMessage("Signed out. You're now in anonymous mode.");
+    } catch (error) {
+      setAuthMessage(inferFriendlyAuthError(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleVerifyCode = async () => {
+    const verification = pendingVerification;
+    if (!verification) {
+      setAuthMessage("Start by creating your account, then enter the verification code.");
+      setAuthStep("credentials");
+      return;
+    }
+
+    const trimmedCode = verificationCode.trim();
+    if (trimmedCode.length < 4) {
+      setAuthMessage("Enter the code sent to your email.");
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+    try {
+      const profile = await profileService.verifyEmailCode(verification.email, trimmedCode);
+      setUserSession({
+        userId: profile.id,
+        isAnonymous: false,
+        profile,
+      });
+      setLastSignOutReason(null);
+      setAuthGuidance(null);
+      recordAuthFunnelEvent("auth_success");
+      setAuthPassword("");
+      setVerificationCode("");
+      setPendingVerification(null);
+      savePendingVerification(null);
+      setAuthStep("credentials");
+      setAuthMessage("Email verified. You're now signed in.");
+    } catch (error) {
+      recordAuthFunnelEvent("auth_failure");
+      setAuthMessage(inferFriendlyAuthError(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendCode = async () => {
+    const verification = pendingVerification;
+    if (!verification) {
+      setAuthMessage("Create your account first, then request a new verification code.");
+      setAuthStep("credentials");
+      return;
+    }
+
+    setAuthLoading(true);
+    setAuthMessage(null);
+    try {
+      await profileService.resendSignUpCode(verification.email);
+      setAuthMessage("Verification code sent. Check your inbox and spam folder.");
     } catch (error) {
       setAuthMessage(inferFriendlyAuthError(error));
     } finally {
@@ -443,53 +622,109 @@ export default function AccountScreen() {
       <View style={ui.card}>
         {isAnonymous ? (
           <>
-            <Text style={ui.sectionTitle}>Sign In or Create Account</Text>
-            <Text style={ui.bodyText}>Use your email and password to save stories, playlists, and voice preferences.</Text>
-            <KeyboardAvoidingView
-              behavior={Platform.OS === "ios" ? "padding" : undefined}
-              keyboardVerticalOffset={insets.bottom + 88}
-            >
-              <View>
-                <TextInput
-                  style={ui.input}
-                  value={authEmail}
-                  onChangeText={setAuthEmail}
-                  autoCapitalize="none"
-                  autoCorrect={false}
-                  keyboardType="email-address"
-                  placeholder="Email"
-                  placeholderTextColor={palette.textMuted}
-                  returnKeyType="next"
-                />
-                <TextInput
-                  style={ui.input}
-                  value={authPassword}
-                  onChangeText={setAuthPassword}
-                  secureTextEntry
-                  autoCapitalize="none"
-                  placeholder="Password"
-                  placeholderTextColor={palette.textMuted}
-                  returnKeyType="done"
-                  onSubmitEditing={() => void handleAuth("signin")}
-                />
-                <View style={styles.authActionRow}>
-                  <Pressable
-                    style={[ui.primaryButton, styles.authButton]}
-                    onPress={() => void handleAuth("signin")}
-                    disabled={authLoading || captchaPending}
-                  >
-                    <Text style={ui.primaryButtonText}>{authLoading || captchaPending ? "Working…" : "Sign In"}</Text>
-                  </Pressable>
-                  <Pressable
-                    style={[ui.secondaryButton, styles.authButton]}
-                    onPress={() => void handleAuth("signup")}
-                    disabled={authLoading || captchaPending}
-                  >
-                    <Text style={ui.secondaryButtonText}>Create Account</Text>
-                  </Pressable>
-                </View>
-              </View>
-            </KeyboardAvoidingView>
+            {authStep === "credentials" ? (
+              <>
+                <Text style={ui.sectionTitle}>Sign In or Create Account</Text>
+                <Text style={ui.bodyText}>Use your email and password to save stories, playlists, and voice preferences.</Text>
+                <KeyboardAvoidingView
+                  behavior={Platform.OS === "ios" ? "padding" : undefined}
+                  keyboardVerticalOffset={insets.bottom + 88}
+                >
+                  <View>
+                    <TextInput
+                      style={ui.input}
+                      value={authEmail}
+                      onChangeText={setAuthEmail}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="email-address"
+                      placeholder="Email"
+                      placeholderTextColor={palette.textMuted}
+                      returnKeyType="next"
+                    />
+                    <TextInput
+                      style={ui.input}
+                      value={authPassword}
+                      onChangeText={setAuthPassword}
+                      secureTextEntry
+                      autoCapitalize="none"
+                      placeholder="Password"
+                      placeholderTextColor={palette.textMuted}
+                      returnKeyType="done"
+                      onSubmitEditing={() => void handleAuth("signin")}
+                    />
+                    <View style={styles.authActionRow}>
+                      <Pressable
+                        style={[ui.primaryButton, styles.authButton]}
+                        onPress={() => void handleAuth("signin")}
+                        disabled={authLoading || captchaPending}
+                      >
+                        <Text style={ui.primaryButtonText}>{authLoading || captchaPending ? "Working…" : "Sign In"}</Text>
+                      </Pressable>
+                      <Pressable
+                        style={[ui.secondaryButton, styles.authButton]}
+                        onPress={() => void handleAuth("signup")}
+                        disabled={authLoading || captchaPending}
+                      >
+                        <Text style={ui.secondaryButtonText}>Create Account</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                </KeyboardAvoidingView>
+              </>
+            ) : (
+              <>
+                <Text style={ui.sectionTitle}>Verify your email</Text>
+                <Text style={ui.bodyText}>
+                  Enter the code we sent to {pendingVerification?.email ?? authEmail.trim().toLowerCase()} to finish creating your account.
+                </Text>
+                <KeyboardAvoidingView
+                  behavior={Platform.OS === "ios" ? "padding" : undefined}
+                  keyboardVerticalOffset={insets.bottom + 88}
+                >
+                  <View>
+                    <TextInput
+                      style={ui.input}
+                      value={verificationCode}
+                      onChangeText={setVerificationCode}
+                      autoCapitalize="none"
+                      autoCorrect={false}
+                      keyboardType="number-pad"
+                      placeholder="Verification code"
+                      placeholderTextColor={palette.textMuted}
+                      returnKeyType="done"
+                      onSubmitEditing={() => void handleVerifyCode()}
+                    />
+                    <View style={styles.authActionRow}>
+                      <Pressable
+                        style={[ui.primaryButton, styles.authButton]}
+                        onPress={() => void handleVerifyCode()}
+                        disabled={authLoading || captchaPending}
+                      >
+                        <Text style={ui.primaryButtonText}>{authLoading || captchaPending ? "Working…" : "Verify code"}</Text>
+                      </Pressable>
+                      <Pressable
+                        style={[ui.secondaryButton, styles.authButton]}
+                        onPress={() => void handleResendCode()}
+                        disabled={authLoading || captchaPending}
+                      >
+                        <Text style={ui.secondaryButtonText}>Resend code</Text>
+                      </Pressable>
+                    </View>
+                    <Pressable
+                      style={[ui.secondaryButton, styles.backToCredentialsButton]}
+                      onPress={() => {
+                        setAuthStep("credentials");
+                        setVerificationCode("");
+                      }}
+                      disabled={authLoading || captchaPending}
+                    >
+                      <Text style={ui.secondaryButtonText}>Back to sign in</Text>
+                    </Pressable>
+                  </View>
+                </KeyboardAvoidingView>
+              </>
+            )}
           </>
         ) : (
           <>
@@ -505,6 +740,21 @@ export default function AccountScreen() {
         {authMessage ? <Text style={styles.authMessage}>{authMessage}</Text> : null}
         {captchaErrorMessage ? <Text style={styles.authErrorMessage}>{captchaErrorMessage}</Text> : null}
       </View>
+
+      {!isAnonymous && profile?.planTier !== "pro" ? (
+        <View style={ui.card}>
+          <Text style={ui.sectionTitle}>Membership</Text>
+          <Text style={ui.bodyText}>Upgrade to Premium for ad-free playback, full Podcast Mode, and expanded generation access.</Text>
+          <Pressable
+            style={ui.primaryButton}
+            onPress={() => {
+              router.push("/(modals)/paywall" as never);
+            }}
+          >
+            <Text style={ui.primaryButtonText}>Upgrade to Premium</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {captchaConfigured && ConfirmHcaptcha ? (
         <ConfirmHcaptcha
@@ -532,6 +782,10 @@ const createStyles = (palette: AppPalette) =>
       flex: 1,
       marginTop: 0,
       minHeight: 46,
+    },
+    backToCredentialsButton: {
+      marginTop: spacing.sm,
+      minHeight: 42,
     },
     authMessage: {
       color: palette.textSecondary,

@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { AudioService, subredditIconService } from "@/src/services";
+import { audioService, subredditIconService } from "@/src/services";
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import type { HotStoriesResponse, HotStoryItem, ProblemDetails } from "@/src/types";
+import { coerceSubredditLabel } from "@/src/utils/reddit-normalization";
 export { deriveHotStoriesFacetOptions, filterHotStoryCards } from "@/src/features/hot-stories/filters";
 export type {
   HotStoriesAgeFilter,
@@ -11,8 +12,6 @@ export type {
   HotStoriesSortMode,
 } from "@/src/features/hot-stories/filters";
 export { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
-
-const audioService = new AudioService();
 
 export type HotStoriesFetchReason = "mount" | "focus" | "retry" | "manual";
 export type HotStoriesLoadState = "idle" | "loading" | "success" | "empty" | "error";
@@ -36,6 +35,10 @@ export interface HotStoryCardModel {
   sourceAuthor: string | null;
   sourcePostId: string | null;
   iconUrl: string | null;
+  audioUrl: string | null | undefined;
+  generationMode: "narration" | "podcast";
+  podcastHostVoiceId: string | null;
+  podcastGuestVoiceId: string | null;
 }
 
 interface HotStoriesInternalState {
@@ -61,12 +64,7 @@ export interface UseHotStoriesFeedResult {
 }
 
 function normalizeSubreddit(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return "r/unknown";
-  }
-
-  return trimmed.toLowerCase().startsWith("r/") ? trimmed : `r/${trimmed}`;
+  return coerceSubredditLabel(value);
 }
 
 function dedupeHotStoryItems(picks: readonly HotStoryItem[]): HotStoryItem[] {
@@ -125,6 +123,10 @@ function mapHotStoryCards(
       sourceAuthor: pick.sourceAuthor,
       sourcePostId: pick.sourcePostId,
       iconUrl: iconMap.get(normalizedSubreddit.toLowerCase()) ?? null,
+      audioUrl: pick.audioUrl,
+      generationMode: pick.generationMode,
+      podcastHostVoiceId: pick.podcastHostVoiceId,
+      podcastGuestVoiceId: pick.podcastGuestVoiceId,
     };
   });
 }

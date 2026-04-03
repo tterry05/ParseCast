@@ -1,11 +1,18 @@
 import type {
+  AdminConfigUpdateRequest,
+  AdminCurationPickInput,
+  AdminCurationPublishResponse,
+  AdminCurationRunNowResponse,
+  AdminOperationResponse,
   ApiResult,
+  CheckEntitlementResponse,
   ClientConfigResponse,
   Episode,
   GenerationJobCreateRequest,
   GenerationJobCreateResponse,
   GenerationJobListRequest,
   GenerationJobListResponse,
+  GrantRewardedGenerationResponse,
   EpisodeRow,
   GenerationMode,
   PlaybackAdDecisionResponse,
@@ -20,10 +27,10 @@ import type {
   ProblemDetails,
   ProfileRow,
   SearchStoryRequest,
-  SearchQuotaResponse,
   SearchStoryResponse,
   SubmitStoryRequest,
   SubmitStoryResponse,
+  RecordPlayResponse,
   UsageQuotaResponse,
   UserProfile,
   VoiceId,
@@ -33,6 +40,7 @@ import { runtimeConfig } from "@/src/config/runtime";
 import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.service";
 import { supabase } from "@/src/services/supabase";
 import { canonicalizeAndHashRedditUrl } from "@/src/utils";
+import { normalizeRedditPostId, normalizeSubredditLabel, UNKNOWN_SUBREDDIT_LABEL } from "@/src/utils/reddit-normalization";
 import { createClientLogger } from "@/src/utils/client-logger";
 import {
   looksLikeRedditShareToken,
@@ -54,12 +62,19 @@ function isProblemDetails(value: unknown): value is ProblemDetails {
   );
 }
 
-function mapProblem(status: number, title: string, detail: string, type: string): ProblemDetails {
+function mapProblem(
+  status: number,
+  title: string,
+  detail: string,
+  type: string,
+  metadata?: Partial<Omit<ProblemDetails, "status" | "title" | "detail" | "type">>
+): ProblemDetails {
   return {
     status,
     title,
     detail,
     type,
+    ...(metadata ?? {}),
   };
 }
 
@@ -119,6 +134,41 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
+function parseEntitlementReason(value: unknown): "no_trial" | "no_credits" | "not_premium" | null {
+  if (value === "no_trial" || value === "no_credits" || value === "not_premium") {
+    return value;
+  }
+
+  return null;
+}
+
+function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["entitlement"] | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  const reason = parseEntitlementReason(record.reason);
+  if (!reason) {
+    return null;
+  }
+
+  const requiredCreditsCandidate = record.requiredCredits ?? record.required_credits;
+  const trialRemainingCandidate = record.trialRemaining ?? record.trial_remaining;
+  const creditBalanceCandidate = record.creditBalance ?? record.credit_balance;
+  const rewardedGrantCountCandidate = record.rewardedGrantCount ?? record.rewarded_grant_count;
+  const premiumRequiredCandidate = record.premiumRequired ?? record.premium_required;
+
+  return {
+    reason,
+    ...(typeof requiredCreditsCandidate === "number" ? { requiredCredits: requiredCreditsCandidate } : {}),
+    ...(typeof trialRemainingCandidate === "number" ? { trialRemaining: trialRemainingCandidate } : {}),
+    ...(typeof creditBalanceCandidate === "number" ? { creditBalance: creditBalanceCandidate } : {}),
+    ...(typeof rewardedGrantCountCandidate === "number" ? { rewardedGrantCount: rewardedGrantCountCandidate } : {}),
+    ...(typeof premiumRequiredCandidate === "boolean" ? { premiumRequired: premiumRequiredCandidate } : {}),
+  };
+}
+
 async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
   if (error && typeof error === "object" && "context" in error) {
     const context = (error as { context?: unknown }).context;
@@ -129,16 +179,26 @@ async function mapFunctionError(error: unknown): Promise<ProblemDetails> {
       try {
         const parsed = (await context.clone().json()) as unknown;
         if (isProblemDetails(parsed)) {
+          const entitlement = extractEntitlementProblemMetadata(parsed);
+          if (entitlement) {
+            return {
+              ...parsed,
+              entitlement,
+            };
+          }
+
           return parsed;
         }
 
         const extractedDetail = extractProblemDetail(parsed);
+        const entitlement = extractEntitlementProblemMetadata(parsed);
         if (extractedDetail) {
           return mapProblem(
             responseStatus,
             responseTitle,
             extractedDetail,
-            "urn:parsecast:problems:function-request-failed"
+            "urn:parsecast:problems:function-request-failed",
+            entitlement ? { entitlement } : undefined
           );
         }
       } catch (parseError) {
@@ -229,16 +289,29 @@ export function mapEpisodeRow(row: EpisodeRow): Episode {
   };
 }
 
+function normalizeProfileRole(role: string | null | undefined): UserProfile["role"] {
+  const normalized = role?.trim().toLowerCase();
+  if (normalized === "admin" || normalized === "owner") {
+    return normalized;
+  }
+  return "user";
+}
+
 export function mapProfileRow(row: ProfileRow): UserProfile {
   const charsUsedToday = row.daily_chars_used ?? row.daily_count;
   const baseCharLimit = row.daily_char_limit ?? row.daily_limit;
   const adRewardChars = row.ad_reward_chars ?? 0;
   const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
   const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
+  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? 0, 0);
+  const creditBalance = Math.max(row.credit_balance ?? 0, 0);
+  const isPremium = Boolean(row.is_premium);
+  const premiumExpiresAt = row.premium_expires_at ?? null;
+  const rewardedGrantCount = Math.max(row.rewarded_grant_count ?? 0, 0);
 
   return {
     id: row.id,
-    role: "user",
+    role: normalizeProfileRole(row.role),
     planTier: row.plan_tier,
     dailyCount: row.daily_count,
     dailyLimit: row.daily_limit,
@@ -249,6 +322,11 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
     lastResetAt: row.last_reset_at,
     createdAt: row.created_at,
     updatedAt: row.updated_at,
+    trialGenerationsRemaining,
+    creditBalance,
+    isPremium,
+    premiumExpiresAt,
+    rewardedGrantCount,
     quota: {
       charsUsedToday,
       baseCharLimit,
@@ -271,10 +349,23 @@ export interface IAudioService {
   submitGenerationJob(request: GenerationJobCreateRequest): Promise<ApiResult<GenerationJobCreateResponse>>;
   listGenerationJobs(request?: GenerationJobListRequest): Promise<ApiResult<GenerationJobListResponse>>;
   getUsageQuota(): Promise<ApiResult<UsageQuotaResponse>>;
+  checkEntitlement(requiredCredits: number): Promise<ApiResult<CheckEntitlementResponse>>;
+  grantRewardedGeneration(
+    adImpressionId: string,
+    adNetwork?: string,
+    adUnitId?: string,
+    placement?: string
+  ): Promise<ApiResult<GrantRewardedGenerationResponse>>;
+  recordPlay(episodeId: string): Promise<ApiResult<RecordPlayResponse>>;
   getClientConfig(): Promise<ApiResult<ClientConfigResponse>>;
+  invokeAdminConfigUpdate(request: AdminConfigUpdateRequest): Promise<ApiResult<AdminOperationResponse>>;
+  runAdminCurationNow(request: { dryRun: boolean }): Promise<ApiResult<AdminCurationRunNowResponse>>;
+  publishAdminCurationPicks(request: {
+    runId: string;
+    picks: AdminCurationPickInput[];
+  }): Promise<ApiResult<AdminCurationPublishResponse>>;
   getLockdownStatus(): Promise<ApiResult<LockdownStatusResponse>>;
   getHotStories(): Promise<ApiResult<HotStoriesResponse>>;
-  getSearchQuota(): Promise<ApiResult<SearchQuotaResponse>>;
   searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>>;
   submitStory(request: SubmitStoryRequest): Promise<ApiResult<SubmitStoryResponse>>;
   requestPlaybackAdDecision(request: PrerollDecisionRequest): Promise<ApiResult<PlaybackAdDecisionResponse>>;
@@ -380,32 +471,6 @@ function readBooleanField(record: Record<string, unknown>, key: string): boolean
   return typeof value === "boolean" ? value : null;
 }
 
-function normalizeSubredditLabel(raw: string | null): string | null {
-  if (!raw) {
-    return null;
-  }
-
-  const cleaned = raw.trim().replace(/^r\//i, "");
-  if (!/^[a-z0-9_]{2,32}$/i.test(cleaned)) {
-    return null;
-  }
-
-  return `r/${cleaned.toLowerCase()}`;
-}
-
-function normalizeSourcePostId(raw: string | null): string | null {
-  if (!raw) {
-    return null;
-  }
-
-  const cleaned = raw.trim().replace(/^t3_/i, "");
-  if (!/^[a-z0-9]{3,32}$/i.test(cleaned)) {
-    return null;
-  }
-
-  return cleaned;
-}
-
 function resolveMediaType(params: {
   postHint: string | null;
   hasImage: boolean;
@@ -484,7 +549,7 @@ export class AudioService implements IAudioService {
     const subredditFromPost =
       normalizeSubredditLabel(readStringField(post, "subreddit_name_prefixed")) ??
       normalizeSubredditLabel(readStringField(post, "subreddit"));
-    const sourcePostId = normalizeSourcePostId(readStringField(post, "id"));
+    const sourcePostId = normalizeRedditPostId(readStringField(post, "id"));
     const postHint = readStringField(post, "post_hint")?.trim().toLowerCase() ?? null;
     const hasVideo = readBooleanField(post, "is_video") ?? false;
     const hasGallery = readBooleanField(post, "is_gallery") ?? false;
@@ -511,7 +576,7 @@ export class AudioService implements IAudioService {
       title: title || "Untitled Reddit post",
       body: selfText || title || "",
       author: author || "unknown",
-      subreddit: subredditFromPost || "r/unknown",
+      subreddit: subredditFromPost || UNKNOWN_SUBREDDIT_LABEL,
       sourcePostId: sourcePostId ?? undefined,
       mediaHints: {
         mediaType,
@@ -562,7 +627,7 @@ export class AudioService implements IAudioService {
         const redditPost = await this.fetchRedditJson(candidateUrl);
         return {
           ...redditPost,
-          subreddit: redditPost.subreddit || params.subreddit || "r/unknown",
+          subreddit: redditPost.subreddit || params.subreddit || UNKNOWN_SUBREDDIT_LABEL,
           sourcePostId: redditPost.sourcePostId ?? params.postId ?? undefined,
         };
       } catch (error) {
@@ -639,7 +704,7 @@ export class AudioService implements IAudioService {
         title: request.reddit.title,
         body: request.reddit.body,
         author: request.reddit.author ?? "unknown",
-        subreddit: request.reddit.subreddit ?? canonicalized.normalized.subreddit ?? "r/unknown",
+        subreddit: request.reddit.subreddit ?? canonicalized.normalized.subreddit ?? UNKNOWN_SUBREDDIT_LABEL,
         ...(request.reddit.sourcePostId ? { sourcePostId: request.reddit.sourcePostId } : {}),
         mediaHints: {
           mediaType: request.reddit.mediaHints?.mediaType ?? "unknown",
@@ -902,6 +967,101 @@ export class AudioService implements IAudioService {
     return { data, error: null };
   }
 
+  async checkEntitlement(requiredCredits: number): Promise<ApiResult<CheckEntitlementResponse>> {
+    const { data, error } = await invokeEdgeFunction<CheckEntitlementResponse>("check-entitlement", {
+      body: {
+        requiredCredits,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Entitlement check unavailable",
+          "The entitlement endpoint returned no data.",
+          "urn:parsecast:problems:entitlement-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  async grantRewardedGeneration(
+    adImpressionId: string,
+    adNetwork?: string,
+    adUnitId?: string,
+    placement?: string
+  ): Promise<ApiResult<GrantRewardedGenerationResponse>> {
+    const { data, error } = await invokeEdgeFunction<GrantRewardedGenerationResponse>("grant-rewarded-generation", {
+      body: {
+        adImpressionId,
+        ...(adNetwork ? { adNetwork } : {}),
+        ...(adUnitId ? { adUnitId } : {}),
+        ...(placement ? { placement } : {}),
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Reward grant unavailable",
+          "The rewarded generation endpoint returned no data.",
+          "urn:parsecast:problems:reward-grant-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  async recordPlay(episodeId: string): Promise<ApiResult<RecordPlayResponse>> {
+    const { data, error } = await invokeEdgeFunction<RecordPlayResponse>("record-play", {
+      body: {
+        episodeId,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Play tracking unavailable",
+          "The record-play endpoint returned no data.",
+          "urn:parsecast:problems:record-play-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
   async getClientConfig(): Promise<ApiResult<ClientConfigResponse>> {
     const { data, error } = await invokeEdgeFunction<ClientConfigResponse>("config-client");
 
@@ -920,6 +1080,98 @@ export class AudioService implements IAudioService {
           "Client config unavailable",
           "The config endpoint returned no data.",
           "urn:parsecast:problems:config-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  async invokeAdminConfigUpdate(request: AdminConfigUpdateRequest): Promise<ApiResult<AdminOperationResponse>> {
+    const { data, error } = await invokeEdgeFunction<AdminOperationResponse>("admin-config-update", {
+      body: {
+        key: request.key,
+        value: request.value,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Admin config update unavailable",
+          "The admin config endpoint returned no data.",
+          "urn:parsecast:problems:admin-config-update-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  async runAdminCurationNow(request: { dryRun: boolean }): Promise<ApiResult<AdminCurationRunNowResponse>> {
+    const { data, error } = await invokeEdgeFunction<AdminCurationRunNowResponse>("admin-curation-run-now", {
+      body: {
+        dryRun: request.dryRun,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Curation run unavailable",
+          "The curation run endpoint returned no data.",
+          "urn:parsecast:problems:curation-run-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  async publishAdminCurationPicks(request: {
+    runId: string;
+    picks: AdminCurationPickInput[];
+  }): Promise<ApiResult<AdminCurationPublishResponse>> {
+    const { data, error } = await invokeEdgeFunction<AdminCurationPublishResponse>("admin-curation-publish", {
+      body: {
+        runId: request.runId,
+        picks: request.picks,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Curation publish unavailable",
+          "The curation publish endpoint returned no data.",
+          "urn:parsecast:problems:curation-publish-unavailable"
         ),
       };
     }
@@ -997,35 +1249,6 @@ export class AudioService implements IAudioService {
           "Story search unavailable",
           "The search endpoint returned no data.",
           "urn:parsecast:problems:story-search-unavailable"
-        ),
-      };
-    }
-
-    return { data, error: null };
-  }
-
-  async getSearchQuota(): Promise<ApiResult<SearchQuotaResponse>> {
-    const { data, error } = await invokeEdgeFunction<SearchQuotaResponse>("search-story", {
-      body: {
-        mode: "quota",
-      },
-    });
-
-    if (error) {
-      return {
-        data: null,
-        error: await mapFunctionError(error),
-      };
-    }
-
-    if (!data) {
-      return {
-        data: null,
-        error: mapProblem(
-          500,
-          "Search quota unavailable",
-          "The search quota endpoint returned no data.",
-          "urn:parsecast:problems:search-quota-unavailable"
         ),
       };
     }
@@ -1169,7 +1392,9 @@ export interface IProfileService {
   repairSession(maxAttempts?: number): Promise<SessionRepairResult>;
   refreshProfile(userId: string): Promise<UserProfile>;
   signInWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile>;
-  signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile>;
+  signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<SignUpWithEmailResult>;
+  verifyEmailCode(email: string, code: string, captchaToken?: string): Promise<UserProfile>;
+  resendSignUpCode(email: string, captchaToken?: string): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -1187,6 +1412,18 @@ export interface BootstrapSessionResult {
   isAnonymous: boolean;
   sessionRepair: Omit<SessionRepairResult, "recoveredUser">;
 }
+
+export type SignUpWithEmailResult =
+  | {
+      status: "signed_in";
+      profile: UserProfile;
+    }
+  | {
+      status: "verification_required";
+      email: string;
+      userId: string;
+      message: string;
+    };
 
 const DEFAULT_SESSION_REPAIR_ATTEMPTS = 3;
 const SESSION_REPAIR_RETRY_DELAY_MS = 250;
@@ -1753,7 +1990,7 @@ export class ProfileService implements IProfileService {
     return this.ensureProfile(data.user.id, false);
   }
 
-  async signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile> {
+  async signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<SignUpWithEmailResult> {
     const trimmedEmail = email.trim().toLowerCase();
     const emailDomain = resolveEmailDomain(trimmedEmail);
     const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
@@ -1823,7 +2060,12 @@ export class ProfileService implements IProfileService {
         emailDomain: emailDomain ?? "unknown",
         hasCaptchaToken: hasResolvedCaptchaToken,
       });
-      throw new Error("Account created. Check your email to confirm, then sign in.");
+      return {
+        status: "verification_required",
+        email: trimmedEmail,
+        userId: data.user.id,
+        message: "Account created. Enter the code from your email to verify and continue.",
+      };
     }
 
     logProfileService("info", "signUpWithEmail.request.success", {
@@ -1832,7 +2074,134 @@ export class ProfileService implements IProfileService {
       hasCaptchaToken: hasResolvedCaptchaToken,
       captchaTokenStatus,
     });
+    return {
+      status: "signed_in",
+      profile: await this.ensureProfile(data.user.id, false),
+    };
+  }
+
+  async verifyEmailCode(email: string, code: string, captchaToken?: string): Promise<UserProfile> {
+    const trimmedEmail = email.trim().toLowerCase();
+    const trimmedCode = code.trim();
+    const emailDomain = resolveEmailDomain(trimmedEmail);
+    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
+    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
+    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
+
+    logProfileService("info", "verifyEmailCode.request.start", {
+      emailDomain: emailDomain ?? "unknown",
+      codeLength: trimmedCode.length,
+      captchaConfigured,
+      captchaTokenStatus,
+      hasCaptchaToken: hasResolvedCaptchaToken,
+    });
+
+    const verifyParams: {
+      email: string;
+      token: string;
+      type: "signup";
+      options?: {
+        captchaToken: string;
+      };
+    } = {
+      email: trimmedEmail,
+      token: trimmedCode,
+      type: "signup",
+    };
+
+    if (resolvedCaptchaToken) {
+      verifyParams.options = {
+        captchaToken: resolvedCaptchaToken,
+      };
+    }
+
+    const { data, error } = await supabase.auth.verifyOtp(verifyParams);
+    if (error || !data.user) {
+      const verifyFailureMessage = error?.message ?? "Unable to verify email code.";
+      const captchaFailure = isCaptchaRelatedError(verifyFailureMessage);
+
+      if (captchaFailure) {
+        logProfileService("error", "verifyEmailCode.captcha.verify.request.failure", {
+          emailDomain: emailDomain ?? "unknown",
+          captchaTokenStatus,
+          errorMessage: verifyFailureMessage,
+        });
+      }
+      logProfileService("error", "verifyEmailCode.request.failure", {
+        emailDomain: emailDomain ?? "unknown",
+        hasCaptchaToken: hasResolvedCaptchaToken,
+        captchaTokenStatus,
+        captchaFailure,
+        errorMessage: verifyFailureMessage,
+      });
+      throw new Error(verifyFailureMessage);
+    }
+
+    logProfileService("info", "verifyEmailCode.request.success", {
+      userId: data.user.id,
+      emailDomain: emailDomain ?? "unknown",
+      hasCaptchaToken: hasResolvedCaptchaToken,
+      captchaTokenStatus,
+    });
     return this.ensureProfile(data.user.id, false);
+  }
+
+  async resendSignUpCode(email: string, captchaToken?: string): Promise<void> {
+    const trimmedEmail = email.trim().toLowerCase();
+    const emailDomain = resolveEmailDomain(trimmedEmail);
+    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
+    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
+    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
+
+    logProfileService("info", "resendSignUpCode.request.start", {
+      emailDomain: emailDomain ?? "unknown",
+      captchaConfigured,
+      hasCaptchaToken: hasResolvedCaptchaToken,
+      captchaTokenStatus,
+    });
+
+    const resendParams: {
+      type: "signup";
+      email: string;
+      options?: {
+        captchaToken: string;
+      };
+    } = {
+      type: "signup",
+      email: trimmedEmail,
+    };
+    if (resolvedCaptchaToken) {
+      resendParams.options = {
+        captchaToken: resolvedCaptchaToken,
+      };
+    }
+
+    const { error } = await supabase.auth.resend(resendParams);
+    if (error) {
+      const resendFailureMessage = error.message || "Unable to resend verification code.";
+      const captchaFailure = isCaptchaRelatedError(resendFailureMessage);
+      if (captchaFailure) {
+        logProfileService("error", "resendSignUpCode.captcha.verify.request.failure", {
+          emailDomain: emailDomain ?? "unknown",
+          captchaTokenStatus,
+          errorMessage: resendFailureMessage,
+        });
+      }
+      logProfileService("error", "resendSignUpCode.request.failure", {
+        emailDomain: emailDomain ?? "unknown",
+        hasCaptchaToken: hasResolvedCaptchaToken,
+        captchaTokenStatus,
+        captchaFailure,
+        errorMessage: resendFailureMessage,
+      });
+      throw new Error(resendFailureMessage);
+    }
+
+    logProfileService("info", "resendSignUpCode.request.success", {
+      emailDomain: emailDomain ?? "unknown",
+      hasCaptchaToken: hasResolvedCaptchaToken,
+      captchaTokenStatus,
+    });
   }
 
   async signOut(): Promise<void> {
@@ -1932,11 +2301,11 @@ export class ProfileService implements IProfileService {
         errorMessage: error.message,
       });
       if (isAnonymousSession && this.isAnonymousProfilePolicyError(error)) {
-        logProfileService("info", "ensureProfile.fallback.usageQuota", {
+        logProfileService("info", "ensureProfile.fallback.default-profile", {
           userId,
           reason: "anonymous-profile-policy-error",
         });
-        return this.loadAnonymousProfileViaQuota(userId);
+        return this.buildAnonymousProfile(userId);
       }
       throw new Error(error.message);
     }
@@ -1950,11 +2319,11 @@ export class ProfileService implements IProfileService {
     }
 
     if (isAnonymousSession) {
-      logProfileService("info", "ensureProfile.fallback.usageQuota", {
+      logProfileService("info", "ensureProfile.fallback.default-profile", {
         userId,
         reason: "anonymous-profile-row-missing",
       });
-      return this.loadAnonymousProfileViaQuota(userId);
+      return this.buildAnonymousProfile(userId);
     }
 
     const { data: inserted, error: insertError } = await supabase
@@ -1988,43 +2357,32 @@ export class ProfileService implements IProfileService {
     );
   }
 
-  private async loadAnonymousProfileViaQuota(userId: string): Promise<UserProfile> {
-    const { data, error } = await invokeEdgeFunction<UsageQuotaResponse>("usage-quota", {
-      body: {},
-    });
-
-    if (error || !data) {
-      logProfileService("error", "ensureProfile.usageQuota.failed", {
-        userId,
-        errorMessage: getErrorMessage(error, "Could not hydrate anonymous profile from usage quota."),
-      });
-      throw new Error(getErrorMessage(error, "Could not hydrate anonymous profile from usage quota."));
-    }
-
-    logProfileService("info", "ensureProfile.usageQuota.success", {
-      userId,
-    });
-
+  private buildAnonymousProfile(userId: string): UserProfile {
     return {
       id: userId,
       role: "user",
       planTier: "free",
       dailyCount: 0,
       dailyLimit: 0,
-      dailyCharsUsed: data.charsUsedToday,
-      dailyCharLimit: data.baseCharLimit,
-      adRewardChars: data.adRewardChars,
+      dailyCharsUsed: 0,
+      dailyCharLimit: 0,
+      adRewardChars: 0,
       adRewardCounter: 0,
       lastResetAt: null,
       createdAt: null,
       updatedAt: null,
+      trialGenerationsRemaining: 0,
+      creditBalance: 0,
+      isPremium: false,
+      premiumExpiresAt: null,
+      rewardedGrantCount: 0,
       quota: {
-        charsUsedToday: data.charsUsedToday,
-        baseCharLimit: data.baseCharLimit,
-        adRewardChars: data.adRewardChars,
-        totalBudgetChars: data.totalBudgetChars,
-        remainingChars: data.remainingChars,
-        resetAt: data.resetAt,
+        charsUsedToday: 0,
+        baseCharLimit: 0,
+        adRewardChars: 0,
+        totalBudgetChars: 0,
+        remainingChars: 0,
+        resetAt: null,
       },
       libraryItemCount: 0,
       totalDownloadsBytes: 0,
@@ -2136,6 +2494,8 @@ export class LibraryService implements ILibraryService {
     }
   }
 }
+
+export const audioService = new AudioService();
 
 const supportedVoices: VoiceId[] = ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"];
 

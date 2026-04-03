@@ -1,7 +1,7 @@
+import { normalizeRedditPostId, normalizeSubredditLabel } from "@/src/utils/reddit-normalization";
+
 const REDDIT_HOSTS = new Set(["reddit.com", "www.reddit.com", "old.reddit.com", "m.reddit.com", "new.reddit.com"]);
 const REDDIT_SHORT_HOSTS = new Set(["redd.it", "www.redd.it"]);
-const POST_ID_PATTERN = /^[a-z0-9]{3,32}$/i;
-const SUBREDDIT_PATTERN = /^[a-z0-9_]{2,32}$/i;
 
 export interface NormalizedRedditUrl {
   canonicalUrl: string;
@@ -38,32 +38,16 @@ function toPathSegments(pathname: string): string[] {
 }
 
 function normalizePostIdToken(token: string): string | null {
-  const trimmed = token.trim();
-  if (/\s/.test(trimmed)) {
-    return null;
-  }
-
-  const cleaned = trimmed.replace(/^t3_/i, "");
-  if (!/^[a-zA-Z0-9]+$/.test(cleaned)) {
-    return null;
-  }
-
-  if (!POST_ID_PATTERN.test(cleaned)) {
-    return null;
-  }
-  return cleaned; // Preserve case for share IDs and consistency
+  return normalizeRedditPostId(token);
 }
 
 function normalizeSubredditToken(token: string): string | null {
-  const cleaned = token.trim().replace(/^r\//i, "");
-  if (!/^[a-zA-Z0-9_]+$/.test(cleaned)) {
+  const normalizedLabel = normalizeSubredditLabel(token);
+  if (!normalizedLabel) {
     return null;
   }
 
-  if (!SUBREDDIT_PATTERN.test(cleaned)) {
-    return null;
-  }
-  return cleaned.toLowerCase();
+  return normalizedLabel.slice(2);
 }
 
 function parseRedditPath(pathSegments: string[]): ParsedPath {

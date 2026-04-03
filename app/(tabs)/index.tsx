@@ -1,5 +1,6 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { Directory, File, Paths } from "expo-file-system";
 import {
   ActivityIndicator,
   Alert,
@@ -15,6 +16,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlbumCard } from "@/src/components/ui/AlbumCard";
+import { Banner } from "@/src/components/ui/Banner";
 import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { SectionHeader } from "@/src/components/ui/SectionHeader";
 import { TrackRow } from "@/src/components/ui/TrackRow";
@@ -23,18 +25,18 @@ import { useLibrary, useSaveToLibrary } from "@/src/features/library";
 import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { DEFAULT_CLIENT_CONFIG_TOGGLES, readClientConfigToggles, type ClientConfigToggles } from "@/src/config";
-import { AudioService, subredditIconService } from "@/src/services";
+import { audioService, subredditIconService } from "@/src/services";
 import { showRewardedAd } from "@/src/services/monetization";
-import { useAudioStore, useUserStore } from "@/src/store";
+import { useAudioStore, useUserStore, useSystemStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type {
   Episode,
   GenerateAudioRequest,
+  SearchStoryResponse,
   ProblemDetails,
   SearchSortMode,
   SearchStoryRequest,
   SearchStoryCandidate,
-  SearchStoryResponse,
   GenerationJobListItem,
   GenerationMode,
   VoiceId,
@@ -42,21 +44,23 @@ import type {
 import { normalizeRedditUrl } from "@/src/utils";
 import { createClientLogger } from "@/src/utils/client-logger";
 
-const audioService = new AudioService();
 const logger = createClientLogger("home-screen");
 const SEARCH_MIN_QUERY_LENGTH = 3;
+const SEARCH_DAILY_LIMIT = 50;
 const SEARCH_CACHE_TTL_MS = 45_000;
 const SEARCH_CACHE_MAX_ENTRIES = 24;
 const GENERATION_REWARD_FALLBACK_CHARS = 5000;
 const GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS = 5000;
 export const HOME_AUTO_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
-type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/hot-stories" | "/player";
+type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/hot-stories" | "/player" | "/(modals)/paywall";
+const PAYWALL_ROUTE: HomeRoute = "/(modals)/paywall";
 
 interface StoryCard {
   id: string;
   title: string;
   subtitle: string;
   subredditIconUrl: string;
+  episode: Episode | null;
 }
 
 interface SearchFilters {
@@ -70,6 +74,11 @@ interface SearchUiState {
   ready: boolean;
   error: ProblemDetails | null;
   requestId: string | null;
+}
+
+interface LocalSearchQuotaState {
+  dayKey: string;
+  used: number;
 }
 
 interface SearchCacheEntry {
@@ -130,6 +139,71 @@ function toResetLabel(resetAt: string | null): string {
   });
 }
 
+function toUtcDayKey(date: Date = new Date()): string {
+  return date.toISOString().slice(0, 10);
+}
+
+function createSearchQuotaFile(): File {
+  const quotaDirectory = new Directory(Paths.document, "parsecast");
+  if (!quotaDirectory.exists) {
+    quotaDirectory.create({
+      intermediates: true,
+      idempotent: true,
+    });
+  }
+
+  return new File(quotaDirectory, "search-quota.json");
+}
+
+async function readLocalSearchQuotaState(): Promise<LocalSearchQuotaState> {
+  const dayKey = toUtcDayKey();
+  const file = createSearchQuotaFile();
+  if (!file.exists) {
+    return { dayKey, used: 0 };
+  }
+
+  try {
+    const raw = await file.text();
+    const parsed = JSON.parse(raw) as Partial<LocalSearchQuotaState>;
+    const parsedDayKey = typeof parsed.dayKey === "string" && parsed.dayKey.length > 0 ? parsed.dayKey : dayKey;
+    const parsedUsed = typeof parsed.used === "number" && Number.isFinite(parsed.used) ? Math.max(0, Math.floor(parsed.used)) : 0;
+
+    if (parsedDayKey !== dayKey) {
+      return { dayKey, used: 0 };
+    }
+
+    return {
+      dayKey: parsedDayKey,
+      used: Math.min(parsedUsed, SEARCH_DAILY_LIMIT),
+    };
+  } catch {
+    return { dayKey, used: 0 };
+  }
+}
+
+async function writeLocalSearchQuotaState(nextState: LocalSearchQuotaState): Promise<void> {
+  const file = createSearchQuotaFile();
+  file.create({
+    intermediates: true,
+    overwrite: true,
+  });
+  file.write(JSON.stringify(nextState));
+}
+
+async function consumeLocalSearchQuota(): Promise<LocalSearchQuotaState | null> {
+  const current = await readLocalSearchQuotaState();
+  if (current.used >= SEARCH_DAILY_LIMIT) {
+    return null;
+  }
+
+  const nextState = {
+    dayKey: current.dayKey,
+    used: current.used + 1,
+  };
+  await writeLocalSearchQuotaState(nextState);
+  return nextState;
+}
+
 function resolveGreetingByLocalHour(date: Date = new Date()): string {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) {
@@ -187,8 +261,7 @@ function resolveSearchErrorMessage(problem: ProblemDetails | null): string | nul
   }
 
   if (problem.limitKind === "quota") {
-    const resetAt = problem.resetAt ? toResetLabel(problem.resetAt) : "later";
-    return `Daily search limit reached. Quota resets at ${resetAt}.`;
+    return problem.detail ?? "Daily search limit reached.";
   }
 
   return problem.detail ?? problem.title;
@@ -200,7 +273,7 @@ function resolveSearchActionMessage(problem: ProblemDetails | null): string | nu
   }
 
   if (problem.limitKind === "quota") {
-    return "You can refresh quota now, then retry once the reset time passes. Pro plans have higher limits in Settings.";
+    return "Search quota is client-managed. Retry after the daily reset.";
   }
 
   if (problem.limitKind === "abuse") {
@@ -250,7 +323,27 @@ function navigateWithLogging(route: HomeRoute, source: string): void {
     source,
     targetRoute: route,
   });
-  router.push(route);
+  router.push(route as never);
+}
+
+function isEntitlementPaywallProblem(problem: ProblemDetails | null): boolean {
+  if (!problem || problem.status !== 402) {
+    return false;
+  }
+
+  const reason = problem.entitlement?.reason;
+  if (reason === "no_trial" || reason === "no_credits" || reason === "not_premium") {
+    return true;
+  }
+
+  const normalizedMessage = `${problem.title} ${problem.detail ?? ""} ${problem.type}`.toLowerCase();
+  return (
+    normalizedMessage.includes("premium") ||
+    normalizedMessage.includes("credit") ||
+    normalizedMessage.includes("trial") ||
+    normalizedMessage.includes("entitlement") ||
+    normalizedMessage.includes("paywall")
+  );
 }
 
 export default function HomeScreen() {
@@ -276,7 +369,7 @@ export default function HomeScreen() {
     sort: "best",
   });
   const [searchResults, setSearchResults] = useState<SearchStoryCandidate[]>([]);
-  const [searchQuota, setSearchQuota] = useState<SearchStoryResponse["quota"] | null>(null);
+  const [searchUsedToday, setSearchUsedToday] = useState(0);
   const [searchState, setSearchState] = useState<SearchUiState>({
     loading: false,
     ready: false,
@@ -284,22 +377,30 @@ export default function HomeScreen() {
     requestId: null,
   });
   const [searchValidationMessage, setSearchValidationMessage] = useState<string | null>(null);
-  const [searchQuotaErrorMessage, setSearchQuotaErrorMessage] = useState<string | null>(null);
   const searchCacheRef = useRef<Map<string, SearchCacheEntry>>(new Map());
   const latestSearchRequestRef = useRef<string | null>(null);
   const lastAutoRefreshAtRef = useRef<number | null>(null);
   const pendingNotificationsRef = useRef<Map<string, JobNotificationTracker>>(new Map());
   const latestJobsPollRef = useRef<string | null>(null);
+  const lastPaywallProblemRef = useRef<string | null>(null);
 
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const bannerMessage = useUserStore((state) => state.safetyToggles.bannerMessage);
+  const bannerType = useUserStore((state) => state.safetyToggles.bannerType);
+  const isGenerationLocked = useSystemStore((state) => state.isGenerationLocked);
+  const lockdownReason = useSystemStore((state) => state.lockdownReason);
+  const setGenerationLockdown = useSystemStore((state) => state.setGenerationLockdown);
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const navigateToAccountFlow = useCallback(() => {
     navigateWithLogging(accountRoute, "home.auth-cta");
   }, [accountRoute]);
+  const openPaywall = useCallback((source: string) => {
+    navigateWithLogging(PAYWALL_ROUTE, source);
+  }, []);
 
   const { loading, problem, statusMessage, generate } = useGenerateAudio();
   const { episodes, loading: libraryLoading, refresh: refreshLibrary } = useLibrary();
@@ -313,7 +414,15 @@ export default function HomeScreen() {
   const activeErrorMessage = errorMessage ?? saveError ?? (rewardMessage ? null : problem?.detail ?? null);
   const searchErrorMessage = resolveSearchErrorMessage(searchState.error);
   const searchActionMessage = resolveSearchActionMessage(searchState.error);
-  const activeSearchQuota = searchQuota;
+  const activeSearchQuota = useMemo(
+    () => ({
+      usedToday: searchUsedToday,
+      dailyLimit: SEARCH_DAILY_LIMIT,
+      remaining: Math.max(0, SEARCH_DAILY_LIMIT - searchUsedToday),
+      resetAt: `${toUtcDayKey(new Date(Date.now() + 24 * 60 * 60 * 1000))}T00:00:00.000Z`,
+    }),
+    [searchUsedToday]
+  );
   const greetingMessage = resolveGreetingByLocalHour();
   const normalizedSearchSubreddit = normalizeSearchSubreddit(searchFilters.subreddit);
   const canSearchStories = !searchState.loading && clientToggles.storyIntakeSearchEnabled;
@@ -327,6 +436,39 @@ export default function HomeScreen() {
   );
   const isProUser = profile?.planTier === "pro";
   const podcastLocked = generationMode === "podcast" && !isProUser && !podcastUnlockActive;
+
+  useEffect(() => {
+    if (!problem) {
+      lastPaywallProblemRef.current = null;
+      return;
+    }
+
+    if (!isEntitlementPaywallProblem(problem)) {
+      return;
+    }
+
+    const problemKey = `${problem.type}:${problem.status}:${problem.entitlement?.reason ?? "none"}:${problem.detail ?? ""}`;
+    if (lastPaywallProblemRef.current === problemKey) {
+      return;
+    }
+
+    lastPaywallProblemRef.current = problemKey;
+    openPaywall("home.generate.entitlement-denied");
+  }, [openPaywall, problem]);
+
+  const handleGenerationModeSelection = useCallback(
+    (nextMode: GenerationMode) => {
+      if (nextMode === "podcast" && !isProUser && !podcastUnlockActive) {
+        setErrorMessage("Podcast Mode requires Premium access. Choose a plan to continue.");
+        openPaywall("home.mode-toggle.podcast");
+        return;
+      }
+
+      setGenerationMode(nextMode);
+      setErrorMessage(null);
+    },
+    [isProUser, openPaywall, podcastUnlockActive]
+  );
 
   const fetchClientConfig = useCallback(async () => {
     const result = await audioService.getClientConfig();
@@ -342,6 +484,23 @@ export default function HomeScreen() {
     setClientToggles(readClientConfigToggles(configMap));
   }, []);
 
+  const checkLockdownStatus = useCallback(async () => {
+    const result = await audioService.getLockdownStatus();
+    if (result.error) {
+      return;
+    }
+
+    const { isLocked, reason } = result.data;
+    if (isLocked) {
+      setGenerationLockdown(true, reason);
+      logger.warn("generation.lockdown.active", {
+        reason: reason ?? "no-reason-provided",
+      });
+    } else {
+      setGenerationLockdown(false);
+    }
+  }, [setGenerationLockdown]);
+
   const fetchHotStories = useCallback(async () => {
     setIsRefreshingStories(true);
     try {
@@ -356,6 +515,27 @@ export default function HomeScreen() {
           title: truncateTitle(pick.title),
           subtitle: trimSubredditLabel(pick.subreddit),
           subredditIconUrl: await subredditIconService.getIconUrl(pick.subreddit),
+          episode: pick.audioUrl
+            ? {
+                id: pick.episodeId ?? `hot-${pick.rank}-${pick.redditUrlHash ?? pick.title}`,
+                redditUrl: pick.redditUrl ?? "",
+                redditUrlHash: pick.redditUrlHash ?? "",
+                subreddit: pick.subreddit,
+                title: pick.title,
+                sourcePostId: pick.sourcePostId,
+                sourceAuthor: pick.sourceAuthor,
+                audioUrl: pick.audioUrl,
+                audioMimeType: pick.audioMimeType ?? "audio/wav",
+                durationSeconds: pick.durationSeconds,
+                voiceId: pick.voiceId ?? "Puck",
+                generationMode: pick.generationMode,
+                podcastHostVoiceId: pick.podcastHostVoiceId,
+                podcastGuestVoiceId: pick.podcastGuestVoiceId,
+                generationModel: pick.generationModel ?? "unknown",
+                generationPromptVersion: pick.generationPromptVersion ?? "unknown",
+                createdAt: pick.createdAt,
+              }
+            : null,
         }))
       );
       setHotStories(mapped);
@@ -364,20 +544,13 @@ export default function HomeScreen() {
     }
   }, []);
 
-  const refreshSearchQuota = useCallback(async () => {
+  const refreshLocalSearchQuota = useCallback(async () => {
     if (!clientToggles.storyIntakeSearchEnabled) {
       return;
     }
 
-    setSearchQuotaErrorMessage(null);
-    const result = await audioService.getSearchQuota();
-    if (result.error) {
-      setSearchQuotaErrorMessage(result.error.detail ?? result.error.title);
-      return;
-    }
-
-    setSearchQuota(result.data.quota);
-    setSearchQuotaErrorMessage(null);
+    const localQuota = await readLocalSearchQuotaState();
+    setSearchUsedToday(localQuota.used);
   }, [clientToggles.storyIntakeSearchEnabled]);
 
   useFocusEffect(
@@ -391,16 +564,16 @@ export default function HomeScreen() {
       void refreshLibrary();
       void fetchHotStories();
       void fetchClientConfig();
-      void refreshSearchQuota();
-    }, [fetchClientConfig, fetchHotStories, refreshLibrary, refreshSearchQuota])
+      void checkLockdownStatus();
+      void refreshLocalSearchQuota();
+    }, [checkLockdownStatus, fetchClientConfig, fetchHotStories, refreshLibrary, refreshLocalSearchQuota])
   );
 
   useEffect(() => {
     if (!clientToggles.storyIntakeSearchEnabled) {
       setSearchResults([]);
-      setSearchQuota(null);
+      setSearchUsedToday(0);
       setSearchValidationMessage(null);
-      setSearchQuotaErrorMessage(null);
       setSearchState({
         loading: false,
         ready: false,
@@ -412,8 +585,8 @@ export default function HomeScreen() {
       return;
     }
 
-    void refreshSearchQuota();
-  }, [clientToggles.storyIntakeSearchEnabled, refreshSearchQuota]);
+    void refreshLocalSearchQuota();
+  }, [clientToggles.storyIntakeSearchEnabled, refreshLocalSearchQuota]);
 
   useEffect(() => {
     let cancelled = false;
@@ -508,8 +681,6 @@ export default function HomeScreen() {
         searchCacheRef.current.delete(cacheKey);
         searchCacheRef.current.set(cacheKey, cachedEntry);
         setSearchResults(cachedEntry.response.candidates);
-        setSearchQuota(cachedEntry.response.quota);
-        setSearchQuotaErrorMessage(null);
         setSearchState({
           loading: false,
           ready: true,
@@ -525,6 +696,25 @@ export default function HomeScreen() {
 
       const requestId = buildSearchRequestId();
       latestSearchRequestRef.current = requestId;
+
+      const consumedQuota = await consumeLocalSearchQuota();
+      if (!consumedQuota) {
+        setSearchState({
+          loading: false,
+          ready: true,
+          error: {
+            type: "urn:parsecast:problems:search-quota-reached",
+            title: "Daily search limit reached",
+            status: 429,
+            detail: `You've used all ${SEARCH_DAILY_LIMIT} searches for today. Try again tomorrow.`,
+            limitKind: "quota",
+          },
+          requestId,
+        });
+        setSearchUsedToday(SEARCH_DAILY_LIMIT);
+        return;
+      }
+      setSearchUsedToday(consumedQuota.used);
 
       setSearchState((current) => ({
         ...current,
@@ -553,16 +743,11 @@ export default function HomeScreen() {
           error: result.error,
           requestId,
         });
-        if (result.error.status === 429) {
-          void refreshSearchQuota();
-        }
         return;
       }
 
       writeSearchCache(searchCacheRef.current, cacheKey, result.data);
       setSearchResults(result.data.candidates);
-      setSearchQuota(result.data.quota);
-      setSearchQuotaErrorMessage(null);
       setSearchState({
         loading: false,
         ready: true,
@@ -570,7 +755,7 @@ export default function HomeScreen() {
         requestId: result.data.requestId,
       });
     },
-    [refreshSearchQuota]
+    []
   );
 
   const handleSearchStories = useCallback(() => {
@@ -756,6 +941,14 @@ export default function HomeScreen() {
       return;
     }
 
+    if (isGenerationLocked) {
+      const message = lockdownReason
+        ? `Audio generation is temporarily paused. ${lockdownReason}`
+        : "Audio generation is temporarily paused. Please try again later.";
+      setErrorMessage(message);
+      return;
+    }
+
     try {
       normalizeRedditUrl(trimmedUrl);
     } catch (error) {
@@ -765,6 +958,11 @@ export default function HomeScreen() {
 
     if (generationMode === "podcast" && podcastHostVoice === podcastGuestVoice) {
       setErrorMessage("Choose different voices for host and guest.");
+      return;
+    }
+
+    if (generationMode === "podcast" && podcastLocked) {
+      openPaywall("home.generate.podcast-locked");
       return;
     }
 
@@ -790,6 +988,9 @@ export default function HomeScreen() {
   }, [
     generate,
     generationMode,
+    isGenerationLocked,
+    lockdownReason,
+    openPaywall,
     podcastGuestVoice,
     podcastHostVoice,
     podcastLocked,
@@ -823,8 +1024,21 @@ export default function HomeScreen() {
         return;
       }
 
+      if (isGenerationLocked) {
+        const message = lockdownReason
+          ? `Audio generation is temporarily paused. ${lockdownReason}`
+          : "Audio generation is temporarily paused. Please try again later.";
+        setErrorMessage(message);
+        return;
+      }
+
       if (generationMode === "podcast" && podcastHostVoice === podcastGuestVoice) {
         setErrorMessage("Choose different voices for host and guest.");
+        return;
+      }
+
+      if (generationMode === "podcast" && podcastLocked) {
+        openPaywall("home.search-generate.podcast-locked");
         return;
       }
 
@@ -848,6 +1062,9 @@ export default function HomeScreen() {
     [
       generate,
       generationMode,
+      isGenerationLocked,
+      lockdownReason,
+      openPaywall,
       podcastGuestVoice,
       podcastHostVoice,
       podcastLocked,
@@ -881,7 +1098,12 @@ export default function HomeScreen() {
               imageUrl={story.subredditIconUrl}
               size={128}
               onPress={() => {
-                navigateWithLogging("/(tabs)/hot-stories", "home.hot-stories.card");
+                if (!story.episode) {
+                  navigateWithLogging("/(tabs)/hot-stories", "home.hot-stories.card.fallback");
+                  return;
+                }
+                setCurrentEpisode(story.episode);
+                navigateWithLogging("/player", "home.hot-stories.card.play");
               }}
             />
           ))
@@ -912,6 +1134,10 @@ export default function HomeScreen() {
           </View>
         </View>
 
+        {bannerMessage && bannerType ? (
+          <Banner message={bannerMessage} type={bannerType} />
+        ) : null}
+
         {isAnonymous ? (
           <View style={styles.authCtaSection}>
             <Text style={styles.authCtaTitle}>Sign in to keep your stories synced</Text>
@@ -937,8 +1163,7 @@ export default function HomeScreen() {
                   key={option.value}
                   style={[styles.modeToggleButton, active ? styles.modeToggleButtonActive : null]}
                   onPress={() => {
-                    setGenerationMode(option.value);
-                    setErrorMessage(null);
+                    handleGenerationModeSelection(option.value);
                   }}
                 >
                   <Text style={[styles.modeToggleLabel, active ? styles.modeToggleLabelActive : null]}>{option.label}</Text>
@@ -1006,6 +1231,14 @@ export default function HomeScreen() {
                     ) : (
                       <Text style={styles.podcastUnlockButtonLabel}>Watch ad to unlock Podcast Mode</Text>
                     )}
+                  </Pressable>
+                  <Pressable
+                    style={styles.podcastUpgradeButton}
+                    onPress={() => {
+                      openPaywall("home.podcast-lock.go-premium");
+                    }}
+                  >
+                    <Text style={styles.podcastUpgradeButtonLabel}>Go Premium</Text>
                   </Pressable>
                 </View>
               ) : (
@@ -1193,9 +1426,8 @@ export default function HomeScreen() {
               <Text style={styles.quotaBody}>
                 {activeSearchQuota
                   ? `Remaining ${activeSearchQuota.remaining} / ${activeSearchQuota.dailyLimit} · resets ${toResetLabel(activeSearchQuota.resetAt)}`
-                  : "Quota unavailable right now. Refresh quota and try again."}
+                  : "Quota unavailable right now."}
               </Text>
-              {searchQuotaErrorMessage ? <Text style={styles.quotaErrorText}>{searchQuotaErrorMessage}</Text> : null}
             </View>
 
             {searchValidationMessage ? <Text style={styles.errorText}>{searchValidationMessage}</Text> : null}
@@ -1601,6 +1833,23 @@ const createStyles = (palette: AppPalette) =>
       textAlign: "center",
       textTransform: "uppercase",
     },
+    podcastUpgradeButton: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      justifyContent: "center",
+      marginTop: spacing.xs,
+      minHeight: 34,
+      paddingHorizontal: spacing.sm,
+    },
+    podcastUpgradeButtonLabel: {
+      color: palette.textPrimary,
+      fontSize: 11,
+      fontWeight: "800",
+      textAlign: "center",
+      textTransform: "uppercase",
+    },
     podcastUnlockedText: {
       color: palette.success,
       fontSize: 12,
@@ -1820,11 +2069,6 @@ const createStyles = (palette: AppPalette) =>
     },
     quotaBody: {
       color: palette.textSecondary,
-      fontSize: 12,
-      marginTop: spacing.xxs,
-    },
-    quotaErrorText: {
-      color: palette.danger,
       fontSize: 12,
       marginTop: spacing.xxs,
     },

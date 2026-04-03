@@ -12,9 +12,9 @@ Use this skill when asked to build or extend ThreadCast features described in `s
 Deliver production-grade, strict-TypeScript implementation of ThreadCast: Reddit URL in -> cache-aware Supabase pipeline -> Gemini-generated narrated audio -> mobile playback and library UX.
 
 ## Required Stack
-- Expo SDK 51+, Expo Router, TypeScript strict mode
+- Expo SDK 55, Expo Router, TypeScript strict mode
 - Zustand
-- `expo-av`
+- `expo-audio`
 - Supabase (`@supabase/supabase-js`, Postgres, Storage, Edge Functions)
 - Gemini API (single-call rewrite + audio output)
 - RevenueCat + AdMob

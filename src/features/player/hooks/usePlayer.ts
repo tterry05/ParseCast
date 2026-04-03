@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { AudioService } from "@/src/services";
+import { audioService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { PlaybackAdEventRequest, PrerollAdCreative } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -16,7 +16,6 @@ const MAX_PREROLL_TIMEOUT_MS = 15000;
 const AD_PLAYBACK_TIMEOUT_BUFFER_MS = 3000;
 const AD_PLAYBACK_MAX_TIMEOUT_MS = 45000;
 
-const audioService = new AudioService();
 const logger = createClientLogger("player-hook");
 
 interface LoadedExpoAudioModule {

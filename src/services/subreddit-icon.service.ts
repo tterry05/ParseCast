@@ -1,3 +1,5 @@
+import { normalizeSubredditName } from "@/src/utils/reddit-normalization";
+
 const DEFAULT_SUBREDDIT_ICON = "https://www.redditstatic.com/avatars/defaults/v2/avatar_default_7.png";
 const CACHE_TTL_MS = 1000 * 60 * 60 * 12;
 
@@ -11,15 +13,6 @@ interface SubredditAboutPayload {
 interface CachedIconEntry {
   iconUrl: string;
   fetchedAt: number;
-}
-
-function normalizeSubredditName(subreddit: string): string {
-  const trimmed = subreddit.trim();
-  if (trimmed.startsWith("r/")) {
-    return trimmed.slice(2).toLowerCase();
-  }
-
-  return trimmed.toLowerCase();
 }
 
 function sanitizeIconUrl(value: string | null | undefined): string | null {

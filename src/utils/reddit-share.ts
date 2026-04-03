@@ -1,4 +1,5 @@
 import { normalizeRedditUrl } from "@/src/utils/reddit-url";
+import { normalizeRedditPostId, normalizeSubredditLabel } from "@/src/utils/reddit-normalization";
 
 const REDDIT_COMMENTS_URL_PATTERN = /https:\/\/www\.reddit\.com\/(?:r\/[a-z0-9_]+\/)?comments\/[a-z0-9]+\/?/i;
 const ESCAPED_REDDIT_COMMENTS_URL_PATTERN =
@@ -7,32 +8,6 @@ const DEFAULT_USER_AGENT = "ParseCast/1.0";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
-}
-
-function normalizeSubredditLabel(raw: string | null): string | null {
-  if (!raw) {
-    return null;
-  }
-
-  const cleaned = raw.trim().replace(/^r\//i, "");
-  if (!/^[a-z0-9_]{2,32}$/i.test(cleaned)) {
-    return null;
-  }
-
-  return `r/${cleaned.toLowerCase()}`;
-}
-
-function normalizeSourcePostId(raw: string | null): string | null {
-  if (!raw) {
-    return null;
-  }
-
-  const cleaned = raw.trim().replace(/^t3_/i, "");
-  if (!/^[a-z0-9]{3,32}$/i.test(cleaned)) {
-    return null;
-  }
-
-  return cleaned;
 }
 
 function normalizeCanonicalPostUrlCandidate(rawUrl: string): string | null {
@@ -107,7 +82,7 @@ function extractCanonicalPostUrlFromInfoPayload(payload: unknown): string | null
       }
     }
 
-    const sourcePostId = normalizeSourcePostId(typeof child.data.id === "string" ? child.data.id : null);
+    const sourcePostId = normalizeRedditPostId(typeof child.data.id === "string" ? child.data.id : null);
     if (!sourcePostId) {
       continue;
     }

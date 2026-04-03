@@ -3,7 +3,7 @@ import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch }
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 
 function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
-  return {
+  const baseCard: HotStoryCardModel = {
     key: "1",
     rank: 1,
     title: "Story",
@@ -22,6 +22,14 @@ function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
     sourceAuthor: "alice",
     sourcePostId: "abc123",
     iconUrl: null,
+    audioUrl: "https://example.com/audio.wav",
+    generationMode: "narration",
+    podcastHostVoiceId: null,
+    podcastGuestVoiceId: null,
+  };
+
+  return {
+    ...baseCard,
     ...overrides,
   };
 }

@@ -156,12 +156,15 @@ const DEFAULT_GEMINI_TEXT_MODEL_POOL = [
   "gemini-2.5-flash",
   "gemini-2.5-flash-lite",
 ];
-const DEFAULT_GEMINI_TTS_MODEL_POOL = ["gemini-2.5-flash-preview-tts", "gemini-2.5-pro-preview-tts"];
+const DEFAULT_GEMINI_TTS_MODEL_POOL = [
+  "gemini-2.5-flash-preview-tts",
+  "gemini-2.5-pro-preview-tts",
+];
 const DEFAULT_GEMINI_TEXT_RPM_LIMIT = 5;
 const DEFAULT_GEMINI_TEXT_TPM_LIMIT = 250000;
 const DEFAULT_GEMINI_TTS_RPM_LIMIT = 3;
 const DEFAULT_GEMINI_TTS_TPM_LIMIT = 10000;
-const DEFAULT_VOICE_ID = "Puck";
+const DEFAULT_VOICE_ID = "Sulafat";
 const DEFAULT_PROMPT_VERSION = "v2";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
 const HASH_LOOKUP_BATCH_SIZE = 200;
@@ -185,7 +188,7 @@ const SUBREDDIT_ALIASES: Record<string, string> = {
   relationship_advice: "relationship_advice",
   "relationship-advice": "relationship_advice",
   offmychest: "offmychest",
-  "off_my_chest": "offmychest",
+  off_my_chest: "offmychest",
 };
 
 function isErrnoCode(error: unknown, code: string): boolean {
@@ -198,7 +201,8 @@ function isErrnoCode(error: unknown, code: string): boolean {
 }
 
 function loadEnvFileIfPresent(path: string): void {
-  const loadEnvFile = (process as { loadEnvFile?: (path?: string) => void }).loadEnvFile;
+  const loadEnvFile = (process as { loadEnvFile?: (path?: string) => void })
+    .loadEnvFile;
   if (!loadEnvFile) {
     return;
   }
@@ -234,10 +238,16 @@ function requireFirstEnv(names: readonly string[]): string {
       return value;
     }
   }
-  throw new Error(`Missing required environment variable. Set one of: ${names.join(", ")}`);
+  throw new Error(
+    `Missing required environment variable. Set one of: ${names.join(", ")}`,
+  );
 }
 
-function parsePositiveInt(value: string | undefined, fallback: number, name: string): number {
+function parsePositiveInt(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+): number {
   if (!value || value.trim().length === 0) {
     return fallback;
   }
@@ -250,7 +260,12 @@ function parsePositiveInt(value: string | undefined, fallback: number, name: str
   return parsed;
 }
 
-function parseMinimumInt(value: string | undefined, fallback: number, minimum: number, name: string): number {
+function parseMinimumInt(
+  value: string | undefined,
+  fallback: number,
+  minimum: number,
+  name: string,
+): number {
   const parsed = parsePositiveInt(value, fallback, name);
   if (parsed < minimum) {
     throw new Error(`${name} must be >= ${minimum}. Received: ${value}`);
@@ -276,7 +291,12 @@ function parseBoolean(value: string | undefined, fallback: boolean): boolean {
 
 function parseListingSort(value: string | undefined): ListingSort {
   const normalized = value?.trim().toLowerCase();
-  if (normalized === "hot" || normalized === "new" || normalized === "top" || normalized === "rising") {
+  if (
+    normalized === "hot" ||
+    normalized === "new" ||
+    normalized === "top" ||
+    normalized === "rising"
+  ) {
     return normalized;
   }
   return "hot";
@@ -299,7 +319,11 @@ function parseListingTimeRange(value: string | undefined): ListingTimeRange {
 
 function parseStorageTier(value: string | undefined): StorageTier {
   const normalized = value?.trim().toLowerCase();
-  if (normalized === "hot" || normalized === "warm" || normalized === "archive") {
+  if (
+    normalized === "hot" ||
+    normalized === "warm" ||
+    normalized === "archive"
+  ) {
     return normalized;
   }
   return "hot";
@@ -315,13 +339,18 @@ function parseSubreddits(value: string | undefined): string[] {
     .filter((item) => /^[a-z0-9_]{2,32}$/i.test(item));
 
   if (subreddits.length === 0) {
-    throw new Error("No valid subreddits found. Set DAILY_SEED_SUBREDDITS to a comma-separated list.");
+    throw new Error(
+      "No valid subreddits found. Set DAILY_SEED_SUBREDDITS to a comma-separated list.",
+    );
   }
 
   return [...new Set(subreddits)];
 }
 
-function normalizeGeminiModelId(value: string | undefined, fallback: string): string {
+function normalizeGeminiModelId(
+  value: string | undefined,
+  fallback: string,
+): string {
   const trimmed = value?.trim();
   if (!trimmed) {
     return fallback;
@@ -332,7 +361,10 @@ function normalizeGeminiModelId(value: string | undefined, fallback: string): st
   return alias ?? normalized;
 }
 
-function parseGeminiModelPool(value: string | undefined, defaults: readonly string[]): string[] {
+function parseGeminiModelPool(
+  value: string | undefined,
+  defaults: readonly string[],
+): string[] {
   const source = value?.trim().length ? value : defaults.join(",");
   const models = source
     .split(",")
@@ -347,7 +379,11 @@ function parseGeminiModelPool(value: string | undefined, defaults: readonly stri
   return [...new Set(models)];
 }
 
-function parseTokenLimit(value: string | undefined, fallback: number, name: string): number {
+function parseTokenLimit(
+  value: string | undefined,
+  fallback: number,
+  name: string,
+): number {
   return parseMinimumInt(value, fallback, 1, name);
 }
 
@@ -356,39 +392,50 @@ function getScriptConfig(): ScriptConfig {
     process.env.DAILY_SEED_STORY_MIN_WORD_COUNT,
     DEFAULT_STORY_MIN_WORD_COUNT,
     100,
-    "DAILY_SEED_STORY_MIN_WORD_COUNT"
+    "DAILY_SEED_STORY_MIN_WORD_COUNT",
   );
   const storyMaxWordCount = parseMinimumInt(
     process.env.DAILY_SEED_STORY_MAX_WORD_COUNT,
     DEFAULT_STORY_MAX_WORD_COUNT,
     storyMinWordCount,
-    "DAILY_SEED_STORY_MAX_WORD_COUNT"
+    "DAILY_SEED_STORY_MAX_WORD_COUNT",
   );
 
   const geminiTextModels = parseGeminiModelPool(
     process.env.DAILY_SEED_GEMINI_TEXT_MODELS,
-    DEFAULT_GEMINI_TEXT_MODEL_POOL
+    DEFAULT_GEMINI_TEXT_MODEL_POOL,
   );
-  const geminiTtsModels = parseGeminiModelPool(process.env.DAILY_SEED_GEMINI_TTS_MODELS, DEFAULT_GEMINI_TTS_MODEL_POOL);
+  const geminiTtsModels = parseGeminiModelPool(
+    process.env.DAILY_SEED_GEMINI_TTS_MODELS,
+    DEFAULT_GEMINI_TTS_MODEL_POOL,
+  );
   const geminiTextModel = normalizeGeminiModelId(
     process.env.DAILY_SEED_GEMINI_TEXT_MODEL,
-    geminiTextModels[0] ?? DEFAULT_GEMINI_TEXT_MODEL
+    geminiTextModels[0] ?? DEFAULT_GEMINI_TEXT_MODEL,
   );
   const geminiTtsModel = normalizeGeminiModelId(
     process.env.DAILY_SEED_GEMINI_TTS_MODEL,
-    geminiTtsModels[0] ?? DEFAULT_GEMINI_TTS_MODEL
+    geminiTtsModels[0] ?? DEFAULT_GEMINI_TTS_MODEL,
   );
-  const normalizedTextModelPool = [geminiTextModel, ...geminiTextModels.filter((model) => model !== geminiTextModel)];
-  const normalizedTtsModelPool = [geminiTtsModel, ...geminiTtsModels.filter((model) => model !== geminiTtsModel)];
+  const normalizedTextModelPool = [
+    geminiTextModel,
+    ...geminiTextModels.filter((model) => model !== geminiTextModel),
+  ];
+  const normalizedTtsModelPool = [
+    geminiTtsModel,
+    ...geminiTtsModels.filter((model) => model !== geminiTtsModel),
+  ];
 
   return {
     geminiApiKey: requireEnv("GEMINI_FREE_KEY"),
     supabaseSecretKey: requireEnv("SUPABASE_SECRET_KEY"),
     supabaseUrl: requireFirstEnv(["SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL"]),
-    storageBucket: process.env.DAILY_SEED_STORAGE_BUCKET?.trim() || DEFAULT_STORAGE_BUCKET,
+    storageBucket:
+      process.env.DAILY_SEED_STORAGE_BUCKET?.trim() || DEFAULT_STORAGE_BUCKET,
     storageTier: parseStorageTier(process.env.DAILY_SEED_STORAGE_TIER),
     voiceId: process.env.DAILY_SEED_VOICE_ID?.trim() || DEFAULT_VOICE_ID,
-    promptVersion: process.env.DAILY_SEED_PROMPT_VERSION?.trim() || DEFAULT_PROMPT_VERSION,
+    promptVersion:
+      process.env.DAILY_SEED_PROMPT_VERSION?.trim() || DEFAULT_PROMPT_VERSION,
     geminiTextModel,
     geminiTtsModel,
     geminiTextModels: normalizedTextModelPool,
@@ -397,31 +444,35 @@ function getScriptConfig(): ScriptConfig {
       process.env.DAILY_SEED_GEMINI_TEXT_RPM_LIMIT,
       DEFAULT_GEMINI_TEXT_RPM_LIMIT,
       1,
-      "DAILY_SEED_GEMINI_TEXT_RPM_LIMIT"
+      "DAILY_SEED_GEMINI_TEXT_RPM_LIMIT",
     ),
     geminiTextTpmLimit: parseTokenLimit(
       process.env.DAILY_SEED_GEMINI_TEXT_TPM_LIMIT,
       DEFAULT_GEMINI_TEXT_TPM_LIMIT,
-      "DAILY_SEED_GEMINI_TEXT_TPM_LIMIT"
+      "DAILY_SEED_GEMINI_TEXT_TPM_LIMIT",
     ),
     geminiTtsRpmLimit: parseMinimumInt(
       process.env.DAILY_SEED_GEMINI_TTS_RPM_LIMIT,
       DEFAULT_GEMINI_TTS_RPM_LIMIT,
       1,
-      "DAILY_SEED_GEMINI_TTS_RPM_LIMIT"
+      "DAILY_SEED_GEMINI_TTS_RPM_LIMIT",
     ),
     geminiTtsTpmLimit: parseTokenLimit(
       process.env.DAILY_SEED_GEMINI_TTS_TPM_LIMIT,
       DEFAULT_GEMINI_TTS_TPM_LIMIT,
-      "DAILY_SEED_GEMINI_TTS_TPM_LIMIT"
+      "DAILY_SEED_GEMINI_TTS_TPM_LIMIT",
     ),
     subreddits: parseSubreddits(process.env.DAILY_SEED_SUBREDDITS),
     postsPerSubreddit: parsePositiveInt(
       process.env.DAILY_SEED_POSTS_PER_SUBREDDIT,
       DEFAULT_POSTS_PER_SUBREDDIT,
-      "DAILY_SEED_POSTS_PER_SUBREDDIT"
+      "DAILY_SEED_POSTS_PER_SUBREDDIT",
     ),
-    totalLimit: parsePositiveInt(process.env.DAILY_SEED_TOTAL_LIMIT, DEFAULT_TOTAL_LIMIT, "DAILY_SEED_TOTAL_LIMIT"),
+    totalLimit: parsePositiveInt(
+      process.env.DAILY_SEED_TOTAL_LIMIT,
+      DEFAULT_TOTAL_LIMIT,
+      "DAILY_SEED_TOTAL_LIMIT",
+    ),
     includeNsfw: parseBoolean(process.env.DAILY_SEED_INCLUDE_NSFW, false),
     listingSort: parseListingSort(process.env.DAILY_SEED_SORT),
     listingTimeRange: parseListingTimeRange(process.env.DAILY_SEED_TIME_RANGE),
@@ -432,9 +483,12 @@ function getScriptConfig(): ScriptConfig {
       process.env.DAILY_SEED_MIN_BODY_CHARACTERS,
       DEFAULT_MIN_BODY_CHARACTERS,
       1,
-      "DAILY_SEED_MIN_BODY_CHARACTERS"
+      "DAILY_SEED_MIN_BODY_CHARACTERS",
     ),
-    stopOnRateLimit: parseBoolean(process.env.DAILY_SEED_STOP_ON_RATE_LIMIT, true),
+    stopOnRateLimit: parseBoolean(
+      process.env.DAILY_SEED_STOP_ON_RATE_LIMIT,
+      true,
+    ),
   };
 }
 
@@ -442,17 +496,26 @@ function sha256Hex(input: string): string {
   return createHash("sha256").update(input).digest("hex");
 }
 
-function readStringField(payload: Record<string, unknown>, key: string): string | null {
+function readStringField(
+  payload: Record<string, unknown>,
+  key: string,
+): string | null {
   const value = payload[key];
   return typeof value === "string" ? value : null;
 }
 
-function readBooleanField(payload: Record<string, unknown>, key: string): boolean | null {
+function readBooleanField(
+  payload: Record<string, unknown>,
+  key: string,
+): boolean | null {
   const value = payload[key];
   return typeof value === "boolean" ? value : null;
 }
 
-function readNumberField(payload: Record<string, unknown>, key: string): number | null {
+function readNumberField(
+  payload: Record<string, unknown>,
+  key: string,
+): number | null {
   const value = payload[key];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -462,7 +525,10 @@ function normalizeSubredditLabel(raw: string | null): string | null {
     return null;
   }
 
-  const cleaned = raw.trim().replace(/^\/+|\/+$/g, "").replace(/^r\//i, "");
+  const cleaned = raw
+    .trim()
+    .replace(/^\/+|\/+$/g, "")
+    .replace(/^r\//i, "");
   if (!/^[a-z0-9_]{2,32}$/i.test(cleaned)) {
     return null;
   }
@@ -493,7 +559,11 @@ function resolveMediaType(params: {
   if (params.hasGallery) {
     return "gallery";
   }
-  if (params.hasVideo || normalizedHint === "hosted:video" || normalizedHint === "rich:video") {
+  if (
+    params.hasVideo ||
+    normalizedHint === "hosted:video" ||
+    normalizedHint === "rich:video"
+  ) {
     return "video";
   }
   if (params.hasImage || normalizedHint === "image") {
@@ -533,27 +603,44 @@ function extractRedditPostRecords(payload: unknown): Record<string, unknown>[] {
     .filter((item): item is Record<string, unknown> => Boolean(item));
 }
 
-function isStoryCandidate(post: Record<string, unknown>, config: ScriptConfig): boolean {
+function isStoryCandidate(
+  post: Record<string, unknown>,
+  config: ScriptConfig,
+): boolean {
   const selfText = readStringField(post, "selftext")?.trim() ?? "";
   if (selfText.length < config.minBodyCharacters) {
     return false;
   }
 
-  const postHint = readStringField(post, "post_hint")?.trim().toLowerCase() ?? null;
+  const postHint =
+    readStringField(post, "post_hint")?.trim().toLowerCase() ?? null;
   const domain = readStringField(post, "domain")?.trim().toLowerCase() ?? "";
-  if (postHint === "link" || postHint === "image" || postHint === "hosted:video" || postHint === "rich:video") {
+  if (
+    postHint === "link" ||
+    postHint === "image" ||
+    postHint === "hosted:video" ||
+    postHint === "rich:video"
+  ) {
     return false;
   }
   if (domain.endsWith("redd.it") || domain.endsWith("reddit.com")) {
     return true;
   }
 
-  const outboundUrl = readStringField(post, "url_overridden_by_dest")?.trim() || readStringField(post, "url")?.trim() || "";
+  const outboundUrl =
+    readStringField(post, "url_overridden_by_dest")?.trim() ||
+    readStringField(post, "url")?.trim() ||
+    "";
   return outboundUrl.length === 0 || outboundUrl.includes("reddit.com");
 }
 
-async function fetchSubredditCandidates(config: ScriptConfig, subreddit: string): Promise<RedditSeedCandidate[]> {
-  const listingUrl = new URL(`https://www.reddit.com/r/${subreddit}/${config.listingSort}.json`);
+async function fetchSubredditCandidates(
+  config: ScriptConfig,
+  subreddit: string,
+): Promise<RedditSeedCandidate[]> {
+  const listingUrl = new URL(
+    `https://www.reddit.com/r/${subreddit}/${config.listingSort}.json`,
+  );
   listingUrl.searchParams.set("limit", String(config.postsPerSubreddit));
   listingUrl.searchParams.set("raw_json", "1");
   if (config.listingSort === "top") {
@@ -568,7 +655,9 @@ async function fetchSubredditCandidates(config: ScriptConfig, subreddit: string)
   });
 
   if (!response.ok) {
-    throw new Error(`Reddit listing request failed (${response.status} ${response.statusText || "unknown"}).`);
+    throw new Error(
+      `Reddit listing request failed (${response.status} ${response.statusText || "unknown"}).`,
+    );
   }
 
   const payload = (await response.json()) as unknown;
@@ -588,7 +677,9 @@ async function fetchSubredditCandidates(config: ScriptConfig, subreddit: string)
 
     const permalink = readStringField(post, "permalink");
     const fallbackUrl = readStringField(post, "url");
-    const rawCanonicalInput = permalink ? `https://www.reddit.com${permalink}` : fallbackUrl;
+    const rawCanonicalInput = permalink
+      ? `https://www.reddit.com${permalink}`
+      : fallbackUrl;
     if (!rawCanonicalInput) {
       continue;
     }
@@ -613,23 +704,34 @@ async function fetchSubredditCandidates(config: ScriptConfig, subreddit: string)
 
     const selfText = readStringField(post, "selftext")?.trim() ?? "";
     const author = readStringField(post, "author")?.trim() || "unknown";
-    const sourcePostId = normalizeSourcePostId(readStringField(post, "id")) ?? normalizedPostId;
+    const sourcePostId =
+      normalizeSourcePostId(readStringField(post, "id")) ?? normalizedPostId;
     const subredditLabel =
-      normalizeSubredditLabel(readStringField(post, "subreddit_name_prefixed")) ??
+      normalizeSubredditLabel(
+        readStringField(post, "subreddit_name_prefixed"),
+      ) ??
       normalizeSubredditLabel(readStringField(post, "subreddit")) ??
       `r/${subreddit.toLowerCase()}`;
 
-    const postHint = readStringField(post, "post_hint")?.trim().toLowerCase() ?? null;
+    const postHint =
+      readStringField(post, "post_hint")?.trim().toLowerCase() ?? null;
     const hasVideo = readBooleanField(post, "is_video") ?? false;
     const hasGallery = readBooleanField(post, "is_gallery") ?? false;
     const domain = readStringField(post, "domain")?.trim() || null;
     const outboundUrl =
-      readStringField(post, "url_overridden_by_dest")?.trim() || readStringField(post, "url")?.trim() || null;
+      readStringField(post, "url_overridden_by_dest")?.trim() ||
+      readStringField(post, "url")?.trim() ||
+      null;
     const preview = post.preview;
     const mediaMetadata = post.media_metadata;
-    const hasPreviewImage = isRecord(preview) && Array.isArray(preview.images) && preview.images.length > 0;
-    const hasMediaMetadata = isRecord(mediaMetadata) && Object.keys(mediaMetadata).length > 0;
-    const hasImage = hasPreviewImage || hasMediaMetadata || postHint === "image";
+    const hasPreviewImage =
+      isRecord(preview) &&
+      Array.isArray(preview.images) &&
+      preview.images.length > 0;
+    const hasMediaMetadata =
+      isRecord(mediaMetadata) && Object.keys(mediaMetadata).length > 0;
+    const hasImage =
+      hasPreviewImage || hasMediaMetadata || postHint === "image";
     const mediaType = resolveMediaType({
       postHint,
       hasImage,
@@ -664,14 +766,21 @@ async function fetchSubredditCandidates(config: ScriptConfig, subreddit: string)
   return candidates;
 }
 
-async function collectCandidates(config: ScriptConfig): Promise<{ candidates: RedditSeedCandidate[]; sourceFailures: number }> {
+async function collectCandidates(
+  config: ScriptConfig,
+): Promise<{ candidates: RedditSeedCandidate[]; sourceFailures: number }> {
   const byHash = new Map<string, RedditSeedCandidate>();
   let sourceFailures = 0;
 
   for (const subreddit of config.subreddits) {
     try {
-      const subredditCandidates = await fetchSubredditCandidates(config, subreddit);
-      process.stdout.write(`[source] r/${subreddit}: ${subredditCandidates.length} eligible posts\n`);
+      const subredditCandidates = await fetchSubredditCandidates(
+        config,
+        subreddit,
+      );
+      process.stdout.write(
+        `[source] r/${subreddit}: ${subredditCandidates.length} eligible posts\n`,
+      );
       for (const candidate of subredditCandidates) {
         if (!byHash.has(candidate.redditUrlHash)) {
           byHash.set(candidate.redditUrlHash, candidate);
@@ -680,7 +789,7 @@ async function collectCandidates(config: ScriptConfig): Promise<{ candidates: Re
     } catch (error) {
       sourceFailures += 1;
       process.stderr.write(
-        `[source-failed] r/${subreddit}: ${error instanceof Error ? error.message : "Unknown source failure"}\n`
+        `[source-failed] r/${subreddit}: ${error instanceof Error ? error.message : "Unknown source failure"}\n`,
       );
     }
   }
@@ -692,11 +801,18 @@ async function collectCandidates(config: ScriptConfig): Promise<{ candidates: Re
   };
 }
 
-async function fetchExistingHashes(supabase: DbClient, hashes: string[]): Promise<Set<string>> {
+async function fetchExistingHashes(
+  supabase: DbClient,
+  hashes: string[],
+): Promise<Set<string>> {
   const uniqueHashes = [...new Set(hashes)];
   const existing = new Set<string>();
 
-  for (let index = 0; index < uniqueHashes.length; index += HASH_LOOKUP_BATCH_SIZE) {
+  for (
+    let index = 0;
+    index < uniqueHashes.length;
+    index += HASH_LOOKUP_BATCH_SIZE
+  ) {
     const batch = uniqueHashes.slice(index, index + HASH_LOOKUP_BATCH_SIZE);
     if (batch.length === 0) {
       continue;
@@ -720,7 +836,10 @@ async function fetchExistingHashes(supabase: DbClient, hashes: string[]): Promis
   return existing;
 }
 
-async function episodeExistsByHash(supabase: DbClient, redditUrlHash: string): Promise<boolean> {
+async function episodeExistsByHash(
+  supabase: DbClient,
+  redditUrlHash: string,
+): Promise<boolean> {
   const { data, error } = await supabase
     .from("episodes")
     .select("id")
@@ -729,7 +848,9 @@ async function episodeExistsByHash(supabase: DbClient, redditUrlHash: string): P
     .returns<Array<{ id: string }>>();
 
   if (error) {
-    throw new Error(`Failed to re-check cache for hash ${redditUrlHash.slice(0, 12)}: ${error.message}`);
+    throw new Error(
+      `Failed to re-check cache for hash ${redditUrlHash.slice(0, 12)}: ${error.message}`,
+    );
   }
 
   return (data?.length ?? 0) > 0;
@@ -768,7 +889,10 @@ function buildGeminiContextLines(post: RedditSeedCandidate): string[] {
   return contextLines;
 }
 
-function buildGeminiTranscriptPrompt(post: RedditSeedCandidate, config: ScriptConfig): string {
+function buildGeminiTranscriptPrompt(
+  post: RedditSeedCandidate,
+  config: ScriptConfig,
+): string {
   return [
     "=== TRUSTED INSTRUCTIONS ===",
     "You are a podcast scriptwriter for ParseCast.",
@@ -812,7 +936,9 @@ function buildGeminiTtsPrompt(transcript: string): string {
   ].join("\n");
 }
 
-function extractGeminiTextCandidate(payload: GeminiGenerateContentResponse): string | null {
+function extractGeminiTextCandidate(
+  payload: GeminiGenerateContentResponse,
+): string | null {
   const candidateParts = payload.candidates?.[0]?.content?.parts ?? [];
   const text = candidateParts
     .map((part) => (typeof part.text === "string" ? part.text.trim() : ""))
@@ -875,7 +1001,9 @@ async function readResponsePreview(response: Response): Promise<string | null> {
   }
 }
 
-async function parseGeminiErrorPayload(response: Response): Promise<GeminiApiErrorPayload | null> {
+async function parseGeminiErrorPayload(
+  response: Response,
+): Promise<GeminiApiErrorPayload | null> {
   try {
     const payload = (await response.clone().json()) as unknown;
     if (!isRecord(payload)) {
@@ -899,14 +1027,20 @@ async function parseGeminiErrorPayload(response: Response): Promise<GeminiApiErr
   }
 }
 
-function buildGeminiRequestFailureMessage(base: string, payload: GeminiApiErrorPayload | null, preview: string | null): string {
+function buildGeminiRequestFailureMessage(
+  base: string,
+  payload: GeminiApiErrorPayload | null,
+  preview: string | null,
+): string {
   const pieces = [base];
   const status = payload?.error?.status?.trim();
   const code = payload?.error?.code;
   const message = payload?.error?.message?.trim();
 
   if (typeof code === "number" || status) {
-    pieces.push(`code=${typeof code === "number" ? code : "unknown"} status=${status ?? "unknown"}`);
+    pieces.push(
+      `code=${typeof code === "number" ? code : "unknown"} status=${status ?? "unknown"}`,
+    );
   }
   if (message) {
     pieces.push(message);
@@ -918,7 +1052,12 @@ function buildGeminiRequestFailureMessage(base: string, payload: GeminiApiErrorP
 }
 
 function estimateTranscriptTokens(post: RedditSeedCandidate): number {
-  const promptChars = post.title.length + post.body.length + post.subreddit.length + post.author.length + 400;
+  const promptChars =
+    post.title.length +
+    post.body.length +
+    post.subreddit.length +
+    post.author.length +
+    400;
   return Math.max(1, Math.ceil(promptChars / 4));
 }
 
@@ -931,11 +1070,19 @@ function nowMs(): number {
   return Date.now();
 }
 
-function pruneTimestamps(timestamps: number[], now: number, windowMs: number): number[] {
+function pruneTimestamps(
+  timestamps: number[],
+  now: number,
+  windowMs: number,
+): number[] {
   return timestamps.filter((value) => now - value < windowMs);
 }
 
-function pruneTokenUsage(records: ThroughputUsageRecord[], now: number, windowMs: number): ThroughputUsageRecord[] {
+function pruneTokenUsage(
+  records: ThroughputUsageRecord[],
+  now: number,
+  windowMs: number,
+): ThroughputUsageRecord[] {
   return records.filter((record) => now - record.at < windowMs);
 }
 
@@ -946,21 +1093,35 @@ async function sleepMs(ms: number): Promise<void> {
   await new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-function getTokenUsageInWindow(records: ThroughputUsageRecord[], now: number, windowMs: number): number {
-  return records.filter((record) => now - record.at < windowMs).reduce((sum, record) => sum + record.tokens, 0);
+function getTokenUsageInWindow(
+  records: ThroughputUsageRecord[],
+  now: number,
+  windowMs: number,
+): number {
+  return records
+    .filter((record) => now - record.at < windowMs)
+    .reduce((sum, record) => sum + record.tokens, 0);
 }
 
 async function enforceModelThroughput(
   model: string,
   limits: ThroughputLimits,
   estimatedTokens: number,
-  tracker: ThroughputTracker
+  tracker: ThroughputTracker,
 ): Promise<void> {
   const windowMs = 60_000;
   while (true) {
     const now = nowMs();
-    const requestTimes = pruneTimestamps(tracker.requestTimesByModel.get(model) ?? [], now, windowMs);
-    const tokenUsage = pruneTokenUsage(tracker.tokenUsageByModel.get(model) ?? [], now, windowMs);
+    const requestTimes = pruneTimestamps(
+      tracker.requestTimesByModel.get(model) ?? [],
+      now,
+      windowMs,
+    );
+    const tokenUsage = pruneTokenUsage(
+      tracker.tokenUsageByModel.get(model) ?? [],
+      now,
+      windowMs,
+    );
     tracker.requestTimesByModel.set(model, requestTimes);
     tracker.tokenUsageByModel.set(model, tokenUsage);
 
@@ -992,20 +1153,38 @@ async function enforceModelThroughput(
   }
 }
 
-function recordModelUsage(model: string, consumedTokens: number, tracker: ThroughputTracker): void {
+function recordModelUsage(
+  model: string,
+  consumedTokens: number,
+  tracker: ThroughputTracker,
+): void {
   const now = nowMs();
-  const requestTimes = pruneTimestamps(tracker.requestTimesByModel.get(model) ?? [], now, 60_000);
+  const requestTimes = pruneTimestamps(
+    tracker.requestTimesByModel.get(model) ?? [],
+    now,
+    60_000,
+  );
   requestTimes.push(now);
   tracker.requestTimesByModel.set(model, requestTimes);
 
-  const tokenUsage = pruneTokenUsage(tracker.tokenUsageByModel.get(model) ?? [], now, 60_000);
+  const tokenUsage = pruneTokenUsage(
+    tracker.tokenUsageByModel.get(model) ?? [],
+    now,
+    60_000,
+  );
   tokenUsage.push({ at: now, tokens: consumedTokens });
   tracker.tokenUsageByModel.set(model, tokenUsage);
 }
 
-function markModelExhausted(pool: ModelPool, model: string, reason: string): void {
+function markModelExhausted(
+  pool: ModelPool,
+  model: string,
+  reason: string,
+): void {
   pool.exhausted.add(model);
-  process.stderr.write(`[model-exhausted] stage=${pool.stage} model=${model} reason=${reason}\n`);
+  process.stderr.write(
+    `[model-exhausted] stage=${pool.stage} model=${model} reason=${reason}\n`,
+  );
 }
 
 function hasUsableModels(pool: ModelPool): boolean {
@@ -1021,7 +1200,11 @@ function getNextUsableModel(pool: ModelPool): string | null {
   return null;
 }
 
-async function callGeminiTranscript(config: ScriptConfig, post: RedditSeedCandidate, model: string): Promise<string> {
+async function callGeminiTranscript(
+  config: ScriptConfig,
+  post: RedditSeedCandidate,
+  model: string,
+): Promise<string> {
   const response = await fetch(
     `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
     {
@@ -1037,7 +1220,7 @@ async function callGeminiTranscript(config: ScriptConfig, post: RedditSeedCandid
           },
         ],
       }),
-    }
+    },
   );
 
   if (!response.ok) {
@@ -1047,8 +1230,8 @@ async function callGeminiTranscript(config: ScriptConfig, post: RedditSeedCandid
       buildGeminiRequestFailureMessage(
         `Gemini transcript request failed (${response.status} ${response.statusText || "unknown"})`,
         errorPayload,
-        preview
-      )
+        preview,
+      ),
     );
   }
 
@@ -1067,7 +1250,11 @@ function writeAsciiString(view: DataView, offset: number, value: string): void {
   }
 }
 
-function wrapPcm16AsWav(params: { bytes: Uint8Array; sampleRate: number; channelCount: number }): Uint8Array {
+function wrapPcm16AsWav(params: {
+  bytes: Uint8Array;
+  sampleRate: number;
+  channelCount: number;
+}): Uint8Array {
   const bytesPerSample = 2;
   const blockAlign = params.channelCount * bytesPerSample;
   const byteRate = params.sampleRate * blockAlign;
@@ -1093,9 +1280,13 @@ function wrapPcm16AsWav(params: { bytes: Uint8Array; sampleRate: number; channel
   return wavBytes;
 }
 
-function normalizeGeminiAudioPayload(payload: GeminiAudioPayload): GeminiAudioPayload {
+function normalizeGeminiAudioPayload(
+  payload: GeminiAudioPayload,
+): GeminiAudioPayload {
   const normalizedMimeType = payload.mimeType.trim().toLowerCase();
-  const isRawPcmPayload = normalizedMimeType.startsWith("audio/l16") || normalizedMimeType.includes("codec=pcm");
+  const isRawPcmPayload =
+    normalizedMimeType.startsWith("audio/l16") ||
+    normalizedMimeType.includes("codec=pcm");
   if (!isRawPcmPayload) {
     return payload;
   }
@@ -1103,13 +1294,19 @@ function normalizeGeminiAudioPayload(payload: GeminiAudioPayload): GeminiAudioPa
   const sampleRate = (() => {
     const match = normalizedMimeType.match(/rate\s*=\s*(\d+)/);
     const matchValue = match?.[1];
-    const parsed = typeof matchValue === "string" ? Number.parseInt(matchValue, 10) : Number.NaN;
+    const parsed =
+      typeof matchValue === "string"
+        ? Number.parseInt(matchValue, 10)
+        : Number.NaN;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 24000;
   })();
   const channelCount = (() => {
     const match = normalizedMimeType.match(/channels?\s*=\s*(\d+)/);
     const matchValue = match?.[1];
-    const parsed = typeof matchValue === "string" ? Number.parseInt(matchValue, 10) : Number.NaN;
+    const parsed =
+      typeof matchValue === "string"
+        ? Number.parseInt(matchValue, 10)
+        : Number.NaN;
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 1;
   })();
 
@@ -1128,7 +1325,7 @@ async function callGeminiAudioWithFallbacks(
   post: RedditSeedCandidate,
   textPool: ModelPool,
   ttsPool: ModelPool,
-  throughputTracker: ThroughputTracker
+  throughputTracker: ThroughputTracker,
 ): Promise<GeneratedAudioResult> {
   const transcriptEstimatedTokens = estimateTranscriptTokens(post);
   const textLimits: ThroughputLimits = {
@@ -1147,11 +1344,18 @@ async function callGeminiAudioWithFallbacks(
   while (transcript === null) {
     const textModel = getNextUsableModel(textPool);
     if (!textModel) {
-      throw new Error("No transcript Gemini models remain after rate limits/errors.");
+      throw new Error(
+        "No transcript Gemini models remain after rate limits/errors.",
+      );
     }
 
     try {
-      await enforceModelThroughput(textModel, textLimits, transcriptEstimatedTokens, throughputTracker);
+      await enforceModelThroughput(
+        textModel,
+        textLimits,
+        transcriptEstimatedTokens,
+        throughputTracker,
+      );
       transcript = await callGeminiTranscript(config, post, textModel);
       transcriptModelUsed = textModel;
       recordModelUsage(textModel, transcriptEstimatedTokens, throughputTracker);
@@ -1160,10 +1364,14 @@ async function callGeminiAudioWithFallbacks(
         textRateLimitEncountered = true;
       }
       if (shouldExhaustModelOnError(error)) {
-        markModelExhausted(textPool, textModel, error instanceof Error ? error.message : "Unknown failure");
+        markModelExhausted(
+          textPool,
+          textModel,
+          error instanceof Error ? error.message : "Unknown failure",
+        );
         if (!hasUsableModels(textPool)) {
           throw new Error(
-            `All transcript models exhausted. Last error: ${error instanceof Error ? error.message : "Unknown failure"}`
+            `All transcript models exhausted. Last error: ${error instanceof Error ? error.message : "Unknown failure"}`,
           );
         }
         continue;
@@ -1180,7 +1388,12 @@ async function callGeminiAudioWithFallbacks(
     }
 
     try {
-      await enforceModelThroughput(ttsModel, ttsLimits, ttsEstimatedTokens, throughputTracker);
+      await enforceModelThroughput(
+        ttsModel,
+        ttsLimits,
+        ttsEstimatedTokens,
+        throughputTracker,
+      );
       const response = await fetch(
         `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`,
         {
@@ -1206,7 +1419,7 @@ async function callGeminiAudioWithFallbacks(
               },
             },
           }),
-        }
+        },
       );
 
       if (!response.ok) {
@@ -1216,14 +1429,16 @@ async function callGeminiAudioWithFallbacks(
           buildGeminiRequestFailureMessage(
             `Gemini TTS request failed (${response.status} ${response.statusText || "unknown"})`,
             errorPayload,
-            preview
-          )
+            preview,
+          ),
         );
       }
 
       const payload = (await response.json()) as GeminiGenerateContentResponse;
       const part = payload.candidates?.[0]?.content?.parts?.find(
-        (item) => typeof item.inlineData?.data === "string" && item.inlineData.data.length > 0
+        (item) =>
+          typeof item.inlineData?.data === "string" &&
+          item.inlineData.data.length > 0,
       );
 
       if (!part?.inlineData?.data) {
@@ -1231,7 +1446,9 @@ async function callGeminiAudioWithFallbacks(
       }
 
       const mimeType = part.inlineData.mimeType ?? "audio/wav";
-      const binary = Uint8Array.from(Buffer.from(part.inlineData.data, "base64"));
+      const binary = Uint8Array.from(
+        Buffer.from(part.inlineData.data, "base64"),
+      );
       recordModelUsage(ttsModel, ttsEstimatedTokens, throughputTracker);
       return {
         audioData: normalizeGeminiAudioPayload({
@@ -1247,10 +1464,14 @@ async function callGeminiAudioWithFallbacks(
         textRateLimitEncountered = true;
       }
       if (shouldExhaustModelOnError(error)) {
-        markModelExhausted(ttsPool, ttsModel, error instanceof Error ? error.message : "Unknown failure");
+        markModelExhausted(
+          ttsPool,
+          ttsModel,
+          error instanceof Error ? error.message : "Unknown failure",
+        );
         if (!hasUsableModels(ttsPool)) {
           throw new Error(
-            `All TTS models exhausted. Last error: ${error instanceof Error ? error.message : "Unknown failure"}`
+            `All TTS models exhausted. Last error: ${error instanceof Error ? error.message : "Unknown failure"}`,
           );
         }
         continue;
@@ -1272,7 +1493,10 @@ function extensionForMimeType(mimeType: string): string {
 }
 
 function sanitizeStorageToken(value: string): string {
-  const normalized = value.trim().toLowerCase().replace(/[^a-z0-9._-]+/g, "-");
+  const normalized = value
+    .trim()
+    .toLowerCase()
+    .replace(/[^a-z0-9._-]+/g, "-");
   return normalized.length > 0 ? normalized : "default";
 }
 
@@ -1288,7 +1512,7 @@ function buildStoragePath(params: {
     sanitizeStorageToken(params.storageTier),
     params.redditUrlHash,
     `${sanitizeStorageToken(params.voiceId)}-${sanitizeStorageToken(params.modelId)}-${sanitizeStorageToken(
-      params.promptVersion
+      params.promptVersion,
     )}.${sanitizeStorageToken(params.extension)}`,
   ].join("/");
 }
@@ -1300,7 +1524,10 @@ function truncateForLog(value: string, maxLength = 80): string {
   return `${value.slice(0, maxLength - 1)}…`;
 }
 
-async function insertEpisode(supabase: DbClient, payload: EpisodeInsert): Promise<void> {
+async function insertEpisode(
+  supabase: DbClient,
+  payload: EpisodeInsert,
+): Promise<void> {
   const { error } = await supabase.from("episodes").insert(payload);
   if (!error) {
     return;
@@ -1322,7 +1549,8 @@ async function insertEpisode(supabase: DbClient, payload: EpisodeInsert): Promis
     duration_seconds: payload.duration_seconds ?? null,
     voice_id: payload.voice_id ?? DEFAULT_VOICE_ID,
     generation_model: payload.generation_model,
-    generation_prompt_version: payload.generation_prompt_version ?? DEFAULT_PROMPT_VERSION,
+    generation_prompt_version:
+      payload.generation_prompt_version ?? DEFAULT_PROMPT_VERSION,
     content_fingerprint: payload.content_fingerprint ?? null,
     cache_hit_count: payload.cache_hit_count ?? 0,
   };
@@ -1349,20 +1577,26 @@ async function seedDailyEpisodes(): Promise<void> {
     requestTimesByModel: new Map<string, number[]>(),
     tokenUsageByModel: new Map<string, ThroughputUsageRecord[]>(),
   };
-  const supabase = createClient<Database>(config.supabaseUrl, config.supabaseSecretKey, {
-    auth: {
-      autoRefreshToken: false,
-      persistSession: false,
+  const supabase = createClient<Database>(
+    config.supabaseUrl,
+    config.supabaseSecretKey,
+    {
+      auth: {
+        autoRefreshToken: false,
+        persistSession: false,
+      },
     },
-  });
+  );
 
   process.stdout.write(
-    `[seed-daily-episodes] start subreddits=${config.subreddits.join(",")} sort=${config.listingSort} postsPerSubreddit=${config.postsPerSubreddit} totalLimit=${config.totalLimit} storyWords=${config.storyMinWordCount}-${config.storyMaxWordCount} textModels=${config.geminiTextModels.join(",")} ttsModels=${config.geminiTtsModels.join(",")} textLimits=${config.geminiTextRpmLimit}rpm/${config.geminiTextTpmLimit}tpm ttsLimits=${config.geminiTtsRpmLimit}rpm/${config.geminiTtsTpmLimit}tpm\n`
+    `[seed-daily-episodes] start subreddits=${config.subreddits.join(",")} sort=${config.listingSort} postsPerSubreddit=${config.postsPerSubreddit} totalLimit=${config.totalLimit} storyWords=${config.storyMinWordCount}-${config.storyMaxWordCount} textModels=${config.geminiTextModels.join(",")} ttsModels=${config.geminiTtsModels.join(",")} textLimits=${config.geminiTextRpmLimit}rpm/${config.geminiTextTpmLimit}tpm ttsLimits=${config.geminiTtsRpmLimit}rpm/${config.geminiTtsTpmLimit}tpm\n`,
   );
 
   const { candidates, sourceFailures } = await collectCandidates(config);
   if (candidates.length === 0) {
-    process.stdout.write("[seed-daily-episodes] no eligible candidates found\n");
+    process.stdout.write(
+      "[seed-daily-episodes] no eligible candidates found\n",
+    );
     if (sourceFailures > 0) {
       process.exitCode = 1;
     }
@@ -1371,7 +1605,7 @@ async function seedDailyEpisodes(): Promise<void> {
 
   const existingHashes = await fetchExistingHashes(
     supabase,
-    candidates.map((candidate) => candidate.redditUrlHash)
+    candidates.map((candidate) => candidate.redditUrlHash),
   );
 
   const summary: SeedSummary = {
@@ -1387,11 +1621,14 @@ async function seedDailyEpisodes(): Promise<void> {
 
   for (const [index, candidate] of candidates.entries()) {
     const itemLabel = `${index + 1}/${candidates.length}`;
-    if (existingHashes.has(candidate.redditUrlHash) || (await episodeExistsByHash(supabase, candidate.redditUrlHash))) {
+    if (
+      existingHashes.has(candidate.redditUrlHash) ||
+      (await episodeExistsByHash(supabase, candidate.redditUrlHash))
+    ) {
       summary.skippedCached += 1;
       existingHashes.add(candidate.redditUrlHash);
       process.stdout.write(
-        `[skip ${itemLabel}] cached hash=${candidate.redditUrlHash.slice(0, 12)} subreddit=${candidate.subreddit} title="${truncateForLog(candidate.title)}"\n`
+        `[skip ${itemLabel}] cached hash=${candidate.redditUrlHash.slice(0, 12)} subreddit=${candidate.subreddit} title="${truncateForLog(candidate.title)}"\n`,
       );
       continue;
     }
@@ -1400,11 +1637,17 @@ async function seedDailyEpisodes(): Promise<void> {
     const activeTextModel = getNextUsableModel(textPool) ?? "none";
     const activeTtsModel = getNextUsableModel(ttsPool) ?? "none";
     process.stdout.write(
-      `[run ${itemLabel}] generating hash=${candidate.redditUrlHash.slice(0, 12)} subreddit=${candidate.subreddit} textModel=${activeTextModel} ttsModel=${activeTtsModel} title="${truncateForLog(candidate.title)}"\n`
+      `[run ${itemLabel}] generating hash=${candidate.redditUrlHash.slice(0, 12)} subreddit=${candidate.subreddit} textModel=${activeTextModel} ttsModel=${activeTtsModel} title="${truncateForLog(candidate.title)}"\n`,
     );
 
     try {
-      const generation = await callGeminiAudioWithFallbacks(config, candidate, textPool, ttsPool, throughputTracker);
+      const generation = await callGeminiAudioWithFallbacks(
+        config,
+        candidate,
+        textPool,
+        ttsPool,
+        throughputTracker,
+      );
       const audioData = generation.audioData;
       if (generation.rateLimitEncountered) {
         summary.stoppedOnRateLimit = true;
@@ -1420,15 +1663,19 @@ async function seedDailyEpisodes(): Promise<void> {
         extension,
       });
 
-      const uploadResult = await supabase.storage.from(config.storageBucket).upload(storagePath, audioData.bytes, {
-        contentType: audioData.mimeType,
-        upsert: true,
-      });
+      const uploadResult = await supabase.storage
+        .from(config.storageBucket)
+        .upload(storagePath, audioData.bytes, {
+          contentType: audioData.mimeType,
+          upsert: true,
+        });
       if (uploadResult.error) {
         throw new Error(`Storage upload failed: ${uploadResult.error.message}`);
       }
 
-      const publicUrlData = supabase.storage.from(config.storageBucket).getPublicUrl(storagePath).data;
+      const publicUrlData = supabase.storage
+        .from(config.storageBucket)
+        .getPublicUrl(storagePath).data;
       if (!publicUrlData.publicUrl) {
         throw new Error("Storage upload succeeded but public URL was empty.");
       }
@@ -1461,12 +1708,18 @@ async function seedDailyEpisodes(): Promise<void> {
       try {
         await insertEpisode(supabase, insertPayload);
       } catch (error) {
-        const message = error instanceof Error ? error.message : "Unknown database insert failure";
-        if (message.toLowerCase().includes("duplicate") || message.toLowerCase().includes("unique")) {
+        const message =
+          error instanceof Error
+            ? error.message
+            : "Unknown database insert failure";
+        if (
+          message.toLowerCase().includes("duplicate") ||
+          message.toLowerCase().includes("unique")
+        ) {
           summary.skippedCached += 1;
           existingHashes.add(candidate.redditUrlHash);
           process.stdout.write(
-            `[skip ${itemLabel}] duplicate detected during insert hash=${candidate.redditUrlHash.slice(0, 12)}\n`
+            `[skip ${itemLabel}] duplicate detected during insert hash=${candidate.redditUrlHash.slice(0, 12)}\n`,
           );
           continue;
         }
@@ -1476,15 +1729,19 @@ async function seedDailyEpisodes(): Promise<void> {
       existingHashes.add(candidate.redditUrlHash);
       summary.generated += 1;
       process.stdout.write(
-        `[ok   ${itemLabel}] generated hash=${candidate.redditUrlHash.slice(0, 12)} bytes=${audioData.bytes.byteLength} path=${storagePath}\n`
+        `[ok   ${itemLabel}] generated hash=${candidate.redditUrlHash.slice(0, 12)} bytes=${audioData.bytes.byteLength} path=${storagePath}\n`,
       );
     } catch (error) {
       const reason = error instanceof Error ? error.message : "Unknown failure";
-      const hasModelsRemaining = hasUsableModels(textPool) && hasUsableModels(ttsPool);
+      const hasModelsRemaining =
+        hasUsableModels(textPool) && hasUsableModels(ttsPool);
       if (!hasModelsRemaining) {
         summary.stoppedOnModelExhaustion = true;
-        summary.stoppedOnRateLimit = summary.stoppedOnRateLimit || isGeminiRateLimitError(error);
-        process.stderr.write(`[model-pool-empty] stopping at ${itemLabel} reason=${reason}\n`);
+        summary.stoppedOnRateLimit =
+          summary.stoppedOnRateLimit || isGeminiRateLimitError(error);
+        process.stderr.write(
+          `[model-pool-empty] stopping at ${itemLabel} reason=${reason}\n`,
+        );
         break;
       }
 
@@ -1492,12 +1749,14 @@ async function seedDailyEpisodes(): Promise<void> {
         summary.stoppedOnRateLimit = true;
       }
       summary.failed += 1;
-      process.stderr.write(`[fail ${itemLabel}] hash=${candidate.redditUrlHash.slice(0, 12)} reason=${reason}\n`);
+      process.stderr.write(
+        `[fail ${itemLabel}] hash=${candidate.redditUrlHash.slice(0, 12)} reason=${reason}\n`,
+      );
     }
   }
 
   process.stdout.write(
-    `[summary] discovered=${summary.discovered} queued=${summary.queuedForGeneration} generated=${summary.generated} skipped_cached=${summary.skippedCached} failed=${summary.failed} source_failures=${summary.sourceFailures} stopped_on_rate_limit=${summary.stoppedOnRateLimit} stopped_on_model_exhaustion=${summary.stoppedOnModelExhaustion} exhausted_text_models=${[...textPool.exhausted].join(",") || "none"} exhausted_tts_models=${[...ttsPool.exhausted].join(",") || "none"}\n`
+    `[summary] discovered=${summary.discovered} queued=${summary.queuedForGeneration} generated=${summary.generated} skipped_cached=${summary.skippedCached} failed=${summary.failed} source_failures=${summary.sourceFailures} stopped_on_rate_limit=${summary.stoppedOnRateLimit} stopped_on_model_exhaustion=${summary.stoppedOnModelExhaustion} exhausted_text_models=${[...textPool.exhausted].join(",") || "none"} exhausted_tts_models=${[...ttsPool.exhausted].join(",") || "none"}\n`,
   );
 
   if (summary.failed > 0 || summary.sourceFailures > 0) {
@@ -1507,7 +1766,7 @@ async function seedDailyEpisodes(): Promise<void> {
 
 seedDailyEpisodes().catch((error) => {
   process.stderr.write(
-    `[seed-daily-episodes] fatal: ${error instanceof Error ? error.message : "Unknown script failure"}\n`
+    `[seed-daily-episodes] fatal: ${error instanceof Error ? error.message : "Unknown script failure"}\n`,
   );
   process.exit(1);
 });

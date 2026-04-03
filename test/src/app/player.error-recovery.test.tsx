@@ -35,6 +35,11 @@ jest.mock("@/src/store", () => ({
 }));
 
 jest.mock("@/src/services", () => ({
+  audioService: {
+    requestPlaybackAdDecision: jest.fn(),
+    trackPlaybackAdEvent: jest.fn(),
+    recordPlay: jest.fn(),
+  },
   subredditIconService: {
     getIconUrl: jest.fn(),
   },

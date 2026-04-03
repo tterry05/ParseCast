@@ -1,11 +1,10 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
-import { AudioService } from "@/src/services";
+import { audioService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
 import type { GenerateAudioRequest, ProblemDetails } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
-const audioService = new AudioService();
 const logger = createClientLogger("generation-hook");
 
 function sanitizeUrlForLog(url: string): { host: string | null; pathPreview: string | null } {

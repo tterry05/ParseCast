@@ -12,7 +12,7 @@ export interface UsageQuota {
 
 export interface UserProfile {
   id: string;
-  role: "user";
+  role: "user" | "admin" | "owner";
   planTier: PlanTier;
   dailyCount: number;
   dailyLimit: number;
@@ -24,6 +24,11 @@ export interface UserProfile {
   createdAt: string | null;
   updatedAt: string | null;
   quota: UsageQuota;
+  trialGenerationsRemaining: number;
+  creditBalance: number;
+  isPremium: boolean;
+  premiumExpiresAt: string | null;
+  rewardedGrantCount: number;
   // Premium feature fields
   libraryItemCount: number;
   totalDownloadsBytes: number;

@@ -19,6 +19,11 @@ export interface ProfileRow {
   preferred_playback_speed: number | null;
   preferred_audio_quality: "standard" | "high" | "premium" | null;
   download_quota_bytes: number;
+  trial_generations_remaining: number;
+  credit_balance: number;
+  is_premium: boolean;
+  premium_expires_at: string | null;
+  rewarded_grant_count?: number | null;
   created_at: string;
   updated_at: string;
 }

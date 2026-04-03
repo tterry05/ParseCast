@@ -28,6 +28,9 @@ jest.mock("@/src/store", () => ({
 }));
 
 jest.mock("@/src/services", () => ({
+  audioService: {
+    getClientConfig: jest.fn(),
+  },
   ProfileService: jest.fn().mockImplementation(() => ({
     signUpWithEmail: jest.fn(),
     signInWithEmail: jest.fn(),

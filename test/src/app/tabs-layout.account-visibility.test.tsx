@@ -42,10 +42,14 @@ type DevGlobal = typeof globalThis & { __DEV__?: boolean };
 const originalDev = (globalThis as DevGlobal).__DEV__;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 
-function mockUserStore(accountTabEnabled: boolean): void {
+function mockUserStore(accountTabEnabled: boolean, hotStoriesEnabled = true): void {
   const state = {
     safetyToggles: {
+      hotStoriesEnabled,
       accountTabEnabled,
+      sessionDiagnosticsEnabled: false,
+      bannerMessage: null,
+      bannerType: null,
     },
   };
 
@@ -67,6 +71,22 @@ function getAccountTabHiddenProp(): boolean | undefined {
   }
 
   const props = accountTriggerCall[0] as { hidden?: boolean };
+  return props.hidden;
+}
+
+function getHotStoriesTabHiddenProp(): boolean | undefined {
+  const nativeTabsModule = jest.requireMock("expo-router/unstable-native-tabs") as {
+    __triggerMock: jest.Mock;
+  };
+  const hotStoriesTriggerCall = nativeTabsModule.__triggerMock.mock.calls.find(
+    ([props]: [{ name?: string }]) => props.name === "hot-stories"
+  );
+
+  if (!hotStoriesTriggerCall) {
+    throw new Error("Expected hot-stories NativeTabs trigger call.");
+  }
+
+  const props = hotStoriesTriggerCall[0] as { hidden?: boolean };
   return props.hidden;
 }
 
@@ -120,5 +140,21 @@ describe("Tabs layout account route availability", () => {
     render(<TabLayout />);
 
     expect(getAccountTabHiddenProp()).toBe(false);
+  });
+
+  it("hides hot stories tab when toggle is disabled", () => {
+    mockUserStore(true, false);
+
+    render(<TabLayout />);
+
+    expect(getHotStoriesTabHiddenProp()).toBe(true);
+  });
+
+  it("shows hot stories tab when toggle is enabled", () => {
+    mockUserStore(true, true);
+
+    render(<TabLayout />);
+
+    expect(getHotStoriesTabHiddenProp()).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { jest } from "@jest/globals";
+import { PACKAGE_TYPE } from "@revenuecat/purchases-typescript-internal/dist/offerings";
 
 interface RuntimeConfigMock {
   supabaseUrl: string;
@@ -25,10 +26,15 @@ interface CustomerInfoMock {
 
 interface PurchasesPackageMock {
   identifier: string;
+  product: {
+    identifier: string;
+    priceString: string;
+  };
 }
 
 interface PurchasesOfferingsMock {
   current: {
+    identifier: string;
     availablePackages: PurchasesPackageMock[];
   } | null;
 }
@@ -37,6 +43,13 @@ interface PurchasesMockModule {
   configure: jest.MockedFunction<(config: { apiKey: string }) => Promise<void>>;
   getCustomerInfo: jest.MockedFunction<() => Promise<CustomerInfoMock>>;
   getOfferings: jest.MockedFunction<() => Promise<PurchasesOfferingsMock>>;
+  purchasePackage: jest.MockedFunction<
+    (aPackage: PurchasesPackageMock) => Promise<{ customerInfo: CustomerInfoMock }>
+  >;
+  restorePurchases: jest.MockedFunction<() => Promise<CustomerInfoMock>>;
+  logIn: jest.MockedFunction<
+    (appUserID: string) => Promise<{ customerInfo: CustomerInfoMock; created: boolean }>
+  >;
 }
 
 type RevenueCatServiceModule = typeof import("@/src/services/monetization/revenuecat.service");
@@ -81,9 +94,34 @@ function createPurchasesMock(
     })),
     getOfferings: jest.fn(async (): Promise<PurchasesOfferingsMock> => ({
       current: {
+        identifier: "default",
         availablePackages: [],
       },
     })),
+    purchasePackage: jest.fn(
+      async (): Promise<{ customerInfo: CustomerInfoMock }> => ({
+        customerInfo: {
+          entitlements: {
+            active: {},
+          },
+        },
+      })
+    ),
+    restorePurchases: jest.fn(async (): Promise<CustomerInfoMock> => ({
+      entitlements: {
+        active: {},
+      },
+    })),
+    logIn: jest.fn(
+      async (): Promise<{ customerInfo: CustomerInfoMock; created: boolean }> => ({
+        customerInfo: {
+          entitlements: {
+            active: {},
+          },
+        },
+        created: false,
+      })
+    ),
     ...overrides,
   };
 
@@ -94,6 +132,19 @@ function createPurchasesMock(
 
   return module;
 }
+
+const packageToBuy = {
+  identifier: "postcast_premium_launch",
+  packageType: PACKAGE_TYPE.CUSTOM,
+  product: { identifier: "postcast.premium.launch", priceString: "$7.00" },
+  offeringIdentifier: "default",
+  presentedOfferingContext: {
+    offeringIdentifier: "default",
+    placementIdentifier: null,
+    targetingContext: null,
+  },
+  webCheckoutUrl: null,
+} as unknown as import("react-native-purchases").PurchasesPackage;
 
 function loadRevenueCatService(): RevenueCatServiceModule {
   return require("@/src/services/monetization/revenuecat.service") as RevenueCatServiceModule;
@@ -171,7 +222,11 @@ describe("revenuecat.service", () => {
       })),
       getOfferings: jest.fn(async (): Promise<PurchasesOfferingsMock> => ({
         current: {
-          availablePackages: [{ identifier: "monthly" }, { identifier: "annual" }],
+          identifier: "default",
+          availablePackages: [
+            { identifier: "monthly", product: { identifier: "prod.monthly", priceString: "$12.00" } },
+            { identifier: "annual", product: { identifier: "prod.annual", priceString: "$99.00" } },
+          ],
         },
       })),
     });
@@ -242,7 +297,11 @@ describe("revenuecat.service", () => {
     createPurchasesMock({
       getOfferings: jest.fn(async (): Promise<PurchasesOfferingsMock> => ({
         current: {
-          availablePackages: [{ identifier: "monthly" }, { identifier: "annual" }],
+          identifier: "default",
+          availablePackages: [
+            { identifier: "monthly", product: { identifier: "prod.monthly", priceString: "$12.00" } },
+            { identifier: "annual", product: { identifier: "prod.annual", priceString: "$99.00" } },
+          ],
         },
       })),
     });
@@ -251,7 +310,10 @@ describe("revenuecat.service", () => {
 
     const packages = await service.getCurrentPackages();
 
-    expect(packages).toEqual([{ identifier: "monthly" }, { identifier: "annual" }]);
+    expect(packages).toEqual([
+      { identifier: "monthly", product: { identifier: "prod.monthly", priceString: "$12.00" } },
+      { identifier: "annual", product: { identifier: "prod.annual", priceString: "$99.00" } },
+    ]);
   });
 
   it("returns empty package list when there is no current offering", async () => {
@@ -296,6 +358,113 @@ describe("revenuecat.service", () => {
     await expect(service.configure("rc-key")).rejects.toThrow(NATIVE_REVENUECAT_UNAVAILABLE_PREFIX);
     await expect(service.getSnapshot()).rejects.toThrow("Purchases module missing in native binary");
     await expect(service.getCurrentPackages()).rejects.toThrow(NATIVE_REVENUECAT_UNAVAILABLE_PREFIX);
+  });
+
+  it("returns mapped current offering details with localized prices", async () => {
+    mockRuntimeConfig();
+    createPurchasesMock({
+      getOfferings: jest.fn(async (): Promise<PurchasesOfferingsMock> => ({
+        current: {
+          identifier: "default",
+          availablePackages: [
+            { identifier: "postcast_premium_launch", product: { identifier: "postcast.premium.launch", priceString: "$7.00" } },
+            { identifier: "postcast_credits_10", product: { identifier: "postcast.credits.10", priceString: "$3.99" } },
+          ],
+        },
+      })),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    const currentOffering = await service.getCurrentOffering();
+
+    expect(currentOffering.offeringIdentifier).toBe("default");
+    expect(currentOffering.packages).toEqual([
+      {
+        revenueCatPackage: {
+          identifier: "postcast_premium_launch",
+          product: { identifier: "postcast.premium.launch", priceString: "$7.00" },
+        },
+        packageIdentifier: "postcast_premium_launch",
+        productIdentifier: "postcast.premium.launch",
+        localizedPrice: "$7.00",
+      },
+      {
+        revenueCatPackage: {
+          identifier: "postcast_credits_10",
+          product: { identifier: "postcast.credits.10", priceString: "$3.99" },
+        },
+        packageIdentifier: "postcast_credits_10",
+        productIdentifier: "postcast.credits.10",
+        localizedPrice: "$3.99",
+      },
+    ]);
+  });
+
+  it("purchases selected package and returns customer info payload", async () => {
+    mockRuntimeConfig();
+    const purchasesMock = createPurchasesMock();
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    const result = await service.purchasePackage(packageToBuy);
+
+    expect(purchasesMock.purchasePackage).toHaveBeenCalledWith(packageToBuy);
+    expect(result.customerInfo).toEqual({
+      entitlements: {
+        active: {},
+      },
+    });
+  });
+
+  it("restores purchases through purchases sdk", async () => {
+    mockRuntimeConfig();
+    const purchasesMock = createPurchasesMock({
+      restorePurchases: jest.fn(async (): Promise<CustomerInfoMock> => ({
+        entitlements: {
+          active: {
+            pro_access: {},
+          },
+        },
+      })),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    const restored = await service.restorePurchases();
+
+    expect(purchasesMock.restorePurchases).toHaveBeenCalledTimes(1);
+    expect(restored.entitlements.active).toHaveProperty("pro_access");
+  });
+
+  it("binds signed-in users and ignores blank user ids", async () => {
+    mockRuntimeConfig();
+    const purchasesMock = createPurchasesMock({
+      logIn: jest.fn(async (): Promise<{ customerInfo: CustomerInfoMock; created: boolean }> => ({
+        customerInfo: {
+          entitlements: {
+            active: {},
+          },
+        },
+        created: true,
+      })),
+    });
+    const revenuecat = loadRevenueCatService();
+    const service = new revenuecat.RevenueCatService();
+
+    const loginResult = await service.bindUser("  user-123  ");
+    const blankResult = await service.bindUser("   ");
+
+    expect(purchasesMock.logIn).toHaveBeenCalledWith("user-123");
+    expect(loginResult).toEqual({
+      customerInfo: {
+        entitlements: {
+          active: {},
+        },
+      },
+      created: true,
+    });
+    expect(blankResult).toBeNull();
   });
 
   it("selects RevenueCat keys by platform and validates key presence", () => {

@@ -178,9 +178,17 @@ describe("supabase/functions/config-client", () => {
     const { handler, requireAuthContextMock } = await loadConfigClientHandler(authResponse);
 
     const response = await handler(createRequest("GET"));
+    const payload = (await response.json()) as Record<string, unknown>;
 
-    expect(response).toBe(authResponse);
     expect(response.status).toBe(401);
+    expect(response.headers.get("content-type")).toContain("application/problem+json");
+    expect(payload).toEqual(
+      expect.objectContaining({
+        type: "urn:parsecast:problems:unauthorized",
+        title: "Unauthorized",
+        status: 401,
+      })
+    );
     expect(requireAuthContextMock).toHaveBeenCalledTimes(1);
   });
 

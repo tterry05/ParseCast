@@ -59,6 +59,7 @@ Follow the phases in `spec.txt` sequentially. Do not skip pause gates.
 
 ## Skills in This Repository
 - Use `/threadcast-implementation` for feature implementation aligned to the product spec.
+- Use `/catchup` to recover interrupted sessions and continue unresolved work deterministically.
 - Use `/frontend-design` when building or restyling web/mobile UI surfaces.
 - Use `/supabase-update-workflow` for CLI-first Supabase migrations, edge function deployment, and generated type updates.
 - Use `/mobile-mcp-workflow` for deterministic iOS/Android automation, mobile UI validation, and smoke checks using `@mobilenext/mobile-mcp`.
@@ -70,11 +71,14 @@ Based on recurring ParseCast/PostCast session friction, follow these defaults in
    - Run `git remote get-url origin` and `git rev-parse --show-toplevel` before any remote/path update.
    - If values mix `PostCast` and `ParseCast`, pause and ask before changing remotes, repository names, or folder naming.
    - If a request is web-only/mobile-only (or cross-folder), restate scope and only edit inside the confirmed target repo/folder.
+   - Before any commit/push, re-run `git rev-parse --show-toplevel` and confirm it matches the scoped repo (ParseCast vs ParseCastWeb).
 
 2. **Run env matrix preflight for startup/build failures**
    - Before fixing `unable to initialize` or EAS env-related APK issues, verify:
      - local required keys: `EXPO_PUBLIC_SUPABASE_URL`, `EXPO_PUBLIC_SUPABASE_ANON_KEY`
      - captcha-related key when enabled: `EXPO_PUBLIC_HCAPTCHA_SITE_KEY` (and `EXPO_PUBLIC_HCAPTCHA_BASE_URL` if used)
+     - web/admin keys when working in ParseCastWeb: `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `NEXT_PUBLIC_HCAPTCHA_SITE_KEY`
+     - Supabase Auth captcha secret is configured server-side; site key alone is not sufficient
      - EAS profile env for the profile being built (`preview` or `production`)
    - If variables are missing or mapped to the wrong profile, report the exact mismatch before code edits.
 
@@ -90,13 +94,19 @@ Based on recurring ParseCast/PostCast session friction, follow these defaults in
 
 5. **Guard auth CTA navigation regressions**
    - After touching home/library/account routing, verify `Sign in` and `Create account` CTAs resolve to `/(tabs)/account` from both Home and Library empty states.
+   - Treat this as a blocking gate: verify CTA controls are visible/tappable (not hidden by tab config) before finalizing.
    - Include a quick verification note using app behavior or `navigation.tap` logs with expected target route.
 
 6. **Checkpoint multi-objective prompts**
    - For prompts with multiple goals (`first`, `then`, `also`), create a numbered execution checklist before coding.
    - After each objective, report done/pending status plus validation results.
-   - If the user replies with `continue`, resume from the next checklist item explicitly.
+   - If the user replies with `continue`, resume from the next pending checklist item explicitly instead of restarting analysis.
 
 7. **Keep audio stack aligned with current code**
    - Use `expo-audio` for playback/preview flows; do not reintroduce `expo-av` unless explicitly requested.
    - When changing preview behavior, confirm stop/play state cannot overlap multiple preview streams.
+
+8. **Keep Copilot setup aligned with active repo patterns**
+   - Prefer repository-local skills (`.github/skills/*`) for ParseCast-specific flows before generic skills.
+   - Remove or disable local skills that do not map to active repo patterns (for example Expo API routes, Expo DOM, or Tailwind setup skills when those surfaces are not in use).
+   - Keep skill docs in sync with `package.json` stack (Expo SDK, audio library, and test/typecheck commands).

@@ -1,12 +1,11 @@
 import { useCallback, useEffect } from "react";
 
 import { readClientConfigToggles } from "@/src/config";
-import { AudioService, CaptchaService, ProfileService, isCaptchaInitializationFailureMessage } from "@/src/services";
+import { audioService, CaptchaService, ProfileService, isCaptchaInitializationFailureMessage } from "@/src/services";
 import { useUserStore } from "@/src/store";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const profileService = new ProfileService();
-const audioService = new AudioService();
 const captchaService = new CaptchaService();
 const logger = createClientLogger("bootstrap");
 const BOOTSTRAP_TIMEOUT_MS = 15000;
@@ -196,6 +195,7 @@ export function useBootstrap(): BootstrapState {
           const toggles = readClientConfigToggles(configMap);
 
           setSafetyToggles({
+            hotStoriesEnabled: toggles.hotStoriesEnabled,
             accountTabEnabled: toggles.accountTabEnabled,
             sessionDiagnosticsEnabled: toggles.sessionDiagnosticsEnabled,
             bannerMessage: toggles.bannerMessage,

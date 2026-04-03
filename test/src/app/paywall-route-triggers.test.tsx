@@ -1,0 +1,296 @@
+import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import AccountScreen from "@/app/(tabs)/account";
+import HomeScreen from "@/app/(tabs)/index";
+import SettingsScreen from "@/app/(tabs)/settings";
+import { useAudioStore, useSystemStore, useUserStore } from "@/src/store";
+import type { AppStore } from "@/src/store/store.types";
+import { router } from "expo-router";
+
+jest.mock("expo-router", () => ({
+  router: {
+    push: jest.fn(),
+    back: jest.fn(),
+  },
+  useFocusEffect: (callback: () => void | (() => void)) => callback(),
+}));
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
+}));
+
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
+jest.mock("@/src/store", () => ({
+  useAudioStore: jest.fn(),
+  useSystemStore: jest.fn(),
+  useUserStore: jest.fn(),
+}));
+
+jest.mock("@/src/services", () => ({
+  audioService: {
+    getClientConfig: jest.fn(async () => ({
+      error: null,
+      data: {
+        config: [],
+      },
+    })),
+    getLockdownStatus: jest.fn(async () => ({
+      error: null,
+      data: {
+        isLocked: false,
+        reason: null,
+      },
+    })),
+    getHotStories: jest.fn(async () => ({
+      error: null,
+      data: {
+        picks: [],
+      },
+    })),
+    listGenerationJobs: jest.fn(async () => ({
+      error: null,
+      data: {
+        fetchedAt: "2026-01-01T00:00:00.000Z",
+        jobs: [],
+      },
+    })),
+    trackPlaybackAdEvent: jest.fn(async () => ({
+      error: null,
+      data: {},
+    })),
+    claimGenerationReward: jest.fn(async () => ({
+      error: null,
+      data: {
+        rewardApplied: false,
+        quota: null,
+      },
+    })),
+  },
+  ProfileService: jest.fn().mockImplementation(() => ({
+    signUpWithEmail: jest.fn(),
+    signInWithEmail: jest.fn(),
+    signOut: jest.fn(),
+    bootstrapSession: jest.fn(),
+    verifyEmailCode: jest.fn(),
+    resendSignUpCode: jest.fn(),
+  })),
+  CaptchaService: jest.fn().mockImplementation(() => ({
+    isEnabled: () => false,
+    validateConfig: () => ({ valid: true, message: null }),
+  })),
+  toUserFriendlyCaptchaErrorMessage: () => "Captcha failed.",
+  getSupportedVoices: () => ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"],
+  AdminService: jest.fn().mockImplementation(() => ({
+    saveRolloutSettings: jest.fn(async () => ({
+      ok: true,
+      requestId: "req-test",
+    })),
+    saveVoiceCacheSafety: jest.fn(async () => ({
+      ok: true,
+      requestId: "req-test",
+    })),
+  })),
+  subredditIconService: {
+    getIconUrl: jest.fn(async () => "https://example.com/icon.png"),
+  },
+}));
+
+jest.mock("@/src/services/monetization", () => ({
+  showRewardedAd: jest.fn(async () => ({
+    completed: false,
+    errorReason: "No ad available",
+  })),
+}));
+
+jest.mock("@/src/features/generation", () => ({
+  useGenerateAudio: () => ({
+    loading: false,
+    problem: null,
+    statusMessage: null,
+    generate: jest.fn(async () => false),
+  }),
+}));
+
+jest.mock("@/src/features/library", () => ({
+  useLibrary: () => ({
+    episodes: [],
+    loading: false,
+    errorMessage: null,
+    refresh: jest.fn(async () => undefined),
+    removeEpisode: jest.fn(async () => undefined),
+  }),
+  useSaveToLibrary: () => ({
+    saveCurrentEpisode: jest.fn(async () => false),
+    isSaving: false,
+    saveError: null,
+  }),
+}));
+
+jest.mock("@/src/components/ui/MiniPlayer", () => ({
+  MiniPlayer: () => null,
+}));
+
+jest.mock("@/src/components/ui/AlbumCard", () => ({
+  AlbumCard: () => null,
+}));
+
+jest.mock("@/src/components/ui/TrackRow", () => ({
+  TrackRow: () => null,
+}));
+
+jest.mock("@/src/components/ui/SectionHeader", () => ({
+  SectionHeader: ({ title }: { title: string }) => <>{title}</>,
+}));
+
+type UserState = Pick<
+  AppStore,
+  | "profile"
+  | "isAnonymous"
+  | "voicePreference"
+  | "safetyToggles"
+  | "setProfile"
+  | "setUserSession"
+  | "setAuthGuidance"
+  | "setLastSignOutReason"
+  | "recordAuthFunnelEvent"
+  | "setVoicePreference"
+>;
+type AudioState = Pick<AppStore, "currentEpisode" | "setCurrentEpisode" | "resetAudioState">;
+type SystemState = Pick<AppStore, "isGenerationLocked" | "lockdownReason" | "setGenerationLockdown">;
+
+const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
+const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
+
+const baseUserState: UserState = {
+  profile: {
+    id: "user-1",
+    role: "user",
+    planTier: "free",
+    dailyCount: 0,
+    dailyLimit: 5,
+    dailyCharsUsed: 0,
+    dailyCharLimit: 20000,
+    adRewardChars: 0,
+    adRewardCounter: 0,
+    lastResetAt: "2026-01-01T00:00:00.000Z",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    trialGenerationsRemaining: 0,
+    creditBalance: 0,
+    isPremium: false,
+    premiumExpiresAt: null,
+    rewardedGrantCount: 0,
+    quota: {
+      charsUsedToday: 0,
+      baseCharLimit: 20000,
+      adRewardChars: 0,
+      totalBudgetChars: 20000,
+      remainingChars: 20000,
+      resetAt: "2026-01-01T00:00:00.000Z",
+    },
+    libraryItemCount: 0,
+    totalDownloadsBytes: 0,
+    preferredVoice: null,
+    preferredPlaybackSpeed: 1,
+    preferredAudioQuality: "standard",
+    downloadQuotaBytes: 0,
+  },
+  isAnonymous: false,
+  voicePreference: "Puck",
+  safetyToggles: {
+    hotStoriesEnabled: true,
+    accountTabEnabled: true,
+    sessionDiagnosticsEnabled: false,
+    bannerMessage: null,
+    bannerType: null,
+  },
+  setProfile: jest.fn(),
+  setUserSession: jest.fn(),
+  setAuthGuidance: jest.fn(),
+  setLastSignOutReason: jest.fn(),
+  recordAuthFunnelEvent: jest.fn(),
+  setVoicePreference: jest.fn(),
+};
+
+const baseAudioState: AudioState = {
+  currentEpisode: null,
+  setCurrentEpisode: jest.fn(),
+  resetAudioState: jest.fn(),
+};
+
+const baseSystemState: SystemState = {
+  isGenerationLocked: false,
+  lockdownReason: null,
+  setGenerationLockdown: jest.fn(),
+};
+
+function mockStores(overrides?: {
+  user?: Partial<UserState>;
+  audio?: Partial<AudioState>;
+  system?: Partial<SystemState>;
+}): void {
+  const userState: UserState = {
+    ...baseUserState,
+    ...overrides?.user,
+  };
+  const audioState: AudioState = {
+    ...baseAudioState,
+    ...overrides?.audio,
+  };
+  const systemState: SystemState = {
+    ...baseSystemState,
+    ...overrides?.system,
+  };
+
+  mockUseUserStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
+  );
+  mockUseAudioStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(audioState as unknown as AppStore)) as typeof useAudioStore
+  );
+  mockUseSystemStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(systemState as unknown as AppStore)) as typeof useSystemStore
+  );
+}
+
+describe("paywall route trigger points", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockStores();
+  });
+
+  it("opens paywall from Settings membership row", () => {
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByText("Upgrade to Premium"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+  });
+
+  it("opens paywall from Account membership card for signed-in free users", () => {
+    render(<AccountScreen />);
+
+    fireEvent.press(screen.getByText("Upgrade to Premium"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+  });
+
+  it("opens paywall from Home podcast mode toggle for free users", () => {
+    render(<HomeScreen />);
+
+    fireEvent.press(screen.getByText("Podcast Mode"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+  });
+});

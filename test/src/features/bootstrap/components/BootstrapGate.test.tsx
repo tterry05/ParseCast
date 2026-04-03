@@ -22,7 +22,7 @@ jest.mock("@/src/features/bootstrap/components/BootstrapCaptchaGate", () => ({
 jest.mock("@/src/store", () => ({
   useUserStore: (
     selector: (state: {
-      safetyToggles: { sessionDiagnosticsEnabled: boolean };
+      safetyToggles: { hotStoriesEnabled: boolean; sessionDiagnosticsEnabled: boolean };
       authDiagnostics: {
         authGuidance: string | null;
         lastSignOutReason: string | null;
@@ -32,6 +32,7 @@ jest.mock("@/src/store", () => ({
   ) =>
     selector({
       safetyToggles: {
+        hotStoriesEnabled: true,
         sessionDiagnosticsEnabled: false,
       },
       authDiagnostics: {

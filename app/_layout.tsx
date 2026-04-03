@@ -44,6 +44,13 @@ function RootLayoutNav() {
               }}
             />
             <Stack.Screen
+              name="(modals)/paywall"
+              options={{
+                title: "Premium",
+                presentation: "formSheet",
+              }}
+            />
+            <Stack.Screen
               name="privacy-policy"
               options={{
                 title: "Privacy Policy",

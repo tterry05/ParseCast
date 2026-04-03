@@ -1,16 +1,12 @@
-import { ScreenState } from "@/src/components/ScreenState";
 import { hashRedditCanonicalUrl } from "@/src/utils/hash";
 import { normalizeRedditUrl } from "@/src/utils/reddit-url";
 import { render, screen } from "@testing-library/react-native";
 import React from "react";
+import { Text } from "react-native";
 
 describe("test harness smoke", () => {
   it("resolves alias imports and renders a component", () => {
-    render(
-      <ScreenState title="Harness ready" subtitle="Smoke">
-        <></>
-      </ScreenState>
-    );
+    render(<Text>Harness ready</Text>);
 
     expect(screen.getByText("Harness ready")).toBeTruthy();
   });

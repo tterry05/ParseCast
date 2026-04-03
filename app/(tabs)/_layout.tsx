@@ -9,8 +9,8 @@ import { colors } from "@/src/theme";
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
-  const hotStoriesVisible = true;
   const keyboardVisible = useKeyboardVisible();
+  const hotStoriesVisible = useUserStore((state) => state.safetyToggles.hotStoriesEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
 

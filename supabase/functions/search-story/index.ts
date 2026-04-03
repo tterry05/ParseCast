@@ -6,7 +6,6 @@ import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
 interface SearchStoryRequest {
-  mode?: "search" | "quota";
   query?: string;
   subreddit?: string;
   sort?: "best" | "hot";
@@ -37,32 +36,6 @@ interface SearchAbuseRow {
   threshold: number;
 }
 
-interface SearchQuotaRow {
-  allowed: boolean;
-  used_today: number;
-  daily_limit: number;
-  remaining: number;
-  reset_at: string;
-  denial_reason: string | null;
-}
-
-interface SearchQuotaOnlyRow {
-  used_today: number;
-  daily_limit: number;
-  remaining: number;
-  reset_at: string;
-}
-
-interface SearchQuotaResponse {
-  requestId: string;
-  quota: {
-    usedToday: number;
-    dailyLimit: number;
-    remaining: number;
-    resetAt: string;
-  };
-}
-
 interface SearchSortConfig {
   column: "created_at" | "cache_hit_count";
   ascending: boolean;
@@ -90,12 +63,6 @@ function normalizeSubreddit(value: string | undefined): string | null {
   return `r/${stripped}`;
 }
 
-async function sha256Hex(input: string): Promise<string> {
-  const bytes = new TextEncoder().encode(input);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)].map((part) => part.toString(16).padStart(2, "0")).join("");
-}
-
 function escapeIlike(value: string): string {
   return value.replace(/[%_]/g, "\\$&");
 }
@@ -112,16 +79,6 @@ function mapSortConfig(sort: "best" | "hot"): SearchSortConfig {
     column: "created_at",
     ascending: false,
   };
-}
-
-function toActorKey(isAnonymous: boolean, userId: string, anonymousDeviceId: string | null): string {
-  if (isAnonymous) {
-    if (!anonymousDeviceId) {
-      throw new Error("Anonymous device identifier is required for anonymous search.");
-    }
-    return anonymousDeviceId;
-  }
-  return userId;
 }
 
 initSentry();
@@ -161,77 +118,14 @@ serveWithSentry("search-story", async (request) => {
     });
   }
 
-  const mode = payload.mode === "quota" ? "quota" : "search";
   const canonicalRequestId =
     payload.requestId && payload.requestId.trim().length > 0 ? payload.requestId.trim() : requestId;
 
-  let anonymousDeviceId: string | null = null;
   if (authContext.isAnonymous) {
     const requiredAnonymousDeviceId = requireAnonymousDeviceId(authContext);
     if (requiredAnonymousDeviceId instanceof Response) {
       return requiredAnonymousDeviceId;
     }
-    anonymousDeviceId = requiredAnonymousDeviceId;
-  }
-
-  const actorType = authContext.isAnonymous ? "anonymous" : "user";
-  const actorKey = toActorKey(authContext.isAnonymous, authContext.userId, anonymousDeviceId);
-
-  let planTier: "free" | "pro" = "free";
-  if (!authContext.isAnonymous) {
-    const { data: profile, error: profileError } = await authContext.serviceClient
-      .from("profiles")
-      .select("plan_tier")
-      .eq("id", authContext.userId)
-      .limit(1)
-      .maybeSingle<{ plan_tier: "free" | "pro" }>();
-
-    if (profileError) {
-      return problem({
-        type: "urn:parsecast:problems:profile-query",
-        title: "Profile query failed",
-        status: 500,
-        detail: profileError.message,
-        instance: `urn:parsecast:req:${requestId}`,
-      });
-    }
-
-    if (profile?.plan_tier === "pro") {
-      planTier = "pro";
-    }
-  }
-
-  if (mode === "quota") {
-    const quotaSnapshot = await authContext.serviceClient.rpc<SearchQuotaOnlyRow>("get_search_quota", {
-      p_actor_type: actorType,
-      p_actor_key: actorKey,
-      p_plan_tier: planTier,
-    });
-
-    if (quotaSnapshot.error || !quotaSnapshot.data?.[0]) {
-      return problem({
-        type: "urn:parsecast:problems:search-quota-check-failed",
-        title: "Search quota unavailable",
-        status: 500,
-        detail: quotaSnapshot.error?.message ?? "Could not read search quota.",
-        instance: `urn:parsecast:req:${requestId}`,
-      });
-    }
-
-    const quotaRow = quotaSnapshot.data[0];
-    const response: SearchQuotaResponse = {
-      requestId: canonicalRequestId,
-      quota: {
-        usedToday: quotaRow.used_today,
-        dailyLimit: quotaRow.daily_limit,
-        remaining: quotaRow.remaining,
-        resetAt: quotaRow.reset_at,
-      },
-    };
-
-    return json(response, 200, {
-      "x-parsecast-request-id": requestId,
-    });
   }
 
   const query = payload.query?.trim() ?? "";
@@ -259,8 +153,8 @@ serveWithSentry("search-story", async (request) => {
   const sort = normalizeSort(payload.sort);
 
   const abuseResult = await authContext.serviceClient.rpc<SearchAbuseRow>("check_search_abuse", {
-    p_actor_type: actorType,
-    p_actor_key: actorKey,
+    p_actor_type: authContext.isAnonymous ? "anonymous" : "user",
+    p_actor_key: authContext.userId,
     p_request_id: canonicalRequestId,
   });
 
@@ -291,49 +185,6 @@ serveWithSentry("search-story", async (request) => {
       code: abuse.denial_reason ?? "search-abuse-cooldown",
       limitKind: "abuse",
       blockedUntil,
-    });
-  }
-
-  const queryHash = await sha256Hex(
-    `${query.toLowerCase()}|${normalizedSubreddit ?? ""}|${sort}|${actorType}|${actorKey}`
-  );
-
-  const quotaReservation = await authContext.serviceClient.rpc<SearchQuotaRow>("reserve_search_quota", {
-    p_actor_type: actorType,
-    p_actor_key: actorKey,
-    p_plan_tier: planTier,
-    p_request_id: canonicalRequestId,
-    p_query_hash: queryHash,
-    p_subreddit: normalizedSubreddit,
-    p_sort_mode: sort,
-  });
-
-  if (quotaReservation.error || !quotaReservation.data?.[0]) {
-    return problem({
-      type: "urn:parsecast:problems:search-quota-check-failed",
-      title: "Search quota check failed",
-      status: 500,
-      detail: quotaReservation.error?.message ?? "Could not reserve search quota.",
-      instance: `urn:parsecast:req:${requestId}`,
-    });
-  }
-
-  const reservedQuota = quotaReservation.data[0];
-  if (!reservedQuota.allowed) {
-    const retryAfterSeconds = Math.max(
-      1,
-      Math.ceil((new Date(reservedQuota.reset_at).getTime() - Date.now()) / 1000)
-    );
-    return problem({
-      type: "urn:parsecast:problems:search-quota-reached",
-      title: "Daily search limit reached",
-      status: 429,
-      detail: `Daily search limit reached (${reservedQuota.daily_limit}).`,
-      instance: `urn:parsecast:req:${requestId}`,
-      retryAfterSeconds,
-      code: reservedQuota.denial_reason ?? "search-quota-reached",
-      limitKind: "quota",
-      resetAt: reservedQuota.reset_at,
     });
   }
 
@@ -388,20 +239,6 @@ serveWithSentry("search-story", async (request) => {
     });
   }
 
-  const quotaSnapshot = await authContext.serviceClient.rpc<SearchQuotaOnlyRow>("get_search_quota", {
-    p_actor_type: actorType,
-    p_actor_key: actorKey,
-    p_plan_tier: planTier,
-  });
-
-  const resolvedQuotaRow = quotaSnapshot.data?.[0];
-  const quota = {
-    usedToday: resolvedQuotaRow?.used_today ?? reservedQuota.used_today,
-    dailyLimit: resolvedQuotaRow?.daily_limit ?? reservedQuota.daily_limit,
-    remaining: resolvedQuotaRow?.remaining ?? reservedQuota.remaining,
-    resetAt: resolvedQuotaRow?.reset_at ?? reservedQuota.reset_at,
-  };
-
   return json(
     {
       requestId: canonicalRequestId,
@@ -427,7 +264,6 @@ serveWithSentry("search-story", async (request) => {
           createdAt: row.created_at,
         },
       })),
-      quota,
     },
     200,
     {

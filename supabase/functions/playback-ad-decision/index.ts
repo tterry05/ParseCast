@@ -5,7 +5,6 @@ import { requireAnonymousDeviceId, requireAuthContext, type AuthContext } from "
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 
-type PlanTier = "free" | "pro";
 type PrerollDecisionReason =
   | "eligible"
   | "feature_disabled"
@@ -91,10 +90,6 @@ function parseBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-function parsePlanTier(value: string | null): PlanTier {
-  return value === "pro" ? "pro" : "free";
-}
-
 function parseAdProvider(value: unknown): "admob_test" | "house" {
   return value === "admob_test" ? "admob_test" : "house";
 }
@@ -151,17 +146,17 @@ async function resolveAdCreative(authContext: AuthContext): Promise<PrerollAdCre
   };
 }
 
-async function resolvePlanTier(authContext: AuthContext): Promise<PlanTier | Response> {
+async function hasPremiumEntitlement(authContext: AuthContext): Promise<boolean | Response> {
   if (authContext.isAnonymous) {
-    return "free";
+    return false;
   }
 
   const { data, error } = await authContext.serviceClient
     .from("profiles")
-    .select("plan_tier")
+    .select("is_premium, premium_expires_at")
     .eq("id", authContext.userId)
     .limit(1)
-    .maybeSingle<{ plan_tier: "free" | "pro" }>();
+    .maybeSingle<{ is_premium: boolean; premium_expires_at: string | null }>();
 
   if (error) {
     return problem({
@@ -173,7 +168,20 @@ async function resolvePlanTier(authContext: AuthContext): Promise<PlanTier | Res
     });
   }
 
-  return parsePlanTier(data?.plan_tier ?? null);
+  if (!data?.is_premium) {
+    return false;
+  }
+
+  if (!data.premium_expires_at) {
+    return false;
+  }
+
+  const expiresAtMs = Date.parse(data.premium_expires_at);
+  if (!Number.isFinite(expiresAtMs)) {
+    return false;
+  }
+
+  return expiresAtMs > Date.now();
 }
 
 function resolveActorIdentity(authContext: AuthContext): ActorIdentity | Response {
@@ -326,9 +334,9 @@ serveWithSentry("playback-ad-decision", async (request) => {
     return actorIdentity;
   }
 
-  const planTier = await resolvePlanTier(authContext);
-  if (planTier instanceof Response) {
-    return planTier;
+  const premiumEntitlement = await hasPremiumEntitlement(authContext);
+  if (premiumEntitlement instanceof Response) {
+    return premiumEntitlement;
   }
 
   const prerollEnabledRaw = await getConfigValue<unknown>(authContext.serviceClient, "preroll_enabled", true);
@@ -368,7 +376,7 @@ serveWithSentry("playback-ad-decision", async (request) => {
     );
   }
 
-  if (planTier === "pro") {
+  if (premiumEntitlement) {
     return json(
       buildDecisionResponse({
         requestId: canonicalRequestId,

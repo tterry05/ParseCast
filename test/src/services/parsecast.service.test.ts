@@ -147,6 +147,11 @@ function createProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     preferred_playback_speed: null,
     preferred_audio_quality: null,
     download_quota_bytes: 50_000_000,
+    trial_generations_remaining: 3,
+    credit_balance: 2,
+    is_premium: false,
+    premium_expires_at: null,
+    rewarded_grant_count: 0,
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-05T00:00:00.000Z",
     ...overrides,
@@ -197,13 +202,18 @@ describe("mapProfileRow", () => {
       preferred_voice: "Nova",
       preferred_playback_speed: 1.25,
       preferred_audio_quality: "high",
+      trial_generations_remaining: 1,
+      credit_balance: 8,
+      is_premium: true,
+      premium_expires_at: "2026-02-01T00:00:00.000Z",
+      rewarded_grant_count: 2,
     });
 
     const mapped = mapProfileRow(row);
 
     expect(mapped).toMatchObject({
       id: row.id,
-      role: "user",
+      role: "owner",
       planTier: row.plan_tier,
       dailyCount: row.daily_count,
       dailyLimit: row.daily_limit,
@@ -214,6 +224,11 @@ describe("mapProfileRow", () => {
       lastResetAt: row.last_reset_at,
       createdAt: row.created_at,
       updatedAt: row.updated_at,
+      trialGenerationsRemaining: 1,
+      creditBalance: 8,
+      isPremium: true,
+      premiumExpiresAt: "2026-02-01T00:00:00.000Z",
+      rewardedGrantCount: 2,
       libraryItemCount: row.library_item_count,
       totalDownloadsBytes: row.total_downloads_bytes,
       preferredVoice: row.preferred_voice,
@@ -231,15 +246,15 @@ describe("mapProfileRow", () => {
     });
   });
 
-  it("always normalizes profile roles to user on mobile client", () => {
+  it("preserves owner and admin roles and falls back unknown roles to user", () => {
     const rowWithUnknownRole = {
       ...createProfileRow(),
       role: "super-admin",
     } as unknown as ProfileRow;
 
     expect(mapProfileRow(rowWithUnknownRole).role).toBe("user");
-    expect(mapProfileRow(createProfileRow({ role: "owner" })).role).toBe("user");
-    expect(mapProfileRow(createProfileRow({ role: "admin" })).role).toBe("user");
+    expect(mapProfileRow(createProfileRow({ role: "owner" })).role).toBe("owner");
+    expect(mapProfileRow(createProfileRow({ role: "admin" })).role).toBe("admin");
   });
 
   it("clamps quota remaining to zero when usage exceeds limit", () => {
@@ -353,6 +368,124 @@ describe("AudioService edge behavior", () => {
     });
 
     randomUuidSpy.mockRestore();
+  });
+
+  it("checks generation entitlement with required credits", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        allowed: true,
+        source: "trial",
+        requiredCredits: 2,
+        trialRemaining: 1,
+        creditBalance: 0,
+        rewardedGrantCount: 0,
+        isPremium: false,
+        premiumExpiresAt: null,
+      },
+      error: null,
+    });
+
+    const result = await service.checkEntitlement(2);
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "check-entitlement",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          requiredCredits: 2,
+        }),
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        allowed: true,
+        source: "trial",
+        requiredCredits: 2,
+        trialRemaining: 1,
+        creditBalance: 0,
+        rewardedGrantCount: 0,
+        isPremium: false,
+        premiumExpiresAt: null,
+      },
+      error: null,
+    });
+  });
+
+  it("grants rewarded generation with ad metadata", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        granted: true,
+        source: "rewarded_ad",
+        adImpressionId: "imp-123",
+        grantId: "grant-1",
+        trialRemaining: 0,
+        creditBalance: 2,
+        rewardedGrantCount: 1,
+        isPremium: false,
+        premiumExpiresAt: null,
+      },
+      error: null,
+    });
+
+    const result = await service.grantRewardedGeneration("imp-123", "admob", "unit-1", "generation-limit");
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "grant-rewarded-generation",
+      expect.objectContaining({
+        body: {
+          adImpressionId: "imp-123",
+          adNetwork: "admob",
+          adUnitId: "unit-1",
+          placement: "generation-limit",
+        },
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        granted: true,
+        source: "rewarded_ad",
+        adImpressionId: "imp-123",
+        grantId: "grant-1",
+        trialRemaining: 0,
+        creditBalance: 2,
+        rewardedGrantCount: 1,
+        isPremium: false,
+        premiumExpiresAt: null,
+      },
+      error: null,
+    });
+  });
+
+  it("records hot-story plays", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        episodeId: "episode-123",
+        playCount: 18,
+        recordedAt: "2026-01-05T12:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const result = await service.recordPlay("episode-123");
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "record-play",
+      expect.objectContaining({
+        body: {
+          episodeId: "episode-123",
+        },
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        episodeId: "episode-123",
+        playCount: 18,
+        recordedAt: "2026-01-05T12:00:00.000Z",
+      },
+      error: null,
+    });
   });
 
   it("submits generation jobs with podcast payload metadata", async () => {
@@ -687,6 +820,46 @@ describe("ProfileService bootstrap logging", () => {
       isAnonymous: false,
       errorMessage: "profiles table unavailable",
     });
+  });
+
+  it("hydrates anonymous sessions with local defaults when profile row is blocked", async () => {
+    const service = new ProfileService();
+    const anonymousUser = createSupabaseUser({
+      id: "anon-user",
+      is_anonymous: true,
+    });
+
+    mockSupabase.auth.getSession.mockResolvedValue({
+      data: { session: { user: anonymousUser } },
+      error: null,
+    });
+    mockProfileLookup({
+      data: null,
+      error: {
+        code: "42501",
+        message: "row-level security policy for table profiles",
+      },
+    });
+
+    const bootstrap = await service.bootstrapSession();
+
+    expect(bootstrap.profile).toMatchObject({
+      id: "anon-user",
+      planTier: "free",
+      trialGenerationsRemaining: 0,
+      creditBalance: 0,
+      isPremium: false,
+      premiumExpiresAt: null,
+      rewardedGrantCount: 0,
+      quota: {
+        charsUsedToday: 0,
+        remainingChars: 0,
+      },
+    });
+    expect(mockSupabase.functions.invoke).not.toHaveBeenCalledWith(
+      "usage-quota",
+      expect.anything()
+    );
   });
 
   it("returns fallback session users after refresh failures and logs the recovery path", async () => {

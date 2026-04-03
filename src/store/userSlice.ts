@@ -7,6 +7,12 @@ const defaultMonetizationState = {
   planTier: "free" as const,
   entitlements: {
     proAccess: "unknown" as const,
+    generationAccess: "unknown" as const,
+    trialGenerationsRemaining: 0,
+    creditBalance: 0,
+    rewardedGrantCount: 0,
+    isPremium: false,
+    premiumExpiresAt: null,
   },
   adPolicy: {
     enabled: true,
@@ -54,6 +60,7 @@ const defaultUserState = {
   voicePreference: "Puck",
   monetization: defaultMonetizationState,
   safetyToggles: {
+    hotStoriesEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.hotStoriesEnabled,
     accountTabEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.accountTabEnabled,
     sessionDiagnosticsEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.sessionDiagnosticsEnabled,
     bannerMessage: DEFAULT_CLIENT_CONFIG_TOGGLES.bannerMessage,
@@ -86,7 +93,13 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
         ...defaultUserState.monetization,
         planTier: profile.planTier,
         entitlements: {
-          proAccess: profile.planTier === "pro" ? "active" : "inactive",
+          proAccess: profile.isPremium || profile.planTier === "pro" ? "active" : "inactive",
+          generationAccess: "unknown",
+          trialGenerationsRemaining: profile.trialGenerationsRemaining,
+          creditBalance: profile.creditBalance,
+          rewardedGrantCount: profile.rewardedGrantCount,
+          isPremium: profile.isPremium,
+          premiumExpiresAt: profile.premiumExpiresAt,
         },
       },
     });
@@ -118,7 +131,12 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
         planTier: profile.planTier,
         entitlements: {
           ...state.monetization.entitlements,
-          proAccess: profile.planTier === "pro" ? "active" : "inactive",
+          proAccess: profile.isPremium || profile.planTier === "pro" ? "active" : "inactive",
+          trialGenerationsRemaining: profile.trialGenerationsRemaining,
+          creditBalance: profile.creditBalance,
+          rewardedGrantCount: profile.rewardedGrantCount,
+          isPremium: profile.isPremium,
+          premiumExpiresAt: profile.premiumExpiresAt,
         },
       },
     }));

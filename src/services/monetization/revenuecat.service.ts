@@ -1,4 +1,11 @@
-import type { CustomerInfo, PurchasesOfferings, PurchasesPackage } from "react-native-purchases";
+import type {
+  CustomerInfo,
+  LogInResult,
+  MakePurchaseResult,
+  PurchasesOffering,
+  PurchasesOfferings,
+  PurchasesPackage,
+} from "react-native-purchases";
 
 import { runtimeConfig } from "@/src/config/runtime";
 import type { EntitlementStatus } from "@/src/types";
@@ -41,6 +48,19 @@ export interface MonetizationSnapshot {
   availablePackageCount: number;
 }
 
+export interface RevenueCatOfferingPackage {
+  revenueCatPackage: PurchasesPackage;
+  packageIdentifier: string;
+  productIdentifier: string;
+  localizedPrice: string;
+}
+
+export interface RevenueCatCurrentOffering {
+  offering: PurchasesOffering | null;
+  offeringIdentifier: string | null;
+  packages: RevenueCatOfferingPackage[];
+}
+
 export class RevenueCatService {
   private configured = false;
 
@@ -70,6 +90,44 @@ export class RevenueCatService {
     const purchases = getPurchasesOrThrow();
     const offerings: PurchasesOfferings = await purchases.getOfferings();
     return offerings.current?.availablePackages ?? [];
+  }
+
+  async getCurrentOffering(): Promise<RevenueCatCurrentOffering> {
+    const purchases = getPurchasesOrThrow();
+    const offerings: PurchasesOfferings = await purchases.getOfferings();
+    const currentOffering = offerings.current;
+    const packages = currentOffering?.availablePackages ?? [];
+
+    return {
+      offering: currentOffering,
+      offeringIdentifier: currentOffering?.identifier ?? null,
+      packages: packages.map((revenueCatPackage) => ({
+        revenueCatPackage,
+        packageIdentifier: revenueCatPackage.identifier,
+        productIdentifier: revenueCatPackage.product.identifier,
+        localizedPrice: revenueCatPackage.product.priceString,
+      })),
+    };
+  }
+
+  async purchasePackage(revenueCatPackage: PurchasesPackage): Promise<MakePurchaseResult> {
+    const purchases = getPurchasesOrThrow();
+    return purchases.purchasePackage(revenueCatPackage);
+  }
+
+  async restorePurchases(): Promise<CustomerInfo> {
+    const purchases = getPurchasesOrThrow();
+    return purchases.restorePurchases();
+  }
+
+  async bindUser(appUserId: string): Promise<LogInResult | null> {
+    const trimmedAppUserId = appUserId.trim();
+    if (trimmedAppUserId.length === 0) {
+      return null;
+    }
+
+    const purchases = getPurchasesOrThrow();
+    return purchases.logIn(trimmedAppUserId);
   }
 }
 

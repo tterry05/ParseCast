@@ -1,4 +1,4 @@
-import { useFocusEffect } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
@@ -6,7 +6,9 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { filterHotStoryCards, useHotStoriesFeed, type HotStoriesFilterState } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useAudioStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
+import type { Episode } from "@/src/types";
 
 const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
   { value: "popular", label: "Popular" },
@@ -23,7 +25,7 @@ const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: 
 
 function formatDurationLabel(seconds: number | null): string {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
-    return "Unknown length";
+    return "Length pending";
   }
 
   if (seconds < 60) {
@@ -47,6 +49,7 @@ export default function HotStoriesScreen() {
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
+  const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
 
   const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry } = useHotStoriesFeed();
   const [filters, setFilters] = useState<HotStoriesFilterState>({
@@ -104,6 +107,38 @@ export default function HotStoriesScreen() {
       sort: "popular",
     });
   }, []);
+
+  const handlePlayPick = useCallback(
+    (pick: (typeof filteredCards)[number]) => {
+      if (!pick.audioUrl) {
+        return;
+      }
+
+      const episode: Episode = {
+        id: pick.episodeId ?? `hot-${pick.key}`,
+        redditUrl: pick.redditUrl ?? "",
+        redditUrlHash: pick.redditUrlHash ?? "",
+        subreddit: pick.subreddit,
+        title: pick.title,
+        sourcePostId: pick.sourcePostId,
+        sourceAuthor: pick.sourceAuthor,
+        audioUrl: pick.audioUrl,
+        audioMimeType: pick.audioMimeType ?? "audio/wav",
+        durationSeconds: pick.durationSeconds,
+        voiceId: pick.voiceId ?? "Puck",
+        generationMode: pick.generationMode,
+        podcastHostVoiceId: pick.podcastHostVoiceId,
+        podcastGuestVoiceId: pick.podcastGuestVoiceId,
+        generationModel: "hot-stories-feed",
+        generationPromptVersion: "hot-stories-feed",
+        createdAt: pick.createdAt,
+      };
+
+      setCurrentEpisode(episode);
+      router.push("/player");
+    },
+    [setCurrentEpisode]
+  );
 
   return (
     <ScrollView
@@ -263,25 +298,36 @@ export default function HotStoriesScreen() {
 
       {hasFilteredPicks
         ? filteredCards.map((pick) => (
-            <View key={pick.key} style={styles.pickCard}>
+            <Pressable
+              key={pick.key}
+              style={styles.pickCard}
+              onPress={() => {
+                handlePlayPick(pick);
+              }}
+              disabled={!pick.audioUrl}
+            >
               <View style={styles.pickHeader}>
-                <Text style={styles.rankBadge}>#{pick.rank}</Text>
                 <Image
                   source={pick.iconUrl ? { uri: pick.iconUrl } : require("@/assets/images/icon.png")}
                   style={styles.subredditIcon}
                 />
                 <View style={styles.pickHeaderText}>
-                  <Text style={styles.pickTitle} numberOfLines={2} selectable>
-                    {pick.title}
-                  </Text>
-                  <Text style={styles.pickMeta} selectable>
+                  <View style={styles.pickTitleRow}>
+                    <Text style={styles.rankBadge}>#{pick.rank}</Text>
+                    <Text style={styles.pickTitle} numberOfLines={2} selectable>
+                      {pick.title}
+                    </Text>
+                  </View>
+                  <Text style={styles.pickMeta} numberOfLines={1} selectable>
                     {normalizeSubreddit(pick.subreddit)} • {formatDurationLabel(pick.durationSeconds)} •{" "}
                     {pick.voiceId ?? "Unknown voice"}
                   </Text>
                 </View>
               </View>
-              <Text style={styles.pickReason}>{pick.reason}</Text>
-            </View>
+              <Text style={styles.pickReason} numberOfLines={2}>
+                {pick.reason}
+              </Text>
+            </Pressable>
           ))
         : null}
 
@@ -431,36 +477,41 @@ const createStyles = (palette: AppPalette) =>
       paddingVertical: spacing.md,
     },
     pickHeader: {
-      alignItems: "flex-start",
+      alignItems: "center",
       flexDirection: "row",
       marginBottom: spacing.sm,
+    },
+    pickTitleRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.xs,
+      marginBottom: spacing.xxs,
     },
     rankBadge: {
       backgroundColor: palette.accentMuted,
       borderRadius: 999,
       color: palette.accent,
-      fontSize: 15,
+      fontSize: 13,
       fontWeight: "800",
       overflow: "hidden",
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
+      paddingHorizontal: spacing.xs,
+      paddingVertical: 2,
     },
     pickHeaderText: {
       flex: 1,
       marginLeft: spacing.sm,
     },
     subredditIcon: {
-      borderRadius: 12,
-      height: 24,
-      marginLeft: spacing.sm,
-      width: 24,
+      borderRadius: 20,
+      height: 40,
+      width: 40,
     },
     pickTitle: {
       color: palette.textPrimary,
-      fontSize: 20,
+      flex: 1,
+      fontSize: 19,
       fontWeight: "800",
       letterSpacing: -0.2,
-      marginBottom: spacing.xxs,
     },
     pickMeta: {
       color: palette.textSecondary,

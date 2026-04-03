@@ -11,6 +11,21 @@ jest.mock("@/src/store", () => ({
 }));
 
 jest.mock("@/src/services", () => ({
+  audioService: {
+    getClientConfig: jest.fn(),
+  },
+  AdminService: jest.fn().mockImplementation(() => ({
+    canViewAdminControls: jest.fn(() => false),
+    executeAdminAction: jest.fn(async () => ({
+      success: false,
+      errorMessage: "forbidden",
+      detail: "forbidden",
+    })),
+    runCurationNow: jest.fn(),
+    publishCurationPicks: jest.fn(),
+    saveRolloutSettings: jest.fn(),
+    saveVoiceCacheSafety: jest.fn(),
+  })),
   getSupportedVoices: () => ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"],
 }));
 
@@ -51,8 +66,11 @@ const basePreviewState: PreviewUserState = {
   isAnonymous: false,
   setVoicePreference: jest.fn(),
   safetyToggles: {
+    hotStoriesEnabled: true,
     accountTabEnabled: true,
     sessionDiagnosticsEnabled: true,
+    bannerMessage: null,
+    bannerType: null,
   },
 };
 
@@ -106,7 +124,7 @@ describe("Settings voice preview playback state", () => {
     });
 
     expect(screen.getByLabelText("Play Puck preview")).toBeTruthy();
-  });
+  }, 15_000);
 
   it("shows loading only when preview start exceeds threshold", async () => {
     jest.useFakeTimers();

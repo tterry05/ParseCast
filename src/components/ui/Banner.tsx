@@ -1,6 +1,5 @@
 import { View, Text, StyleSheet, ViewStyle } from "react-native";
-
-import { colors } from "@/src/theme";
+import type { ReactNode } from "react";
 
 interface BannerProps {
   message: string;
@@ -18,15 +17,15 @@ const bannerStyles = StyleSheet.create({
     lineHeight: 20,
   },
   info: {
-    borderLeftColor: colors.blue,
+    borderLeftColor: "#0066CC",
     backgroundColor: "#EBF0FF",
   },
   warning: {
-    borderLeftColor: colors.orange,
+    borderLeftColor: "#FF9900",
     backgroundColor: "#FFF5E6",
   },
   error: {
-    borderLeftColor: colors.red,
+    borderLeftColor: "#CC0000",
     backgroundColor: "#FFE6E6",
   },
   infoText: {
@@ -40,7 +39,7 @@ const bannerStyles = StyleSheet.create({
   },
 });
 
-export function Banner({ message, type }: BannerProps): JSX.Element {
+export function Banner({ message, type }: BannerProps): ReactNode {
   const containerStyle: ViewStyle[] = [
     bannerStyles.container,
     bannerStyles[type],

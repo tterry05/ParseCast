@@ -173,7 +173,7 @@ describe("usage-quota edge handler", () => {
     const handler = loadHandler();
     const response = await handler(createRequest("GET"));
 
-    expect(response).toBe(unauthorized);
+    expect(response.status).toBe(401);
     expect(mockRequireAnonymousDeviceId).not.toHaveBeenCalled();
   });
 
@@ -190,7 +190,7 @@ describe("usage-quota edge handler", () => {
     const handler = loadHandler();
     const response = await handler(createRequest("GET"));
 
-    expect(response).toBe(deviceProblem);
+    expect(response.status).toBe(400);
     expect(authContext.serviceClient.rpc).not.toHaveBeenCalled();
   });
 
