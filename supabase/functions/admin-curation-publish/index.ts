@@ -111,7 +111,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireAdminContext(request, requestId);
@@ -128,7 +128,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 400,
       detail: parsedPayload,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const shapeError = validateManualPicksShape(parsedPayload.picks);
@@ -139,7 +139,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 400,
       detail: shapeError,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const { data: runRecord, error: runLookupError } = await context.serviceClient
@@ -156,7 +156,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 500,
       detail: runLookupError.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   if (!runRecord) {
@@ -166,7 +166,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 404,
       detail: "Curation run was not found.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const normalizedPicks = parsedPayload.picks.map((pick) => ({
@@ -197,7 +197,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
         status: 500,
         detail: `Could not resolve episode metadata: ${episodeLookupError.message}`,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
 
     for (const episode of episodes ?? []) {
@@ -212,7 +212,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
         status: 400,
         detail: `Episode not found for pick: ${unresolvedEpisodeId}.`,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
   }
 
@@ -231,7 +231,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
         status: 400,
         detail: `Pick rank ${pick.rank} is missing title.`,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
 
     if (resolvedSubreddit.length === 0) {
@@ -241,7 +241,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
         status: 400,
         detail: `Pick rank ${pick.rank} is missing subreddit.`,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
 
     if (resolvedReason.length === 0) {
@@ -251,7 +251,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
         status: 400,
         detail: `Pick rank ${pick.rank} is missing reason.`,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
 
     resolvedPicks.push({
@@ -288,7 +288,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 500,
       detail: collectionError?.message ?? "Could not upsert weekly collection.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const { error: deleteExistingError } = await context.serviceClient
@@ -303,7 +303,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 500,
       detail: `Could not clear existing weekly picks: ${deleteExistingError.message}`,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const { error: insertPickError } = await context.serviceClient.from("weekly_collection_picks").insert(
@@ -325,7 +325,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 500,
       detail: insertPickError.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const { error: runUpdateError } = await context.serviceClient
@@ -349,7 +349,7 @@ serveWithSentry("admin-curation-publish", async (request) => {
       status: 500,
       detail: `Weekly picks were stored but run update failed: ${runUpdateError.message}`,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   await context.serviceClient.from("admin_audit_log").insert({

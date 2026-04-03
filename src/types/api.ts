@@ -1,8 +1,11 @@
-import type { CacheStatus, EpisodeSummary, VoiceId } from "@/src/types/episode";
+import type { CacheStatus, EpisodeSummary, GenerationMode, VoiceId } from "@/src/types/episode";
 
 export interface GenerateAudioRequest {
   redditUrl: string;
   voiceId: VoiceId;
+  mode?: GenerationMode;
+  podcastHostVoiceId?: VoiceId;
+  podcastGuestVoiceId?: VoiceId;
   requestId?: string;
   reddit?: GenerateAudioInternalRequest["reddit"];
 }
@@ -26,6 +29,9 @@ export interface GenerateAudioInternalRequest {
     };
   };
   voiceId: VoiceId;
+  mode?: GenerationMode;
+  podcastHostVoiceId?: VoiceId;
+  podcastGuestVoiceId?: VoiceId;
   requestId?: string;
 }
 
@@ -40,10 +46,66 @@ export interface GenerateAudioSuccessResponse {
   usage?: UsageQuotaResponse;
   cachePolicy?: {
     mode: "return_cached_any_voice" | "match_requested_voice" | "prefer_requested_voice_with_budget_guard";
-    requestedVoiceId: VoiceId;
-    selectedVoiceId: VoiceId;
-    voiceOverriddenByCache: boolean;
+      requestedVoiceId: VoiceId;
+      selectedVoiceId: VoiceId;
+      voiceOverriddenByCache: boolean;
   };
+}
+
+export type GenerationJobStatus = "queued" | "running" | "succeeded" | "failed";
+export type GenerationJobTriggerSource = "home" | "search";
+
+export interface GenerationJobCreateRequest {
+  redditUrl: string;
+  voiceId: VoiceId;
+  mode?: GenerationMode;
+  podcastHostVoiceId?: VoiceId;
+  podcastGuestVoiceId?: VoiceId;
+  triggerSource?: GenerationJobTriggerSource;
+  requestId?: string;
+}
+
+export interface GenerationJobCreateResponse {
+  requestId: string;
+  accepted: boolean;
+  job: {
+    id: string;
+    status: GenerationJobStatus;
+    generationMode: GenerationMode;
+    requestedVoiceId: VoiceId;
+    podcastHostVoiceId: VoiceId | null;
+    podcastGuestVoiceId: VoiceId | null;
+    createdAt: string;
+  };
+}
+
+export interface GenerationJobListRequest {
+  statuses?: GenerationJobStatus[];
+  limit?: number;
+}
+
+export interface GenerationJobListItem {
+  id: string;
+  status: GenerationJobStatus;
+  generationMode: GenerationMode;
+  requestedVoiceId: VoiceId;
+  podcastHostVoiceId: VoiceId | null;
+  podcastGuestVoiceId: VoiceId | null;
+  canonicalUrl: string;
+  redditUrlHash: string;
+  triggerSource: GenerationJobTriggerSource;
+  requestId: string | null;
+  episodeId: string | null;
+  errorMessage: string | null;
+  retryable: boolean;
+  createdAt: string;
+  startedAt: string | null;
+  completedAt: string | null;
+}
+
+export interface GenerationJobListResponse {
+  fetchedAt: string;
+  jobs: GenerationJobListItem[];
 }
 
 export interface ProblemDetails {
@@ -76,6 +138,13 @@ export interface ClientConfigEntry {
 export interface ClientConfigResponse {
   version: string;
   config: ClientConfigEntry[];
+  fetchedAt: string;
+}
+
+export interface LockdownStatusResponse {
+  isLocked: boolean;
+  reason: string | null;
+  effectiveAt: string | null;
   fetchedAt: string;
 }
 
@@ -167,6 +236,9 @@ export interface HotStoryItem {
   redditUrlHash: string | null;
   sourcePostId: string | null;
   sourceAuthor: string | null;
+  generationMode: GenerationMode;
+  podcastHostVoiceId: VoiceId | null;
+  podcastGuestVoiceId: VoiceId | null;
   generationModel: string | null;
   generationPromptVersion: string | null;
 }
@@ -208,7 +280,7 @@ export interface SearchStoryResponse {
   subreddit: string | null;
   sort: SearchSortMode;
   candidates: SearchStoryCandidate[];
-  quota: SearchQuota;
+  quota?: SearchQuota;
 }
 
 export interface SearchQuotaResponse {

@@ -1,10 +1,9 @@
 import { useCallback, useMemo, useRef, useState } from "react";
 
 import { AudioService } from "@/src/services";
-import { useAudioStore, useUserStore } from "@/src/store";
+import { useAudioStore } from "@/src/store";
 import type { GenerateAudioRequest, ProblemDetails } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
-import { canonicalizeAndHashRedditUrl } from "@/src/utils";
 
 const audioService = new AudioService();
 const logger = createClientLogger("generation-hook");
@@ -39,22 +38,21 @@ export interface GenerationState {
 export function useGenerateAudio(): GenerationState {
   const [loading, setLoading] = useState(false);
   const [problem, setProblem] = useState<ProblemDetails | null>(null);
-  const [statusMessage, setStatusMessage] = useState("Ready to generate your first episode.");
+  const [statusMessage, setStatusMessage] = useState("Ready to queue your first episode.");
   const activeGenerateRequest = useRef<string | null>(null);
   const setStatus = useAudioStore((state) => state.setStatus);
-  const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const setAudioError = useAudioStore((state) => state.setAudioError);
-  const incrementInterstitialCounter = useUserStore((state) => state.incrementInterstitialCounter);
-  const profile = useUserStore((state) => state.profile);
-  const setProfile = useUserStore((state) => state.setProfile);
 
   const generate = useCallback(
     async (request: GenerateAudioRequest) => {
-      const requestKey = `${request.voiceId}:${request.redditUrl.trim().toLowerCase()}`;
+      const requestKey = `${request.mode ?? "narration"}:${request.voiceId}:${request.podcastHostVoiceId ?? "none"}:${request.podcastGuestVoiceId ?? "none"}:${request.redditUrl.trim().toLowerCase()}`;
       const inputLog = sanitizeUrlForLog(request.redditUrl);
       logger.info("generation.start", {
         requestId: request.requestId ?? null,
         voiceId: request.voiceId,
+        mode: request.mode ?? "narration",
+        podcastHostVoiceId: request.podcastHostVoiceId ?? null,
+        podcastGuestVoiceId: request.podcastGuestVoiceId ?? null,
         redditInputLength: request.redditUrl.trim().length,
         redditInputHost: inputLog.host,
         redditInputPathPreview: inputLog.pathPreview,
@@ -74,10 +72,23 @@ export function useGenerateAudio(): GenerationState {
       setProblem(null);
       setStatus("loading");
       setAudioError(null);
-      setStatusMessage("Connecting to Reddit...");
+      setStatusMessage("Submitting to the queue...");
 
       try {
-        const result = await audioService.generateAudio(request);
+        const mode = request.mode ?? "narration";
+        const result = await audioService.submitGenerationJob({
+          redditUrl: request.redditUrl,
+          voiceId: request.voiceId,
+          mode,
+          ...(mode === "podcast"
+            ? {
+                podcastHostVoiceId: request.podcastHostVoiceId,
+                podcastGuestVoiceId: request.podcastGuestVoiceId,
+              }
+            : {}),
+          triggerSource: "home",
+          ...(request.requestId ? { requestId: request.requestId } : {}),
+        });
 
         if (result.error) {
           logger.warn("generation.result.error", {
@@ -94,87 +105,20 @@ export function useGenerateAudio(): GenerationState {
           return false;
         }
 
-        logger.info("generation.result.success", {
+        logger.info("generation.job.submit.success", {
           requestId: request.requestId ?? null,
-          episodeId: result.data.episode.id,
-          cache: result.data.cache,
-          voiceId: result.data.episode.voiceId,
-          durationSeconds: result.data.episode.durationSeconds ?? null,
-          audioMimeType: result.data.episode.audioMimeType,
+          jobId: result.data.job.id,
+          status: result.data.job.status,
+          mode: result.data.job.generationMode,
+          voiceId: result.data.job.requestedVoiceId,
         });
-        setStatusMessage("Finalizing your episode...");
-
-        let resolvedCanonicalUrl = result.data.resolvedReddit?.canonicalUrl;
-        let resolvedRedditUrlHash = result.data.resolvedReddit?.redditUrlHash;
-        if (!resolvedCanonicalUrl || !resolvedRedditUrlHash) {
-          logger.debug("generation.result.fallback.canonicalize", {
-            requestId: request.requestId ?? null,
-            hadResolvedCanonicalUrl: Boolean(resolvedCanonicalUrl),
-            hadResolvedRedditUrlHash: Boolean(resolvedRedditUrlHash),
-          });
-          const fallbackCanonicalized = await canonicalizeAndHashRedditUrl(request.redditUrl);
-          resolvedCanonicalUrl = fallbackCanonicalized.normalized.canonicalUrl;
-          resolvedRedditUrlHash = fallbackCanonicalized.hash.value;
-        }
-
-        const audioUrlLog = sanitizeUrlForLog(result.data.episode.audioUrl);
-        logger.info("generation.current-episode.payload", {
+        logger.info("generation.job.queued", {
           requestId: request.requestId ?? null,
-          episodeId: result.data.episode.id,
-          hasEpisodeId: Boolean(result.data.episode.id),
-          hasAudioUrl: Boolean(result.data.episode.audioUrl.trim().length > 0),
-          audioUrlHost: audioUrlLog.host,
-          audioUrlPathPreview: audioUrlLog.pathPreview,
-          resolvedCanonicalUrlPresent: Boolean(resolvedCanonicalUrl),
-          resolvedRedditUrlHashPresent: Boolean(resolvedRedditUrlHash),
+          jobId: result.data.job.id,
+          mode: result.data.job.generationMode,
         });
-        setCurrentEpisode({
-          id: result.data.episode.id,
-          redditUrl: resolvedCanonicalUrl,
-          redditUrlHash: resolvedRedditUrlHash,
-          subreddit: result.data.episode.subreddit,
-          title: result.data.episode.title,
-          sourcePostId: null,
-          sourceAuthor: null,
-          audioUrl: result.data.episode.audioUrl,
-          audioMimeType: result.data.episode.audioMimeType,
-          durationSeconds: result.data.episode.durationSeconds,
-          voiceId: result.data.episode.voiceId,
-          generationModel: result.data.episode.generationModel,
-          generationPromptVersion: result.data.episode.generationPromptVersion,
-          createdAt: result.data.episode.createdAt,
-        });
-        setStatus("paused");
-        incrementInterstitialCounter();
-        if (result.data.usage && profile) {
-          setProfile({
-            ...profile,
-            dailyCharsUsed: result.data.usage.charsUsedToday,
-            dailyCharLimit: result.data.usage.baseCharLimit,
-            adRewardChars: result.data.usage.adRewardChars,
-            lastResetAt: result.data.usage.resetAt,
-            quota: {
-              charsUsedToday: result.data.usage.charsUsedToday,
-              baseCharLimit: result.data.usage.baseCharLimit,
-              adRewardChars: result.data.usage.adRewardChars,
-              totalBudgetChars: result.data.usage.totalBudgetChars,
-              remainingChars: result.data.usage.remainingChars,
-              resetAt: result.data.usage.resetAt,
-            },
-          });
-        }
-        const cachePolicyMessage =
-          result.data.cachePolicy?.voiceOverriddenByCache &&
-          result.data.cachePolicy.requestedVoiceId !== result.data.cachePolicy.selectedVoiceId
-            ? ` Requested voice ${result.data.cachePolicy.requestedVoiceId} was overridden by cache (${result.data.cachePolicy.selectedVoiceId}).`
-            : "";
-        logger.info("generation.ready", {
-          requestId: request.requestId ?? null,
-          episodeId: result.data.episode.id,
-          cache: result.data.cache,
-          cachePolicyVoiceOverride: result.data.cachePolicy?.voiceOverriddenByCache ?? false,
-        });
-        setStatusMessage(`Episode ready (${result.data.cache.toUpperCase()} cache).${cachePolicyMessage}`);
+        setStatus("idle");
+        setStatusMessage("Queued successfully. We'll notify you when it is ready in Library.");
         return true;
       } catch (error) {
         logger.error("generation.result.exception", error, {
@@ -195,7 +139,7 @@ export function useGenerateAudio(): GenerationState {
         setLoading(false);
       }
     },
-    [incrementInterstitialCounter, profile, setAudioError, setCurrentEpisode, setProfile, setStatus]
+    [setAudioError, setStatus]
   );
 
   return useMemo(

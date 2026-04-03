@@ -198,6 +198,8 @@ export function useBootstrap(): BootstrapState {
           setSafetyToggles({
             accountTabEnabled: toggles.accountTabEnabled,
             sessionDiagnosticsEnabled: toggles.sessionDiagnosticsEnabled,
+            bannerMessage: toggles.bannerMessage,
+            bannerType: toggles.bannerType,
           });
         } else {
           logger.warn("bootstrap.config.fetch.failed", {

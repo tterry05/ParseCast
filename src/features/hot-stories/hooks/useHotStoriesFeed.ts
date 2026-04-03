@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { AudioService, subredditIconService } from "@/src/services";
+import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import type { HotStoriesResponse, HotStoryItem, ProblemDetails } from "@/src/types";
 export { deriveHotStoriesFacetOptions, filterHotStoryCards } from "@/src/features/hot-stories/filters";
 export type {
@@ -9,9 +10,9 @@ export type {
   HotStoriesFilterState,
   HotStoriesSortMode,
 } from "@/src/features/hot-stories/filters";
+export { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 
 const audioService = new AudioService();
-const AUTO_REFETCH_COOLDOWN_MS = 12_000;
 
 export type HotStoriesFetchReason = "mount" | "focus" | "retry" | "manual";
 export type HotStoriesLoadState = "idle" | "loading" | "success" | "empty" | "error";
@@ -153,7 +154,6 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
   const isMountedRef = useRef(true);
   const inFlightRef = useRef<Promise<void> | null>(null);
   const requestSequenceRef = useRef(0);
-  const lastAutoFetchRef = useRef<number>(0);
 
   useEffect(() => {
     return () => {
@@ -165,15 +165,8 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
     async (reason: HotStoriesFetchReason = "manual") => {
       const nowMs = Date.now();
       const isAutoReason = reason === "mount" || reason === "focus";
-      if (
-        isAutoReason &&
-        state.lastSuccessfulFetchAt &&
-        nowMs - lastAutoFetchRef.current < AUTO_REFETCH_COOLDOWN_MS
-      ) {
+      if (isAutoReason && shouldSkipHotStoriesAutoRefetch(state.lastSuccessfulFetchAt, nowMs)) {
         return;
-      }
-      if (isAutoReason) {
-        lastAutoFetchRef.current = nowMs;
       }
 
       if (inFlightRef.current) {

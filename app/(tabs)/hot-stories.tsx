@@ -21,41 +21,6 @@ const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: 
   { value: "7d", label: "7 days" },
 ];
 
-function formatTimestamp(value: string | null): string {
-  if (!value) {
-    return "Not available";
-  }
-
-  const parsedDate = new Date(value);
-  if (Number.isNaN(parsedDate.getTime())) {
-    return value;
-  }
-
-  return parsedDate.toLocaleString(undefined, {
-    month: "short",
-    day: "numeric",
-    hour: "numeric",
-    minute: "2-digit",
-  });
-}
-
-function formatHourAgeLabel(hours: number | null): string {
-  if (hours === null || !Number.isFinite(hours) || hours < 0) {
-    return "unknown";
-  }
-
-  if (hours < 1) {
-    return "<1h";
-  }
-
-  if (hours < 48) {
-    return `${Math.round(hours)}h`;
-  }
-
-  const days = Math.round(hours / 24);
-  return `${days}d`;
-}
-
 function formatDurationLabel(seconds: number | null): string {
   if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
     return "Unknown length";
@@ -66,30 +31,6 @@ function formatDurationLabel(seconds: number | null): string {
   }
 
   return `${Math.max(1, Math.round(seconds / 60))}m`;
-}
-
-function formatCacheHitLabel(cacheHitCount: number): string {
-  if (!Number.isFinite(cacheHitCount) || cacheHitCount <= 0) {
-    return "0 hits";
-  }
-
-  return `${Math.trunc(cacheHitCount).toLocaleString()} hits`;
-}
-
-function formatTrendScore(trendScore: number): string {
-  if (!Number.isFinite(trendScore) || trendScore < 0) {
-    return "0.0";
-  }
-
-  return trendScore.toFixed(1);
-}
-
-function formatHashPreview(redditUrlHash: string | null): string {
-  if (!redditUrlHash) {
-    return "n/a";
-  }
-
-  return redditUrlHash.slice(0, 12);
 }
 
 function normalizeSubreddit(subreddit: string): string {
@@ -107,8 +48,7 @@ export default function HotStoriesScreen() {
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette), [palette]);
 
-  const { feed, cards, status, errorMessage, isFetching, hasPicks, lastSuccessfulFetchAt, refetch, retry } =
-    useHotStoriesFeed();
+  const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry } = useHotStoriesFeed();
   const [filters, setFilters] = useState<HotStoriesFilterState>({
     query: "",
     subreddit: "all",
@@ -116,6 +56,7 @@ export default function HotStoriesScreen() {
     age: "all",
     sort: "popular",
   });
+  const [filtersExpanded, setFiltersExpanded] = useState(true);
 
   useEffect(() => {
     void refetch("mount");
@@ -127,14 +68,8 @@ export default function HotStoriesScreen() {
     }, [refetch])
   );
 
-  const fetchedAtLabel = formatTimestamp(feed?.fetchedAt ?? lastSuccessfulFetchAt);
   const filteredCards = useMemo(() => filterHotStoryCards(cards, filters), [cards, filters]);
   const hasFilteredPicks = filteredCards.length > 0;
-  const storyCountLabel = hasFilteredPicks
-    ? `${filteredCards.length}/${cards.length} shown`
-    : hasPicks
-      ? "No matches"
-      : "No stories yet";
   const availableSubreddits = useMemo(
     () =>
       Array.from(new Set(cards.map((card) => card.subreddit.trim()).filter((value) => value.length > 0))).sort((left, right) =>
@@ -189,121 +124,134 @@ export default function HotStoriesScreen() {
         <Text style={ui.heroSubtitle}>
           User-submitted stories ranked by popularity and momentum.
         </Text>
-        <View style={styles.heroMetaRow}>
-          <Text style={styles.heroChip}>{storyCountLabel}</Text>
-          <Text style={styles.heroChip}>Fetched • {fetchedAtLabel}</Text>
-          <Text style={styles.heroChip}>Community ranked</Text>
-        </View>
       </View>
 
       <View style={ui.card}>
-        <Text style={styles.filterTitle}>Search and filter</Text>
-        <TextInput
-          value={filters.query}
-          onChangeText={(value) => {
-            updateFilter("query", value);
-          }}
-          placeholder="Search title, subreddit, reason, or author"
-          placeholderTextColor={palette.textMuted}
-          autoCapitalize="none"
-          autoCorrect={false}
-          style={styles.searchInput}
-        />
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>Sort</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
-            {hotStoriesSortOptions.map((option) => {
-              const active = filters.sort === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  onPress={() => {
-                    updateFilter("sort", option.value);
-                  }}
-                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
-                >
-                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{option.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+        <View style={styles.filterHeaderRow}>
+          <Text style={styles.filterTitle}>Search and filter</Text>
+          <Pressable
+            style={styles.filterToggleButton}
+            onPress={() => {
+              setFiltersExpanded((current) => !current);
+            }}
+          >
+            <Text style={styles.filterToggleButtonText}>{filtersExpanded ? "Hide filters" : "Show filters"}</Text>
+          </Pressable>
         </View>
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>Age</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
-            {hotStoriesAgeOptions.map((option) => {
-              const active = filters.age === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  onPress={() => {
-                    updateFilter("age", option.value);
-                  }}
-                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
-                >
-                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{option.label}</Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>Subreddit</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
-            <Pressable
-              onPress={() => {
-                updateFilter("subreddit", "all");
+        {filtersExpanded ? (
+          <>
+            <TextInput
+              value={filters.query}
+              onChangeText={(value) => {
+                updateFilter("query", value);
               }}
-              style={[styles.filterChip, filters.subreddit === "all" ? styles.filterChipActive : null]}
-            >
-              <Text style={[styles.filterChipText, filters.subreddit === "all" ? styles.filterChipTextActive : null]}>All</Text>
-            </Pressable>
-            {availableSubreddits.map((subreddit) => {
-              const active = filters.subreddit === subreddit;
-              return (
+              placeholder="Search title, subreddit, reason, or author"
+              placeholderTextColor={palette.textMuted}
+              autoCapitalize="none"
+              autoCorrect={false}
+              style={styles.searchInput}
+            />
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterLabel}>Sort</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
+                {hotStoriesSortOptions.map((option) => {
+                  const active = filters.sort === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => {
+                        updateFilter("sort", option.value);
+                      }}
+                      style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                    >
+                      <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{option.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterLabel}>Age</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
+                {hotStoriesAgeOptions.map((option) => {
+                  const active = filters.age === option.value;
+                  return (
+                    <Pressable
+                      key={option.value}
+                      onPress={() => {
+                        updateFilter("age", option.value);
+                      }}
+                      style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                    >
+                      <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{option.label}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterLabel}>Subreddit</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
                 <Pressable
-                  key={subreddit}
                   onPress={() => {
-                    updateFilter("subreddit", subreddit);
+                    updateFilter("subreddit", "all");
                   }}
-                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                  style={[styles.filterChip, filters.subreddit === "all" ? styles.filterChipActive : null]}
                 >
-                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{subreddit}</Text>
+                  <Text style={[styles.filterChipText, filters.subreddit === "all" ? styles.filterChipTextActive : null]}>
+                    All
+                  </Text>
                 </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-        <View style={styles.filterGroup}>
-          <Text style={styles.filterLabel}>Voice</Text>
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
-            <Pressable
-              onPress={() => {
-                updateFilter("voiceId", "all");
-              }}
-              style={[styles.filterChip, filters.voiceId === "all" ? styles.filterChipActive : null]}
-            >
-              <Text style={[styles.filterChipText, filters.voiceId === "all" ? styles.filterChipTextActive : null]}>All</Text>
-            </Pressable>
-            {availableVoices.map((voice) => {
-              const active = filters.voiceId === voice;
-              return (
+                {availableSubreddits.map((subreddit) => {
+                  const active = filters.subreddit === subreddit;
+                  return (
+                    <Pressable
+                      key={subreddit}
+                      onPress={() => {
+                        updateFilter("subreddit", subreddit);
+                      }}
+                      style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                    >
+                      <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{subreddit}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+            <View style={styles.filterGroup}>
+              <Text style={styles.filterLabel}>Voice</Text>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.filterChipRow}>
                 <Pressable
-                  key={voice}
                   onPress={() => {
-                    updateFilter("voiceId", voice);
+                    updateFilter("voiceId", "all");
                   }}
-                  style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                  style={[styles.filterChip, filters.voiceId === "all" ? styles.filterChipActive : null]}
                 >
-                  <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{voice}</Text>
+                  <Text style={[styles.filterChipText, filters.voiceId === "all" ? styles.filterChipTextActive : null]}>
+                    All
+                  </Text>
                 </Pressable>
-              );
-            })}
-          </ScrollView>
-        </View>
-        <Pressable style={styles.clearFiltersButton} onPress={clearFilters}>
-          <Text style={styles.clearFiltersButtonText}>Clear filters</Text>
-        </Pressable>
+                {availableVoices.map((voice) => {
+                  const active = filters.voiceId === voice;
+                  return (
+                    <Pressable
+                      key={voice}
+                      onPress={() => {
+                        updateFilter("voiceId", voice);
+                      }}
+                      style={[styles.filterChip, active ? styles.filterChipActive : null]}
+                    >
+                      <Text style={[styles.filterChipText, active ? styles.filterChipTextActive : null]}>{voice}</Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </View>
+            <Pressable style={styles.clearFiltersButton} onPress={clearFilters}>
+              <Text style={styles.clearFiltersButtonText}>Clear filters</Text>
+            </Pressable>
+          </>
+        ) : null}
       </View>
 
       {status === "loading" && !hasPicks ? (
@@ -333,15 +281,6 @@ export default function HotStoriesScreen() {
                 </View>
               </View>
               <Text style={styles.pickReason}>{pick.reason}</Text>
-              <View style={styles.pickDataRow}>
-                <Text style={styles.pickDataChip}>Trend {formatTrendScore(pick.trendScore)}</Text>
-                <Text style={styles.pickDataChip}>{formatCacheHitLabel(pick.cacheHitCount)}</Text>
-                <Text style={styles.pickDataChip}>Age {formatHourAgeLabel(pick.ageHours)}</Text>
-              </View>
-              <Text style={styles.pickMetaDetail}>
-                Published {formatTimestamp(pick.createdAt)} • {pick.sourceAuthor ? `u/${pick.sourceAuthor}` : "unknown author"} •
-                hash {formatHashPreview(pick.redditUrlHash)}
-              </Text>
             </View>
           ))
         : null}
@@ -356,7 +295,6 @@ export default function HotStoriesScreen() {
               ? "No episodes are currently available in the ranked feed. Check back after more stories are generated."
               : "Try clearing filters or broadening your search query to discover more stories."}
           </Text>
-          <Text style={styles.emptyMeta}>Last fetched: {fetchedAtLabel}</Text>
         </View>
       ) : null}
 
@@ -391,27 +329,32 @@ export default function HotStoriesScreen() {
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    heroMetaRow: {
+    filterHeaderRow: {
+      alignItems: "center",
       flexDirection: "row",
-      flexWrap: "wrap",
-      gap: spacing.sm,
-      marginTop: spacing.md,
-    },
-    heroChip: {
-      backgroundColor: palette.accentMuted,
-      borderRadius: 999,
-      color: palette.textPrimary,
-      fontSize: 14,
-      fontWeight: "700",
-      overflow: "hidden",
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
+      justifyContent: "space-between",
+      marginBottom: spacing.sm,
     },
     filterTitle: {
       color: palette.textPrimary,
       fontSize: 18,
       fontWeight: "700",
-      marginBottom: spacing.sm,
+    },
+    filterToggleButton: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 32,
+      minWidth: 100,
+      paddingHorizontal: spacing.sm,
+    },
+    filterToggleButtonText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
     },
     searchInput: {
       backgroundColor: palette.surfaceElevated,
@@ -527,32 +470,6 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textSecondary,
       fontSize: 16,
       lineHeight: 24,
-    },
-    pickDataRow: {
-      flexDirection: "row",
-      flexWrap: "wrap",
-      gap: spacing.xs,
-      marginTop: spacing.sm,
-    },
-    pickDataChip: {
-      backgroundColor: palette.accentMuted,
-      borderRadius: 999,
-      color: palette.textSecondary,
-      fontSize: 12,
-      fontWeight: "700",
-      overflow: "hidden",
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xxs,
-    },
-    pickMetaDetail: {
-      color: palette.textMuted,
-      fontSize: 12,
-      marginTop: spacing.sm,
-    },
-    emptyMeta: {
-      color: palette.textMuted,
-      fontSize: 13,
-      marginTop: spacing.sm,
     },
     refreshWarningCard: {
       backgroundColor: palette.surface,

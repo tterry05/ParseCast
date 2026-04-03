@@ -2,7 +2,12 @@ import type {
   ApiResult,
   ClientConfigResponse,
   Episode,
+  GenerationJobCreateRequest,
+  GenerationJobCreateResponse,
+  GenerationJobListRequest,
+  GenerationJobListResponse,
   EpisodeRow,
+  GenerationMode,
   PlaybackAdDecisionResponse,
   PlaybackAdEventRequest,
   PlaybackAdEventResponse,
@@ -10,6 +15,7 @@ import type {
   GenerateAudioInternalRequest,
   GenerateAudioSuccessResponse,
   HotStoriesResponse,
+  LockdownStatusResponse,
   PrerollDecisionRequest,
   ProblemDetails,
   ProfileRow,
@@ -201,6 +207,7 @@ async function invokeEdgeFunction<TResponse>(
 }
 
 export function mapEpisodeRow(row: EpisodeRow): Episode {
+  const generationMode: GenerationMode = row.generation_mode === "podcast" ? "podcast" : "narration";
   return {
     id: row.id,
     redditUrl: row.reddit_url,
@@ -213,6 +220,9 @@ export function mapEpisodeRow(row: EpisodeRow): Episode {
     audioMimeType: row.audio_mime_type,
     durationSeconds: row.duration_seconds,
     voiceId: row.voice_id,
+    generationMode,
+    podcastHostVoiceId: row.podcast_host_voice_id ?? null,
+    podcastGuestVoiceId: row.podcast_guest_voice_id ?? null,
     generationModel: row.generation_model,
     generationPromptVersion: row.generation_prompt_version,
     createdAt: row.created_at,
@@ -228,7 +238,7 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
 
   return {
     id: row.id,
-    role: row.role === "owner" || row.role === "admin" ? row.role : "user",
+    role: "user",
     planTier: row.plan_tier,
     dailyCount: row.daily_count,
     dailyLimit: row.daily_limit,
@@ -258,8 +268,11 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
 
 export interface IAudioService {
   generateAudio(request: GenerateAudioRequest): Promise<ApiResult<GenerateAudioSuccessResponse>>;
+  submitGenerationJob(request: GenerationJobCreateRequest): Promise<ApiResult<GenerationJobCreateResponse>>;
+  listGenerationJobs(request?: GenerationJobListRequest): Promise<ApiResult<GenerationJobListResponse>>;
   getUsageQuota(): Promise<ApiResult<UsageQuotaResponse>>;
   getClientConfig(): Promise<ApiResult<ClientConfigResponse>>;
+  getLockdownStatus(): Promise<ApiResult<LockdownStatusResponse>>;
   getHotStories(): Promise<ApiResult<HotStoriesResponse>>;
   getSearchQuota(): Promise<ApiResult<SearchQuotaResponse>>;
   searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>>;
@@ -686,6 +699,13 @@ export class AudioService implements IAudioService {
         mediaHints,
       },
       voiceId: request.voiceId,
+      mode: request.mode ?? "narration",
+      ...(request.mode === "podcast"
+        ? {
+            podcastHostVoiceId: request.podcastHostVoiceId,
+            podcastGuestVoiceId: request.podcastGuestVoiceId,
+          }
+        : {}),
       ...(request.requestId ? { requestId: request.requestId } : {}),
     };
 
@@ -751,6 +771,110 @@ export class AudioService implements IAudioService {
     };
   }
 
+  async submitGenerationJob(request: GenerationJobCreateRequest): Promise<ApiResult<GenerationJobCreateResponse>> {
+    const requestId = request.requestId ?? null;
+    const sanitizedInput = sanitizeRedditInputForLog(request.redditUrl);
+    audioServiceLogger.info("generation-job.submit.start", {
+      requestId,
+      voiceId: request.voiceId,
+      mode: request.mode ?? "narration",
+      podcastHostVoiceId: request.podcastHostVoiceId ?? null,
+      podcastGuestVoiceId: request.podcastGuestVoiceId ?? null,
+      triggerSource: request.triggerSource ?? "home",
+      redditInputLength: sanitizedInput.inputLength,
+      redditInputHost: sanitizedInput.host,
+      redditInputPathPreview: sanitizedInput.pathPreview,
+    });
+
+    const { data, error } = await invokeEdgeFunction<GenerationJobCreateResponse>("generation-jobs", {
+      body: {
+        mode: "submit",
+        redditUrl: request.redditUrl,
+        voiceId: request.voiceId,
+        generationMode: request.mode ?? "narration",
+        podcastHostVoiceId: request.podcastHostVoiceId,
+        podcastGuestVoiceId: request.podcastGuestVoiceId,
+        triggerSource: request.triggerSource ?? "home",
+        requestId: request.requestId,
+      },
+    });
+
+    if (error) {
+      const mappedError = await mapFunctionError(error);
+      audioServiceLogger.warn("generation-job.submit.failed", {
+        requestId,
+        status: mappedError.status,
+        title: mappedError.title,
+        detail: mappedError.detail ?? null,
+        problemType: mappedError.type,
+      });
+      return {
+        data: null,
+        error: mappedError,
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Generation queue unavailable",
+          "The generation job endpoint returned no data.",
+          "urn:parsecast:problems:generation-job-empty-response"
+        ),
+      };
+    }
+
+    audioServiceLogger.info("generation-job.submit.success", {
+      requestId,
+      jobId: data.job.id,
+      status: data.job.status,
+      mode: data.job.generationMode,
+    });
+
+    return {
+      data,
+      error: null,
+    };
+  }
+
+  async listGenerationJobs(request?: GenerationJobListRequest): Promise<ApiResult<GenerationJobListResponse>> {
+    const statuses = request?.statuses ?? ["queued", "running", "succeeded", "failed"];
+    const limit = request?.limit ?? 20;
+    const { data, error } = await invokeEdgeFunction<GenerationJobListResponse>("generation-jobs", {
+      body: {
+        mode: "list",
+        statuses,
+        limit,
+      },
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Generation jobs unavailable",
+          "The generation jobs endpoint returned no data.",
+          "urn:parsecast:problems:generation-jobs-unavailable"
+        ),
+      };
+    }
+
+    return {
+      data,
+      error: null,
+    };
+  }
+
   async getUsageQuota(): Promise<ApiResult<UsageQuotaResponse>> {
     const { data, error } = await invokeEdgeFunction<UsageQuotaResponse>("usage-quota", {
       body: {},
@@ -796,6 +920,31 @@ export class AudioService implements IAudioService {
           "Client config unavailable",
           "The config endpoint returned no data.",
           "urn:parsecast:problems:config-unavailable"
+        ),
+      };
+    }
+
+    return { data, error: null };
+  }
+
+  async getLockdownStatus(): Promise<ApiResult<LockdownStatusResponse>> {
+    const { data, error } = await invokeEdgeFunction<LockdownStatusResponse>("lockdown-status");
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Lockdown status unavailable",
+          "The lockdown status endpoint returned no data.",
+          "urn:parsecast:problems:lockdown-status-unavailable"
         ),
       };
     }
@@ -1081,8 +1230,46 @@ function logProfileService(level: ProfileServiceLogLevel, event: string, data: P
   }
 }
 
+type CaptchaTokenStatus = "missing" | "invalid" | "received";
+
+function resolveCaptchaToken(captchaToken?: string): { token: string | null; status: CaptchaTokenStatus } {
+  if (typeof captchaToken !== "string") {
+    return {
+      token: null,
+      status: "missing",
+    };
+  }
+
+  const trimmedToken = captchaToken.trim();
+  if (trimmedToken.length === 0) {
+    return {
+      token: null,
+      status: "invalid",
+    };
+  }
+
+  return {
+    token: trimmedToken,
+    status: "received",
+  };
+}
+
 function hasCaptchaToken(captchaToken?: string): boolean {
-  return typeof captchaToken === "string" && captchaToken.trim().length > 0;
+  return resolveCaptchaToken(captchaToken).status === "received";
+}
+
+function resolveEmailDomain(email: string): string | null {
+  const normalizedEmail = email.trim().toLowerCase();
+  if (normalizedEmail.length === 0) {
+    return null;
+  }
+
+  const atIndex = normalizedEmail.lastIndexOf("@");
+  if (atIndex <= 0 || atIndex === normalizedEmail.length - 1) {
+    return null;
+  }
+
+  return normalizedEmail.slice(atIndex + 1);
 }
 
 function isCaptchaRelatedError(message: string): boolean {
@@ -1495,11 +1682,40 @@ export class ProfileService implements IProfileService {
 
   async signInWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile> {
     const trimmedEmail = email.trim().toLowerCase();
-    const signInCredentials = captchaToken
+    const emailDomain = resolveEmailDomain(trimmedEmail);
+    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
+    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
+    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
+
+    logProfileService("info", "signInWithEmail.request.start", {
+      hasPassword: password.length > 0,
+      emailDomain: emailDomain ?? "unknown",
+      captchaConfigured,
+      captchaTokenStatus,
+      hasCaptchaToken: hasResolvedCaptchaToken,
+    });
+
+    if (captchaConfigured) {
+      logProfileService("info", "signInWithEmail.captcha.verify.request.start", {
+        emailDomain: emailDomain ?? "unknown",
+        captchaTokenStatus,
+      });
+      logProfileService("info", "signInWithEmail.captcha.verify.request.result", {
+        emailDomain: emailDomain ?? "unknown",
+        result:
+          captchaTokenStatus === "received"
+            ? "token-attached"
+            : captchaTokenStatus === "invalid"
+              ? "token-invalid"
+              : "token-missing",
+      });
+    }
+
+    const signInCredentials = resolvedCaptchaToken
       ? {
           email: trimmedEmail,
           password,
-          options: { captchaToken },
+          options: { captchaToken: resolvedCaptchaToken },
         }
       : {
           email: trimmedEmail,
@@ -1508,19 +1724,71 @@ export class ProfileService implements IProfileService {
     const { data, error } = await supabase.auth.signInWithPassword(signInCredentials);
 
     if (error || !data.user) {
-      throw new Error(error?.message ?? "Unable to sign in.");
+      const signInFailureMessage = error?.message ?? "Unable to sign in.";
+      const captchaFailure = isCaptchaRelatedError(signInFailureMessage);
+
+      if (captchaFailure) {
+        logProfileService("error", "signInWithEmail.captcha.verify.request.failure", {
+          emailDomain: emailDomain ?? "unknown",
+          captchaTokenStatus,
+          errorMessage: signInFailureMessage,
+        });
+      }
+      logProfileService("error", "signInWithEmail.request.failure", {
+        emailDomain: emailDomain ?? "unknown",
+        hasCaptchaToken: hasResolvedCaptchaToken,
+        captchaTokenStatus,
+        captchaFailure,
+        errorMessage: signInFailureMessage,
+      });
+      throw new Error(signInFailureMessage);
     }
 
+    logProfileService("info", "signInWithEmail.request.success", {
+      userId: data.user.id,
+      emailDomain: emailDomain ?? "unknown",
+      hasCaptchaToken: hasResolvedCaptchaToken,
+      captchaTokenStatus,
+    });
     return this.ensureProfile(data.user.id, false);
   }
 
   async signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile> {
     const trimmedEmail = email.trim().toLowerCase();
-    const signUpCredentials = captchaToken
+    const emailDomain = resolveEmailDomain(trimmedEmail);
+    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
+    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
+    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
+
+    logProfileService("info", "signUpWithEmail.request.start", {
+      hasPassword: password.length > 0,
+      emailDomain: emailDomain ?? "unknown",
+      captchaConfigured,
+      captchaTokenStatus,
+      hasCaptchaToken: hasResolvedCaptchaToken,
+    });
+
+    if (captchaConfigured) {
+      logProfileService("info", "signUpWithEmail.captcha.verify.request.start", {
+        emailDomain: emailDomain ?? "unknown",
+        captchaTokenStatus,
+      });
+      logProfileService("info", "signUpWithEmail.captcha.verify.request.result", {
+        emailDomain: emailDomain ?? "unknown",
+        result:
+          captchaTokenStatus === "received"
+            ? "token-attached"
+            : captchaTokenStatus === "invalid"
+              ? "token-invalid"
+              : "token-missing",
+      });
+    }
+
+    const signUpCredentials = resolvedCaptchaToken
       ? {
           email: trimmedEmail,
           password,
-          options: { captchaToken },
+          options: { captchaToken: resolvedCaptchaToken },
         }
       : {
           email: trimmedEmail,
@@ -1529,13 +1797,41 @@ export class ProfileService implements IProfileService {
     const { data, error } = await supabase.auth.signUp(signUpCredentials);
 
     if (error || !data.user) {
-      throw new Error(error?.message ?? "Unable to create account.");
+      const signUpFailureMessage = error?.message ?? "Unable to create account.";
+      const captchaFailure = isCaptchaRelatedError(signUpFailureMessage);
+
+      if (captchaFailure) {
+        logProfileService("error", "signUpWithEmail.captcha.verify.request.failure", {
+          emailDomain: emailDomain ?? "unknown",
+          captchaTokenStatus,
+          errorMessage: signUpFailureMessage,
+        });
+      }
+      logProfileService("error", "signUpWithEmail.request.failure", {
+        emailDomain: emailDomain ?? "unknown",
+        hasCaptchaToken: hasResolvedCaptchaToken,
+        captchaTokenStatus,
+        captchaFailure,
+        errorMessage: signUpFailureMessage,
+      });
+      throw new Error(signUpFailureMessage);
     }
 
     if (!data.session) {
+      logProfileService("warn", "signUpWithEmail.request.emailConfirmationRequired", {
+        userId: data.user.id,
+        emailDomain: emailDomain ?? "unknown",
+        hasCaptchaToken: hasResolvedCaptchaToken,
+      });
       throw new Error("Account created. Check your email to confirm, then sign in.");
     }
 
+    logProfileService("info", "signUpWithEmail.request.success", {
+      userId: data.user.id,
+      emailDomain: emailDomain ?? "unknown",
+      hasCaptchaToken: hasResolvedCaptchaToken,
+      captchaTokenStatus,
+    });
     return this.ensureProfile(data.user.id, false);
   }
 
@@ -1547,20 +1843,44 @@ export class ProfileService implements IProfileService {
   }
 
   private async bootstrapAnonymousSession(captchaToken?: string): Promise<{ profile: UserProfile }> {
-    const anonymousCredentials = captchaToken
+    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
+    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
+    if (captchaConfigured) {
+      logProfileService("info", "bootstrapAnonymousSession.captcha.verify.request.start", {
+        captchaTokenStatus,
+      });
+      logProfileService("info", "bootstrapAnonymousSession.captcha.verify.request.result", {
+        result:
+          captchaTokenStatus === "received"
+            ? "token-attached"
+            : captchaTokenStatus === "invalid"
+              ? "token-invalid"
+              : "token-missing",
+      });
+    }
+
+    const anonymousCredentials = resolvedCaptchaToken
       ? {
-          options: { captchaToken },
+          options: { captchaToken: resolvedCaptchaToken },
         }
       : undefined;
     logProfileService("info", "bootstrapAnonymousSession.signIn.start", {
-      hasCaptchaToken: hasCaptchaToken(captchaToken),
+      hasCaptchaToken: captchaTokenStatus === "received",
+      captchaTokenStatus,
     });
 
     const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously(anonymousCredentials);
     if (signInError || !signInData.user) {
       const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
+      if (isCaptchaRelatedError(signInErrorMessage)) {
+        logProfileService("error", "bootstrapAnonymousSession.captcha.verify.request.failure", {
+          captchaTokenStatus,
+          errorMessage: signInErrorMessage,
+        });
+      }
       logProfileService("error", "bootstrapAnonymousSession.signIn.failed", {
-        hasCaptchaToken: hasCaptchaToken(captchaToken),
+        hasCaptchaToken: captchaTokenStatus === "received",
+        captchaTokenStatus,
         errorMessage: signInErrorMessage,
       });
 
@@ -1577,7 +1897,8 @@ export class ProfileService implements IProfileService {
 
     logProfileService("info", "bootstrapAnonymousSession.signIn.success", {
       userId: signInData.user.id,
-      hasCaptchaToken: hasCaptchaToken(captchaToken),
+      hasCaptchaToken: captchaTokenStatus === "received",
+      captchaTokenStatus,
     });
 
     let profile: UserProfile;

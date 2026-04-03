@@ -24,7 +24,7 @@ serveWithSentry("admin-curation-run-now", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireAdminContext(request, requestId);
@@ -49,7 +49,7 @@ serveWithSentry("admin-curation-run-now", async (request) => {
       status: 500,
       detail: runningError.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   if (running) {
@@ -59,7 +59,7 @@ serveWithSentry("admin-curation-run-now", async (request) => {
       status: 409,
       detail: "Wait for current run to finish before starting another.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const startedAt = new Date().toISOString();
@@ -89,7 +89,7 @@ serveWithSentry("admin-curation-run-now", async (request) => {
       status: 500,
       detail: insertError?.message ?? "Could not create curation run.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   await context.serviceClient.from("admin_audit_log").insert({

@@ -69,7 +69,7 @@ serveWithSentry("admin-config-update", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireAdminContext(request, requestId);
@@ -86,7 +86,7 @@ serveWithSentry("admin-config-update", async (request) => {
       status: 400,
       detail: validationError,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const key = payload.key.trim();
@@ -119,7 +119,7 @@ serveWithSentry("admin-config-update", async (request) => {
       status: 500,
       detail: error.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   await context.serviceClient.from("admin_audit_log").insert({

@@ -1,4 +1,3 @@
-export type UserRole = "user" | "admin" | "owner";
 export type PlanTier = "free" | "pro";
 export type AudioQuality = "standard" | "high" | "premium";
 
@@ -13,7 +12,7 @@ export interface UsageQuota {
 
 export interface UserProfile {
   id: string;
-  role: UserRole;
+  role: "user";
   planTier: PlanTier;
   dailyCount: number;
   dailyLimit: number;

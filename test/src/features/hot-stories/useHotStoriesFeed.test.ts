@@ -1,8 +1,5 @@
-import {
-  deriveHotStoriesFacetOptions,
-  filterHotStoryCards,
-  type HotStoriesFilterState,
-} from "@/src/features/hot-stories/filters";
+import { deriveHotStoriesFacetOptions, filterHotStoryCards, type HotStoriesFilterState } from "@/src/features/hot-stories/filters";
+import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 
 function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
@@ -109,5 +106,19 @@ describe("hot stories filtering helpers", () => {
       sort: "newest",
     });
     expect(newest.map((card) => card.key)).toEqual(["1", "2", "3"]);
+  });
+
+  it("skips auto refetch when the last successful fetch is within cooldown", () => {
+    const nowMs = Date.parse("2026-04-02T12:30:00.000Z");
+    const recentFetchAt = new Date(nowMs - HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS + 1000).toISOString();
+    expect(shouldSkipHotStoriesAutoRefetch(recentFetchAt, nowMs)).toBe(true);
+  });
+
+  it("allows auto refetch when cooldown elapsed or timestamp invalid", () => {
+    const nowMs = Date.parse("2026-04-02T12:30:00.000Z");
+    const staleFetchAt = new Date(nowMs - HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS - 1000).toISOString();
+    expect(shouldSkipHotStoriesAutoRefetch(staleFetchAt, nowMs)).toBe(false);
+    expect(shouldSkipHotStoriesAutoRefetch("not-a-date", nowMs)).toBe(false);
+    expect(shouldSkipHotStoriesAutoRefetch(null, nowMs)).toBe(false);
   });
 });

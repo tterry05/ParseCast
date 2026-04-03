@@ -1,6 +1,7 @@
 export type CacheStatus = "hit" | "miss";
 
 export type VoiceId = "Puck" | "Kore" | "Lapetus" | "Sulafat" | "Umbriel" | (string & {});
+export type GenerationMode = "narration" | "podcast";
 
 export interface Episode {
   id: string;
@@ -14,6 +15,9 @@ export interface Episode {
   audioMimeType: string;
   durationSeconds: number | null;
   voiceId: VoiceId;
+  generationMode: GenerationMode;
+  podcastHostVoiceId: VoiceId | null;
+  podcastGuestVoiceId: VoiceId | null;
   generationModel: string;
   generationPromptVersion: string;
   createdAt: string;
@@ -27,6 +31,9 @@ export interface EpisodeSummary {
   audioMimeType: string;
   durationSeconds: number | null;
   voiceId: VoiceId;
+  generationMode: GenerationMode;
+  podcastHostVoiceId: VoiceId | null;
+  podcastGuestVoiceId: VoiceId | null;
   generationModel: string;
   generationPromptVersion: string;
   createdAt: string;

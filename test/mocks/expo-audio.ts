@@ -93,6 +93,7 @@ class MockAudioPlayer {
 
   remove(): void {
     this.statusListeners.clear();
+    playerRegistry.delete(this);
   }
 }
 
@@ -144,4 +145,8 @@ export function __setNextSetAudioModeDelay(delayMs: number): void {
 
 export function __getSetAudioModeCallCount(): number {
   return setAudioModeCallCount;
+}
+
+export function __getActiveAudioPlayerCount(): number {
+  return playerRegistry.size;
 }

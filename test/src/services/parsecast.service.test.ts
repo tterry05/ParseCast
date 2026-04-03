@@ -115,6 +115,9 @@ function createEpisodeRow(overrides: Partial<EpisodeRow> = {}): EpisodeRow {
     audio_mime_type: "audio/mpeg",
     duration_seconds: 215,
     voice_id: "Puck",
+    generation_mode: "narration",
+    podcast_host_voice_id: null,
+    podcast_guest_voice_id: null,
     generation_model: "gemini-2.5-flash-preview-tts",
     generation_prompt_version: "v1",
     content_fingerprint: "fingerprint-1",
@@ -171,6 +174,9 @@ describe("mapEpisodeRow", () => {
       audioMimeType: row.audio_mime_type,
       durationSeconds: row.duration_seconds,
       voiceId: row.voice_id,
+      generationMode: row.generation_mode,
+      podcastHostVoiceId: row.podcast_host_voice_id,
+      podcastGuestVoiceId: row.podcast_guest_voice_id,
       generationModel: row.generation_model,
       generationPromptVersion: row.generation_prompt_version,
       createdAt: row.created_at,
@@ -181,7 +187,7 @@ describe("mapEpisodeRow", () => {
 describe("mapProfileRow", () => {
   it("maps profile rows and computes quota fields", () => {
     const row = createProfileRow({
-      role: "admin",
+      role: "owner",
       daily_count: 3,
       daily_limit: 10,
       daily_chars_used: 9_000,
@@ -197,7 +203,7 @@ describe("mapProfileRow", () => {
 
     expect(mapped).toMatchObject({
       id: row.id,
-      role: "admin",
+      role: "user",
       planTier: row.plan_tier,
       dailyCount: row.daily_count,
       dailyLimit: row.daily_limit,
@@ -225,19 +231,15 @@ describe("mapProfileRow", () => {
     });
   });
 
-  it.each(["owner", "admin"] as const)("keeps privileged role mapping for %s", (role) => {
-    const row = createProfileRow({ role });
-
-    expect(mapProfileRow(row).role).toBe(role);
-  });
-
-  it("falls back unknown roles to user for runtime safety", () => {
+  it("always normalizes profile roles to user on mobile client", () => {
     const rowWithUnknownRole = {
       ...createProfileRow(),
       role: "super-admin",
     } as unknown as ProfileRow;
 
     expect(mapProfileRow(rowWithUnknownRole).role).toBe("user");
+    expect(mapProfileRow(createProfileRow({ role: "owner" })).role).toBe("user");
+    expect(mapProfileRow(createProfileRow({ role: "admin" })).role).toBe("user");
   });
 
   it("clamps quota remaining to zero when usage exceeds limit", () => {
@@ -353,6 +355,139 @@ describe("AudioService edge behavior", () => {
     randomUuidSpy.mockRestore();
   });
 
+  it("submits generation jobs with podcast payload metadata", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        requestId: "req-1",
+        accepted: true,
+        job: {
+          id: "job-1",
+          status: "queued",
+          generationMode: "podcast",
+          requestedVoiceId: "Puck",
+          podcastHostVoiceId: "Puck",
+          podcastGuestVoiceId: "Kore",
+          createdAt: "2026-01-05T00:00:00.000Z",
+        },
+      },
+      error: null,
+    });
+
+    const result = await service.submitGenerationJob({
+      redditUrl: "https://www.reddit.com/r/reactnative/comments/abc123/post/",
+      voiceId: "Puck",
+      mode: "podcast",
+      podcastHostVoiceId: "Puck",
+      podcastGuestVoiceId: "Kore",
+      triggerSource: "home",
+      requestId: "req-1",
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "generation-jobs",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          mode: "submit",
+          generationMode: "podcast",
+          podcastHostVoiceId: "Puck",
+          podcastGuestVoiceId: "Kore",
+          voiceId: "Puck",
+          triggerSource: "home",
+          requestId: "req-1",
+        }),
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        requestId: "req-1",
+        accepted: true,
+        job: {
+          id: "job-1",
+          status: "queued",
+          generationMode: "podcast",
+          requestedVoiceId: "Puck",
+          podcastHostVoiceId: "Puck",
+          podcastGuestVoiceId: "Kore",
+          createdAt: "2026-01-05T00:00:00.000Z",
+        },
+      },
+      error: null,
+    });
+  });
+
+  it("lists generation jobs with typed list payload", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        fetchedAt: "2026-01-05T00:00:00.000Z",
+        jobs: [
+          {
+            id: "job-1",
+            status: "running",
+            generationMode: "narration",
+            requestedVoiceId: "Puck",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            canonicalUrl: "https://www.reddit.com/r/reactnative/comments/abc123/post/",
+            redditUrlHash: "hash-abc123",
+            triggerSource: "home",
+            requestId: "req-1",
+            episodeId: null,
+            errorMessage: null,
+            retryable: true,
+            createdAt: "2026-01-05T00:00:00.000Z",
+            startedAt: "2026-01-05T00:00:10.000Z",
+            completedAt: null,
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const result = await service.listGenerationJobs({
+      statuses: ["running", "queued"],
+      limit: 25,
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "generation-jobs",
+      expect.objectContaining({
+        body: {
+          mode: "list",
+          statuses: ["running", "queued"],
+          limit: 25,
+        },
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        fetchedAt: "2026-01-05T00:00:00.000Z",
+        jobs: [
+          {
+            id: "job-1",
+            status: "running",
+            generationMode: "narration",
+            requestedVoiceId: "Puck",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            canonicalUrl: "https://www.reddit.com/r/reactnative/comments/abc123/post/",
+            redditUrlHash: "hash-abc123",
+            triggerSource: "home",
+            requestId: "req-1",
+            episodeId: null,
+            errorMessage: null,
+            retryable: true,
+            createdAt: "2026-01-05T00:00:00.000Z",
+            startedAt: "2026-01-05T00:00:10.000Z",
+            completedAt: null,
+          },
+        ],
+      },
+      error: null,
+    });
+  });
+
   it("returns invalid-request problems when canonicalization fails before fetch", async () => {
     const service = new AudioService();
 
@@ -381,6 +516,8 @@ describe("ProfileService bootstrap logging", () => {
     mockSupabase.auth.getSession.mockReset();
     mockSupabase.auth.refreshSession.mockReset();
     mockSupabase.auth.signInAnonymously.mockReset();
+    mockSupabase.auth.signInWithPassword.mockReset();
+    mockSupabase.auth.signUp.mockReset();
     mockSupabase.from.mockReset();
   });
 
@@ -430,10 +567,91 @@ describe("ProfileService bootstrap logging", () => {
     expect(signInFailureLog).toBeDefined();
     expect(signInFailureLog?.[1]).toMatchObject({
       hasCaptchaToken: true,
+      captchaTokenStatus: "received",
       errorMessage: rawFailureMessage,
     });
 
     const allLoggedArguments = JSON.stringify(errorSpy.mock.calls);
+    expect(allLoggedArguments).not.toContain(captchaToken);
+  });
+
+  it("logs token-missing verification metadata when captcha-protected sign in fails without captcha token", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
+
+    runtimeConfig.hcaptchaSiteKey = "site-key";
+    mockSupabase.auth.signInWithPassword.mockResolvedValue({
+      data: { user: null },
+      error: { message: "captcha verification process failed" },
+    });
+
+    await expect(service.signInWithEmail("person@example.com", "pw")).rejects.toThrow(
+      "captcha verification process failed"
+    );
+
+    expect(mockSupabase.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: "person@example.com",
+      password: "pw",
+    });
+
+    const captchaResultLog = findLogCall(infoSpy, "[ProfileService] signInWithEmail.captcha.verify.request.result");
+    expect(captchaResultLog).toBeDefined();
+    expect(captchaResultLog?.[1]).toMatchObject({
+      emailDomain: "example.com",
+      result: "token-missing",
+    });
+
+    const captchaFailureLog = findLogCall(errorSpy, "[ProfileService] signInWithEmail.captcha.verify.request.failure");
+    expect(captchaFailureLog).toBeDefined();
+    expect(captchaFailureLog?.[1]).toMatchObject({
+      emailDomain: "example.com",
+      captchaTokenStatus: "missing",
+      errorMessage: "captcha verification process failed",
+    });
+  });
+
+  it("attaches trimmed captcha token to sign in and avoids logging raw token values", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const captchaToken = "sensitive-captcha-token";
+
+    runtimeConfig.hcaptchaSiteKey = "site-key";
+    mockSupabase.auth.signInWithPassword.mockResolvedValue({
+      data: {
+        user: createSupabaseUser({
+          id: "email-user",
+          is_anonymous: false,
+          app_metadata: {
+            provider: "email",
+            providers: ["email"],
+          },
+        }),
+      },
+      error: null,
+    });
+    mockProfileLookup({
+      data: createProfileRow({ id: "email-user" }),
+      error: null,
+    });
+
+    const profile = await service.signInWithEmail("Person@Example.com", "pw", `  ${captchaToken}  `);
+
+    expect(profile.id).toBe("email-user");
+    expect(mockSupabase.auth.signInWithPassword).toHaveBeenCalledWith({
+      email: "person@example.com",
+      password: "pw",
+      options: { captchaToken },
+    });
+
+    const captchaResultLog = findLogCall(infoSpy, "[ProfileService] signInWithEmail.captcha.verify.request.result");
+    expect(captchaResultLog).toBeDefined();
+    expect(captchaResultLog?.[1]).toMatchObject({
+      emailDomain: "example.com",
+      result: "token-attached",
+    });
+
+    const allLoggedArguments = JSON.stringify(infoSpy.mock.calls);
     expect(allLoggedArguments).not.toContain(captchaToken);
   });
 

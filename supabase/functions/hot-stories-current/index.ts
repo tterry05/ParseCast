@@ -3,6 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireAuthContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
+import { filterSeedFixtureEpisodes } from "./seed-filter.ts";
 
 interface EpisodeHotStoryRow {
   id: string;
@@ -18,6 +19,7 @@ interface EpisodeHotStoryRow {
   source_author: string | null;
   generation_model: string;
   generation_prompt_version: string;
+  storage_path: string | null;
   cache_hit_count: number;
   created_at: string;
 }
@@ -51,6 +53,7 @@ interface HotStoriesResponsePayload {
 }
 
 const MAX_PICKS = 40;
+const MAX_CANDIDATE_ROWS = MAX_PICKS * 5;
 const RECENCY_DECAY_HOURS = 72;
 
 function normalizeSubreddit(subreddit: string): string {
@@ -159,11 +162,11 @@ serveWithSentry("hot-stories-current", async (request) => {
   const storiesResult = await authContext.serviceClient
     .from("episodes")
     .select(
-      "id, title, subreddit, reddit_url, reddit_url_hash, audio_url, audio_mime_type, duration_seconds, voice_id, source_post_id, source_author, generation_model, generation_prompt_version, cache_hit_count, created_at"
+      "id, title, subreddit, reddit_url, reddit_url_hash, audio_url, audio_mime_type, duration_seconds, voice_id, source_post_id, source_author, generation_model, generation_prompt_version, storage_path, cache_hit_count, created_at"
     )
     .order("cache_hit_count", { ascending: false })
     .order("created_at", { ascending: false })
-    .limit(MAX_PICKS);
+    .limit(MAX_CANDIDATE_ROWS);
 
   if (storiesResult.error) {
     return problem({
@@ -175,7 +178,7 @@ serveWithSentry("hot-stories-current", async (request) => {
     });
   }
 
-  const rows = (storiesResult.data ?? []) as EpisodeHotStoryRow[];
+  const rows = filterSeedFixtureEpisodes((storiesResult.data ?? []) as EpisodeHotStoryRow[]).slice(0, MAX_PICKS);
   const payload = mapHotStoriesResponse(rows, Date.now());
 
   return json(

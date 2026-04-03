@@ -17,11 +17,11 @@ Use these headers unless noted otherwise:
 Anonymous-session-only header:
 
 - `x-parsecast-anonymous-device-id: <uuid>`
-  - Required only when using an **anonymous JWT** on endpoints that enforce anonymous device identity (`usage-quota`, `generate-audio`).
+  - Required when using an **anonymous JWT** on endpoints that enforce anonymous device identity (`usage-quota`, `generate-audio`, `generation-jobs`).
 
 ## 3) Roles required
 
-- Authenticated user (any valid JWT): `config-client`, `usage-quota`, `search-story`, `submit-story`, `generate-audio`, `hot-stories-current`, `playback-ad-decision`, `playback-ad-event`
+- Authenticated user (any valid JWT): `config-client`, `usage-quota`, `search-story`, `submit-story`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `playback-ad-decision`, `playback-ad-event`
 - Admin or owner role (`profiles.role`): all `admin-*` endpoints except kill switch
 - Owner role only: `admin-kill-switch-toggle`
 
@@ -104,6 +104,41 @@ No Edge Function currently reads URL query params. Keep query params empty for a
   - Checks cache and quota
   - Returns cached episode on hit, or generates audio (Gemini), uploads to storage, and inserts episode on miss
 
+## `generation-jobs`
+
+- Request type: `POST`
+- Headers: `Authorization`, `Content-Type`
+- Body (submit):
+
+```json
+{
+  "mode": "submit",
+  "redditUrl": "https://www.reddit.com/r/parsecast/comments/pc1001/",
+  "voiceId": "Puck",
+  "generationMode": "podcast",
+  "podcastHostVoiceId": "Puck",
+  "podcastGuestVoiceId": "Kore",
+  "triggerSource": "home",
+  "requestId": "manual-job-001"
+}
+```
+
+- Body (list):
+
+```json
+{
+  "mode": "list",
+  "statuses": ["queued", "running", "succeeded", "failed"],
+  "limit": 25
+}
+```
+
+- Query params: none
+- What it does:
+  - `submit`: normalizes Reddit URL, enqueues generation, and immediately returns a queued job payload.
+  - `list`: returns recent jobs for the caller so clients can poll for completion/failure.
+  - Job processing runs asynchronously and calls `generate-audio`; completed jobs include `episodeId`.
+
 ## `hot-stories-current`
 
 - Request type: `GET` or `POST`
@@ -155,6 +190,12 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - Allowed `eventName`: `preroll_requested`, `preroll_played`, `preroll_failed`, `content_playback_started`
 - Query params: none
 - What it does: writes immutable pre-roll telemetry for decision, playback, failure, and content-start paths.
+
+Rewarded-generation event names are also accepted:
+- `generation_reward_ad_requested`
+- `generation_reward_ad_loaded`
+- `generation_reward_ad_failed`
+- `generation_reward_ad_completed`
 
 ---
 

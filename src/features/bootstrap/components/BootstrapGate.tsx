@@ -46,7 +46,7 @@ export function BootstrapGate({ children }: BootstrapGateProps) {
           errorMessage={captchaGate.errorMessage}
           onBeginChallenge={() => {
             captchaGate.clearError();
-            captchaGate.startChallenge();
+            return captchaGate.startChallenge();
           }}
           onFailure={captchaGate.handleFailure}
           onVerified={(result) => {

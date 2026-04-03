@@ -47,7 +47,7 @@ jest.mock("@/src/store", () => ({
 
 const bootstrapWithCaptchaMock = jest.fn<void, [string | null]>();
 const clearErrorMock = jest.fn();
-const startChallengeMock = jest.fn();
+const startChallengeMock = jest.fn(() => true);
 const handleVerifyMock = jest.fn();
 const handleFailureMock = jest.fn();
 
@@ -149,5 +149,27 @@ describe("BootstrapGate retry behavior", () => {
     expect(bootstrapWithCaptchaMock).not.toHaveBeenCalled();
     expect(clearErrorMock).toHaveBeenCalledTimes(1);
     expect(startChallengeMock).toHaveBeenCalledTimes(1);
+  });
+
+  it("clears error but does not start bootstrap when captcha challenge cannot start", () => {
+    startChallengeMock.mockReturnValueOnce(false);
+    mockUseBootstrap.mockReturnValue({
+      ...baseBootstrapState,
+      captchaEnabled: true,
+    });
+    mockUseCaptchaGate.mockReturnValue({
+      ...baseCaptchaGateState,
+      enabled: true,
+      completed: false,
+      token: null,
+    });
+
+    renderGate();
+
+    fireEvent.press(screen.getByText("Retry"));
+
+    expect(clearErrorMock).toHaveBeenCalledTimes(1);
+    expect(startChallengeMock).toHaveBeenCalledTimes(1);
+    expect(bootstrapWithCaptchaMock).not.toHaveBeenCalled();
   });
 });

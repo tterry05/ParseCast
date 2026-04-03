@@ -1,4 +1,5 @@
 import * as Sentry from "npm:@sentry/deno";
+import { buildCorsHeaders } from "./http.ts";
 
 export type SentryMessageLevel = "info" | "warning" | "error";
 export type SentryBreadcrumbLevel = "debug" | "info" | "warning" | "error";
@@ -33,6 +34,59 @@ interface SentryScope {
 
 let sentryInitialized = false;
 let sentryEnabled = false;
+
+function parseDelimitedHeaderValues(value: string | null): string[] {
+  if (!value) {
+    return [];
+  }
+
+  return value
+    .split(",")
+    .map((entry) => entry.trim().toLowerCase())
+    .filter((entry) => entry.length > 0);
+}
+
+function mergeHeaderValues(first: string | null, second: string | null): string | null {
+  const merged = new Set<string>([
+    ...parseDelimitedHeaderValues(first),
+    ...parseDelimitedHeaderValues(second),
+  ]);
+  if (merged.size === 0) {
+    return null;
+  }
+
+  return [...merged].join(", ");
+}
+
+function withCorsHeaders(response: Response, request: Request): Response {
+  const corsHeaders = buildCorsHeaders(request);
+  const headers = new Headers(response.headers);
+  const existingVary = headers.get("vary");
+
+  for (const key of [...headers.keys()]) {
+    if (key.toLowerCase().startsWith("access-control-")) {
+      headers.delete(key);
+    }
+  }
+  headers.delete("vary");
+
+  for (const [key, value] of Object.entries(corsHeaders)) {
+    if (key.toLowerCase() !== "vary") {
+      headers.set(key, value);
+    }
+  }
+
+  const mergedVary = mergeHeaderValues(existingVary, corsHeaders["vary"] ?? null);
+  if (mergedVary) {
+    headers.set("vary", mergedVary);
+  }
+
+  return new Response(response.body, {
+    status: response.status,
+    statusText: response.statusText,
+    headers,
+  });
+}
 
 function readEnvVariable(name: string): string | undefined {
   const deno = (globalThis as { Deno?: { env?: { get?: (key: string) => string | undefined } } }).Deno;
@@ -431,7 +485,8 @@ export function serveWithSentry(
     );
 
     try {
-      const response = await handler(request);
+      const rawResponse = await handler(request);
+      const response = withCorsHeaders(rawResponse, request);
 
       if (response.status >= 400) {
         const responseRequestId = response.headers.get("x-parsecast-request-id");

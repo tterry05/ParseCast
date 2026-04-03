@@ -1,4 +1,4 @@
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
@@ -32,7 +32,13 @@ interface VoiceOptionConfig {
 type ExpoAudioModule = typeof import("expo-audio");
 type AudioPlayer = import("expo-audio").AudioPlayer;
 type PlayerSubscription = { remove: () => void };
-type PreviewStopReason = "toggle-stop" | "replace-preview" | "playback-error" | "playback-finished" | "unmount";
+type PreviewStopReason =
+  | "toggle-stop"
+  | "replace-preview"
+  | "playback-error"
+  | "playback-finished"
+  | "route-blur"
+  | "unmount";
 type PreviewPlaybackPhase = "idle" | "starting" | "playing";
 
 interface VoicePreviewPlaybackState {
@@ -308,6 +314,14 @@ export default function SettingsScreen() {
       void stopVoicePreview("unmount");
     };
   }, [stopVoicePreview]);
+
+  useFocusEffect(
+    useCallback(() => {
+      return () => {
+        void stopVoicePreview("route-blur");
+      };
+    }, [stopVoicePreview])
+  );
 
   useEffect(() => {
     return () => {

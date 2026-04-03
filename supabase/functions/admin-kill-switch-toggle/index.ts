@@ -25,7 +25,7 @@ serveWithSentry("admin-kill-switch-toggle", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireOwnerContext(request, requestId);
@@ -41,7 +41,7 @@ serveWithSentry("admin-kill-switch-toggle", async (request) => {
       status: 400,
       detail: "enabled(boolean) is required.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const { error } = await context.serviceClient
@@ -65,7 +65,7 @@ serveWithSentry("admin-kill-switch-toggle", async (request) => {
       status: 500,
       detail: error.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   await context.serviceClient.from("admin_audit_log").insert({

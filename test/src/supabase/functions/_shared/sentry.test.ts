@@ -371,4 +371,62 @@ describe("supabase/functions/_shared/sentry", () => {
       })
     );
   });
+
+  it("applies request-aware CORS headers to non-preflight responses", async () => {
+    const scopeMock = createScopeMock();
+    const sentryMock = createSentryMock(scopeMock);
+    let registeredHandler: EdgeRequestHandler | undefined;
+    const serveMock = jest.fn((handler: EdgeRequestHandler) => {
+      registeredHandler = handler;
+    });
+
+    setMockDeno(
+      {
+        SENTRY_DSN: "https://dsn@sentry.example/7",
+      },
+      serveMock
+    );
+
+    const { serveWithSentry } = loadModuleWithMock(sentryMock);
+
+    serveWithSentry("admin-dashboard-snapshot", async () =>
+      new Response(
+        JSON.stringify({
+          ok: true,
+        }),
+        {
+          status: 200,
+          headers: {
+            "content-type": "application/json",
+            "x-parsecast-request-id": "req-admin-1",
+          },
+        }
+      )
+    );
+
+    const allowedOriginResponse = await registeredHandler!(
+      new Request("https://example.supabase.co/functions/v1/admin-dashboard-snapshot", {
+        method: "GET",
+        headers: {
+          origin: "https://www.parsecast.app",
+        },
+      })
+    );
+    expect(allowedOriginResponse.status).toBe(200);
+    expect(allowedOriginResponse.headers.get("access-control-allow-origin")).toBe("https://www.parsecast.app");
+    expect(allowedOriginResponse.headers.get("access-control-allow-credentials")).toBe("true");
+    expect(allowedOriginResponse.headers.get("x-parsecast-request-id")).toBe("req-admin-1");
+
+    const disallowedOriginResponse = await registeredHandler!(
+      new Request("https://example.supabase.co/functions/v1/admin-dashboard-snapshot", {
+        method: "GET",
+        headers: {
+          origin: "https://malicious.example",
+        },
+      })
+    );
+    expect(disallowedOriginResponse.status).toBe(200);
+    expect(disallowedOriginResponse.headers.get("access-control-allow-origin")).toBeNull();
+    expect(disallowedOriginResponse.headers.get("access-control-allow-credentials")).toBeNull();
+  });
 });

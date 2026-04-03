@@ -2,6 +2,7 @@ import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -28,23 +29,27 @@ import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type {
   Episode,
+  GenerateAudioRequest,
   ProblemDetails,
   SearchSortMode,
   SearchStoryRequest,
   SearchStoryCandidate,
   SearchStoryResponse,
+  GenerationJobListItem,
+  GenerationMode,
+  VoiceId,
 } from "@/src/types";
 import { normalizeRedditUrl } from "@/src/utils";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const audioService = new AudioService();
 const logger = createClientLogger("home-screen");
-const SEARCH_DEBOUNCE_MS = 350;
 const SEARCH_MIN_QUERY_LENGTH = 3;
 const SEARCH_CACHE_TTL_MS = 45_000;
 const SEARCH_CACHE_MAX_ENTRIES = 24;
 const GENERATION_REWARD_FALLBACK_CHARS = 5000;
 const GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS = 5000;
+export const HOME_AUTO_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
 type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/hot-stories" | "/player";
 
 interface StoryCard {
@@ -71,6 +76,19 @@ interface SearchCacheEntry {
   response: SearchStoryResponse;
   expiresAt: number;
 }
+
+interface JobNotificationTracker {
+  status: GenerationJobListItem["status"];
+  shownForStatus: boolean;
+}
+
+const generationModeOptions: Array<{ value: GenerationMode; label: string }> = [
+  { value: "narration", label: "Narration" },
+  { value: "podcast", label: "Podcast Mode" },
+];
+
+const podcastVoices: VoiceId[] = ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"];
+const PODCAST_UNLOCK_WINDOW_MS = 60 * 60 * 1000;
 
 function sanitizeInput(value: string): string {
   return value.trim();
@@ -219,6 +237,14 @@ function writeSearchCache(cache: Map<string, SearchCacheEntry>, key: string, res
   }
 }
 
+export function shouldRunAutoRefresh(lastAutoRefreshAtMs: number | null, nowMs: number): boolean {
+  if (lastAutoRefreshAtMs === null) {
+    return true;
+  }
+
+  return nowMs - lastAutoRefreshAtMs >= HOME_AUTO_REFRESH_COOLDOWN_MS;
+}
+
 function navigateWithLogging(route: HomeRoute, source: string): void {
   logger.debug("navigation.tap", {
     source,
@@ -237,9 +263,13 @@ export default function HomeScreen() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [rewardMessage, setRewardMessage] = useState<string | null>(null);
   const [rewardLoading, setRewardLoading] = useState(false);
+  const [podcastUnlockExpiresAtMs, setPodcastUnlockExpiresAtMs] = useState<number | null>(null);
   const [hotStories, setHotStories] = useState<StoryCard[]>([]);
   const [isRefreshingStories, setIsRefreshingStories] = useState(false);
   const [clientToggles, setClientToggles] = useState<ClientConfigToggles>(DEFAULT_CLIENT_CONFIG_TOGGLES);
+  const [generationMode, setGenerationMode] = useState<GenerationMode>("narration");
+  const [podcastHostVoice, setPodcastHostVoice] = useState<VoiceId>("Puck");
+  const [podcastGuestVoice, setPodcastGuestVoice] = useState<VoiceId>("Kore");
   const [searchFilters, setSearchFilters] = useState<SearchFilters>({
     query: "",
     subreddit: "",
@@ -253,10 +283,13 @@ export default function HomeScreen() {
     error: null,
     requestId: null,
   });
-  const [isRefreshingSearchQuota, setIsRefreshingSearchQuota] = useState(false);
+  const [searchValidationMessage, setSearchValidationMessage] = useState<string | null>(null);
   const [searchQuotaErrorMessage, setSearchQuotaErrorMessage] = useState<string | null>(null);
   const searchCacheRef = useRef<Map<string, SearchCacheEntry>>(new Map());
   const latestSearchRequestRef = useRef<string | null>(null);
+  const lastAutoRefreshAtRef = useRef<number | null>(null);
+  const pendingNotificationsRef = useRef<Map<string, JobNotificationTracker>>(new Map());
+  const latestJobsPollRef = useRef<string | null>(null);
 
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
@@ -282,15 +315,18 @@ export default function HomeScreen() {
   const searchActionMessage = resolveSearchActionMessage(searchState.error);
   const activeSearchQuota = searchQuota;
   const greetingMessage = resolveGreetingByLocalHour();
-  const trimmedSearchQuery = searchFilters.query.trim();
-  const requiresMoreSearchInput =
-    trimmedSearchQuery.length > 0 && trimmedSearchQuery.length < SEARCH_MIN_QUERY_LENGTH;
-  const canRetrySearch = trimmedSearchQuery.length >= SEARCH_MIN_QUERY_LENGTH && !searchState.loading;
+  const normalizedSearchSubreddit = normalizeSearchSubreddit(searchFilters.subreddit);
+  const canSearchStories = !searchState.loading && clientToggles.storyIntakeSearchEnabled;
   const remainingGenerationChars = profile?.quota.remainingChars ?? 0;
   const nearGenerationLimit = remainingGenerationChars <= GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS;
   const hasQuotaReachedError = problem?.code === "quota-char-budget-reached";
   const showGenerationRewardCta = Boolean(profile) && (nearGenerationLimit || (hasQuotaReachedError && !rewardMessage));
   const canWatchRewardAd = showGenerationRewardCta && !rewardLoading && !loading;
+  const podcastUnlockActive = Boolean(
+    podcastUnlockExpiresAtMs !== null && podcastUnlockExpiresAtMs > Date.now()
+  );
+  const isProUser = profile?.planTier === "pro";
+  const podcastLocked = generationMode === "podcast" && !isProUser && !podcastUnlockActive;
 
   const fetchClientConfig = useCallback(async () => {
     const result = await audioService.getClientConfig();
@@ -333,10 +369,8 @@ export default function HomeScreen() {
       return;
     }
 
-    setIsRefreshingSearchQuota(true);
     setSearchQuotaErrorMessage(null);
     const result = await audioService.getSearchQuota();
-    setIsRefreshingSearchQuota(false);
     if (result.error) {
       setSearchQuotaErrorMessage(result.error.detail ?? result.error.title);
       return;
@@ -348,6 +382,12 @@ export default function HomeScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      const nowMs = Date.now();
+      if (!shouldRunAutoRefresh(lastAutoRefreshAtRef.current, nowMs)) {
+        return;
+      }
+
+      lastAutoRefreshAtRef.current = nowMs;
       void refreshLibrary();
       void fetchHotStories();
       void fetchClientConfig();
@@ -359,6 +399,7 @@ export default function HomeScreen() {
     if (!clientToggles.storyIntakeSearchEnabled) {
       setSearchResults([]);
       setSearchQuota(null);
+      setSearchValidationMessage(null);
       setSearchQuotaErrorMessage(null);
       setSearchState({
         loading: false,
@@ -373,6 +414,76 @@ export default function HomeScreen() {
 
     void refreshSearchQuota();
   }, [clientToggles.storyIntakeSearchEnabled, refreshSearchQuota]);
+
+  useEffect(() => {
+    let cancelled = false;
+    const pollJobs = async () => {
+      const requestToken = `jobs-${Date.now()}`;
+      latestJobsPollRef.current = requestToken;
+      const result = await audioService.listGenerationJobs({
+        statuses: ["queued", "running", "succeeded", "failed"],
+        limit: 25,
+      });
+
+      if (cancelled || latestJobsPollRef.current !== requestToken || result.error) {
+        return;
+      }
+
+      const jobs = result.data.jobs;
+      for (const job of jobs) {
+        const tracker = pendingNotificationsRef.current.get(job.id);
+        if (!tracker) {
+          pendingNotificationsRef.current.set(job.id, {
+            status: job.status,
+            shownForStatus: job.status === "succeeded" || job.status === "failed",
+          });
+          continue;
+        }
+
+        if (tracker.status === job.status) {
+          continue;
+        }
+
+        tracker.status = job.status;
+        tracker.shownForStatus = false;
+        pendingNotificationsRef.current.set(job.id, tracker);
+      }
+
+      for (const job of jobs) {
+        const tracker = pendingNotificationsRef.current.get(job.id);
+        if (!tracker || tracker.shownForStatus) {
+          continue;
+        }
+
+        if (job.status === "succeeded" && job.episodeId) {
+          tracker.shownForStatus = true;
+          pendingNotificationsRef.current.set(job.id, tracker);
+          Alert.alert(
+            "Episode ready",
+            `Your ${job.generationMode === "podcast" ? "Podcast Mode" : "narration"} episode is ready in Library.`
+          );
+          void refreshLibrary();
+          continue;
+        }
+
+        if (job.status === "failed") {
+          tracker.shownForStatus = true;
+          pendingNotificationsRef.current.set(job.id, tracker);
+          Alert.alert("Generation failed", job.errorMessage ?? "Episode generation failed. Please try again.");
+        }
+      }
+    };
+
+    void pollJobs();
+    const interval = setInterval(() => {
+      void pollJobs();
+    }, 10_000);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+    };
+  }, [refreshLibrary]);
 
   const runSearch = useCallback(
     async (queryText: string, subredditText: string, sort: SearchSortMode) => {
@@ -425,13 +536,10 @@ export default function HomeScreen() {
 
       const searchRequest: SearchStoryRequest = {
         query: trimmedQuery,
+        subreddit: normalizedSubreddit,
         sort,
         requestId,
       };
-
-      if (normalizedSubreddit.length > 0) {
-        searchRequest.subreddit = normalizedSubreddit;
-      }
 
       const result = await audioService.searchStory(searchRequest);
       if (latestSearchRequestRef.current !== requestId) {
@@ -465,31 +573,33 @@ export default function HomeScreen() {
     [refreshSearchQuota]
   );
 
-  useEffect(() => {
-    if (!clientToggles.storyIntakeSearchEnabled) {
+  const handleSearchStories = useCallback(() => {
+    if (!clientToggles.storyIntakeSearchEnabled || searchState.loading) {
       return;
     }
 
-    const timeout = setTimeout(() => {
-      void runSearch(searchFilters.query, searchFilters.subreddit, searchFilters.sort);
-    }, SEARCH_DEBOUNCE_MS);
-
-    return () => {
-      clearTimeout(timeout);
-    };
-  }, [clientToggles.storyIntakeSearchEnabled, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
-
-  const handleRefreshSearchQuota = useCallback(() => {
-    void refreshSearchQuota();
-  }, [refreshSearchQuota]);
-
-  const handleRetrySearch = useCallback(() => {
-    if (!canRetrySearch) {
+    const trimmedQuery = searchFilters.query.trim();
+    if (trimmedQuery.length < SEARCH_MIN_QUERY_LENGTH) {
+      setSearchValidationMessage(`Type at least ${SEARCH_MIN_QUERY_LENGTH} characters to search.`);
       return;
     }
 
+    if (normalizedSearchSubreddit.length === 0) {
+      setSearchValidationMessage("Subreddit is required.");
+      return;
+    }
+
+    setSearchValidationMessage(null);
     void runSearch(searchFilters.query, searchFilters.subreddit, searchFilters.sort);
-  }, [canRetrySearch, runSearch, searchFilters.query, searchFilters.sort, searchFilters.subreddit]);
+  }, [
+    clientToggles.storyIntakeSearchEnabled,
+    normalizedSearchSubreddit.length,
+    runSearch,
+    searchFilters.query,
+    searchFilters.sort,
+    searchFilters.subreddit,
+    searchState.loading,
+  ]);
 
   const handleWatchRewardAdForCharacters = useCallback(async () => {
     if (!profile || rewardLoading) {
@@ -573,6 +683,72 @@ export default function HomeScreen() {
     }
   }, [profile, rewardLoading, setProfile]);
 
+  const handleWatchRewardAdForPodcast = useCallback(async () => {
+    if (rewardLoading) {
+      return;
+    }
+
+    setRewardLoading(true);
+    setErrorMessage(null);
+    setRewardMessage(null);
+
+    const rewardRequestId = buildGenerationRewardRequestId();
+    const rewardPlacement = "podcast-mode-unlock";
+
+    await audioService.trackPlaybackAdEvent({
+      requestId: rewardRequestId,
+      eventName: "generation_reward_ad_requested",
+      rewardRequestId,
+      placement: rewardPlacement,
+      reason: "podcast-mode-unlock",
+    });
+
+    try {
+      const rewardOutcome = await showRewardedAd();
+      if (!rewardOutcome.completed) {
+        const failureReason = rewardOutcome.errorReason ?? "Rewarded ad did not complete.";
+        await audioService.trackPlaybackAdEvent({
+          requestId: rewardRequestId,
+          eventName: "generation_reward_ad_failed",
+          rewardRequestId,
+          adNetwork: rewardOutcome.adNetwork,
+          adUnitId: rewardOutcome.adUnitId,
+          placement: rewardPlacement,
+          reason: failureReason,
+        });
+        setErrorMessage(failureReason);
+        return;
+      }
+
+      const rewardResult = await audioService.trackPlaybackAdEvent({
+        requestId: rewardRequestId,
+        eventName: "generation_reward_ad_completed",
+        rewardRequestId,
+        adNetwork: rewardOutcome.adNetwork,
+        adUnitId: rewardOutcome.adUnitId,
+        placement: rewardPlacement,
+        reason: "podcast-mode-unlock",
+      });
+
+      if (rewardResult.error) {
+        setErrorMessage(rewardResult.error.detail ?? rewardResult.error.title);
+        return;
+      }
+
+      if (rewardResult.data.rewardApplied) {
+        const unlockExpiresAt = Date.now() + PODCAST_UNLOCK_WINDOW_MS;
+        setPodcastUnlockExpiresAtMs(unlockExpiresAt);
+        setRewardMessage("Podcast Mode unlocked for 60 minutes.");
+      } else {
+        setRewardMessage("Podcast unlock already active.");
+      }
+    } catch (error) {
+      setErrorMessage(error instanceof Error ? error.message : "Unable to unlock Podcast Mode right now.");
+    } finally {
+      setRewardLoading(false);
+    }
+  }, [rewardLoading]);
+
   const handleGeneratePress = useCallback(async () => {
     const trimmedUrl = sanitizeInput(redditUrl);
     if (trimmedUrl.length === 0) {
@@ -587,18 +763,39 @@ export default function HomeScreen() {
       return;
     }
 
+    if (generationMode === "podcast" && podcastHostVoice === podcastGuestVoice) {
+      setErrorMessage("Choose different voices for host and guest.");
+      return;
+    }
+
     setErrorMessage(null);
     setRewardMessage(null);
-    const success = await generate({
+    const requestPayload: GenerateAudioRequest = {
       redditUrl: trimmedUrl,
       voiceId: voicePreference,
+      mode: generationMode,
+      ...(generationMode === "podcast"
+        ? {
+            podcastHostVoiceId: podcastHostVoice,
+            podcastGuestVoiceId: podcastGuestVoice,
+          }
+        : {}),
       requestId: `mobile-${Date.now()}`,
-    });
+    };
+    const success = await generate(requestPayload);
     if (success) {
       setRedditUrl("");
-      router.push("/player");
+      router.push("/(tabs)/library");
     }
-  }, [generate, redditUrl, voicePreference]);
+  }, [
+    generate,
+    generationMode,
+    podcastGuestVoice,
+    podcastHostVoice,
+    podcastLocked,
+    redditUrl,
+    voicePreference,
+  ]);
 
   const handleGenerateFromSearch = useCallback(
     async (candidate: SearchStoryCandidate) => {
@@ -615,6 +812,9 @@ export default function HomeScreen() {
           audioMimeType: candidate.episode.audioMimeType,
           durationSeconds: candidate.episode.durationSeconds,
           voiceId: candidate.episode.voiceId,
+          generationMode: candidate.episode.generationMode,
+          podcastHostVoiceId: candidate.episode.podcastHostVoiceId,
+          podcastGuestVoiceId: candidate.episode.podcastGuestVoiceId,
           generationModel: candidate.episode.generationModel,
           generationPromptVersion: candidate.episode.generationPromptVersion,
           createdAt: candidate.episode.createdAt,
@@ -623,16 +823,37 @@ export default function HomeScreen() {
         return;
       }
 
-      const success = await generate({
+      if (generationMode === "podcast" && podcastHostVoice === podcastGuestVoice) {
+        setErrorMessage("Choose different voices for host and guest.");
+        return;
+      }
+
+      const requestPayload: GenerateAudioRequest = {
         redditUrl: candidate.redditUrl,
         voiceId: voicePreference,
+        mode: generationMode,
+        ...(generationMode === "podcast"
+          ? {
+              podcastHostVoiceId: podcastHostVoice,
+              podcastGuestVoiceId: podcastGuestVoice,
+            }
+          : {}),
         requestId: `search-generate-${Date.now()}`,
-      });
+      };
+      const success = await generate(requestPayload);
       if (success) {
-        router.push("/player");
+        router.push("/(tabs)/library");
       }
     },
-    [generate, setCurrentEpisode, voicePreference]
+    [
+      generate,
+      generationMode,
+      podcastGuestVoice,
+      podcastHostVoice,
+      podcastLocked,
+      setCurrentEpisode,
+      voicePreference,
+    ]
   );
 
   const renderHotStoriesSection = () => (
@@ -708,6 +929,97 @@ export default function HomeScreen() {
 
         <View style={styles.createSection}>
           <Text style={styles.createTitle}>Turn Reddit into audio</Text>
+          <View style={styles.modeToggleRow}>
+            {generationModeOptions.map((option) => {
+              const active = generationMode === option.value;
+              return (
+                <Pressable
+                  key={option.value}
+                  style={[styles.modeToggleButton, active ? styles.modeToggleButtonActive : null]}
+                  onPress={() => {
+                    setGenerationMode(option.value);
+                    setErrorMessage(null);
+                  }}
+                >
+                  <Text style={[styles.modeToggleLabel, active ? styles.modeToggleLabelActive : null]}>{option.label}</Text>
+                </Pressable>
+              );
+            })}
+          </View>
+          {generationMode === "podcast" ? (
+            <View style={styles.podcastInfoCard}>
+              <Text style={styles.podcastInfoTitle}>What is Podcast Mode?</Text>
+              <Text style={styles.podcastInfoBody}>
+                Podcast Mode rewrites the post into a two-speaker episode with an AI host and guest storyteller.
+              </Text>
+              <Text style={styles.podcastInfoBody}>
+                Access requires ParseCast Pro, or unlock one Podcast Mode session by watching a rewarded ad.
+              </Text>
+              <View style={styles.voiceSelectorRow}>
+                <Text style={styles.voiceSelectorLabel}>Host</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.voiceChipRow}>
+                  {podcastVoices.map((voice) => {
+                    const active = podcastHostVoice === voice;
+                    return (
+                      <Pressable
+                        key={`host-${voice}`}
+                        style={[styles.voiceChip, active ? styles.voiceChipActive : null]}
+                        onPress={() => setPodcastHostVoice(voice)}
+                      >
+                        <Text style={[styles.voiceChipLabel, active ? styles.voiceChipLabelActive : null]}>{voice}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+              <View style={styles.voiceSelectorRow}>
+                <Text style={styles.voiceSelectorLabel}>Guest</Text>
+                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.voiceChipRow}>
+                  {podcastVoices.map((voice) => {
+                    const active = podcastGuestVoice === voice;
+                    return (
+                      <Pressable
+                        key={`guest-${voice}`}
+                        style={[styles.voiceChip, active ? styles.voiceChipActive : null]}
+                        onPress={() => setPodcastGuestVoice(voice)}
+                      >
+                        <Text style={[styles.voiceChipLabel, active ? styles.voiceChipLabelActive : null]}>{voice}</Text>
+                      </Pressable>
+                    );
+                  })}
+                </ScrollView>
+              </View>
+              {podcastLocked ? (
+                <View style={styles.podcastUnlockCard}>
+                  <Text style={styles.podcastUnlockText}>
+                    Podcast Mode is locked. Watch a 1 minute ad to unlock one session, or upgrade to Pro.
+                  </Text>
+                  <Pressable
+                    style={[styles.podcastUnlockButton, rewardLoading ? styles.podcastUnlockButtonDisabled : null]}
+                    disabled={rewardLoading}
+                    onPress={() => {
+                      void handleWatchRewardAdForPodcast();
+                    }}
+                  >
+                    {rewardLoading ? (
+                      <ActivityIndicator size="small" color="#000000" />
+                    ) : (
+                      <Text style={styles.podcastUnlockButtonLabel}>Watch ad to unlock Podcast Mode</Text>
+                    )}
+                  </Pressable>
+                </View>
+              ) : (
+                <Text style={styles.podcastUnlockedText}>
+                  {isProUser
+                    ? "Podcast Mode unlocked with Pro."
+                    : `Podcast unlock active until ${new Date(podcastUnlockExpiresAtMs ?? Date.now()).toLocaleTimeString([], {
+                        hour: "numeric",
+                        minute: "2-digit",
+                      })}.`}
+                </Text>
+              )}
+            </View>
+          ) : null}
           <KeyboardAvoidingView
             behavior={Platform.OS === "ios" ? "padding" : undefined}
             keyboardVerticalOffset={insets.bottom + 92}
@@ -780,8 +1092,6 @@ export default function HomeScreen() {
           ) : null}
         </View>
 
-        {clientToggles.hotStoriesEnabled ? renderHotStoriesSection() : null}
-
         {clientToggles.storyIntakeSearchEnabled ? (
           <View style={styles.searchSection}>
             <SectionHeader title="Search Stories" />
@@ -792,6 +1102,7 @@ export default function HomeScreen() {
                 placeholderTextColor={palette.textMuted}
                 value={searchFilters.query}
                 onChangeText={(query) => {
+                  setSearchValidationMessage(null);
                   setSearchFilters((current) => ({
                     ...current,
                     query,
@@ -802,10 +1113,11 @@ export default function HomeScreen() {
               />
               <TextInput
                 style={styles.searchInput}
-                placeholder="Optional subreddit (e.g. r/technology)"
+                placeholder="Subreddit (required, e.g. r/technology)"
                 placeholderTextColor={palette.textMuted}
                 value={searchFilters.subreddit}
                 onChangeText={(subreddit) => {
+                  setSearchValidationMessage(null);
                   setSearchFilters((current) => ({
                     ...current,
                     subreddit,
@@ -821,6 +1133,7 @@ export default function HomeScreen() {
                     searchFilters.sort === "best" ? styles.sortToggleButtonActive : null,
                   ]}
                   onPress={() => {
+                    setSearchValidationMessage(null);
                     setSearchFilters((current) => ({
                       ...current,
                       sort: "best",
@@ -842,6 +1155,7 @@ export default function HomeScreen() {
                     searchFilters.sort === "hot" ? styles.sortToggleButtonActive : null,
                   ]}
                   onPress={() => {
+                    setSearchValidationMessage(null);
                     setSearchFilters((current) => ({
                       ...current,
                       sort: "hot",
@@ -860,24 +1174,22 @@ export default function HomeScreen() {
               </View>
             </View>
 
+            <View style={styles.searchActionRow}>
+              <Pressable
+                style={[styles.searchStoriesButton, !canSearchStories ? styles.searchStoriesButtonDisabled : null]}
+                onPress={handleSearchStories}
+                disabled={!canSearchStories}
+              >
+                {searchState.loading ? (
+                  <ActivityIndicator size="small" color="#000000" />
+                ) : (
+                  <Text style={styles.searchStoriesButtonLabel}>Search</Text>
+                )}
+              </Pressable>
+            </View>
+
             <View style={styles.quotaStrip}>
-              <View style={styles.quotaHeaderRow}>
-                <Text style={styles.quotaTitle}>Search quota</Text>
-                <Pressable
-                  style={[
-                    styles.quotaRefreshButton,
-                    isRefreshingSearchQuota ? styles.quotaRefreshButtonDisabled : null,
-                  ]}
-                  onPress={handleRefreshSearchQuota}
-                  disabled={isRefreshingSearchQuota}
-                >
-                  {isRefreshingSearchQuota ? (
-                    <ActivityIndicator size="small" color={palette.accent} />
-                  ) : (
-                    <Text style={styles.quotaRefreshButtonLabel}>Refresh</Text>
-                  )}
-                </Pressable>
-              </View>
+              <Text style={styles.quotaTitle}>Search quota</Text>
               <Text style={styles.quotaBody}>
                 {activeSearchQuota
                   ? `Remaining ${activeSearchQuota.remaining} / ${activeSearchQuota.dailyLimit} · resets ${toResetLabel(activeSearchQuota.resetAt)}`
@@ -886,21 +1198,12 @@ export default function HomeScreen() {
               {searchQuotaErrorMessage ? <Text style={styles.quotaErrorText}>{searchQuotaErrorMessage}</Text> : null}
             </View>
 
-            {searchState.loading ? (
-              <View style={styles.loadingBlock}>
-                <ActivityIndicator size="small" color={palette.accent} />
-                <Text style={styles.blockHint}>Searching…</Text>
-              </View>
-            ) : null}
-
-            {requiresMoreSearchInput ? (
-              <Text style={styles.blockHint}>Type at least {SEARCH_MIN_QUERY_LENGTH} characters to search.</Text>
-            ) : null}
+            {searchValidationMessage ? <Text style={styles.errorText}>{searchValidationMessage}</Text> : null}
 
             {searchErrorMessage ? <Text style={styles.errorText}>{searchErrorMessage}</Text> : null}
             {searchActionMessage ? <Text style={styles.searchActionText}>{searchActionMessage}</Text> : null}
-            {searchErrorMessage && canRetrySearch ? (
-              <Pressable style={styles.searchRetryButton} onPress={handleRetrySearch}>
+            {searchErrorMessage && canSearchStories ? (
+              <Pressable style={styles.searchRetryButton} onPress={handleSearchStories}>
                 <Text style={styles.searchRetryButtonLabel}>Retry search</Text>
               </Pressable>
             ) : null}
@@ -909,7 +1212,7 @@ export default function HomeScreen() {
             searchState.ready &&
             searchResults.length === 0 &&
             !searchErrorMessage &&
-            !requiresMoreSearchInput ? (
+            !searchValidationMessage ? (
               <Text style={styles.blockHint}>No stories matched this search yet.</Text>
             ) : null}
 
@@ -938,6 +1241,8 @@ export default function HomeScreen() {
             })}
           </View>
         ) : null}
+
+        {clientToggles.hotStoriesEnabled ? renderHotStoriesSection() : null}
 
         {currentEpisode ? (
           <View style={styles.nowPlayingCard}>
@@ -1186,6 +1491,121 @@ const createStyles = (palette: AppPalette) =>
       fontWeight: "700",
       marginBottom: spacing.sm,
     },
+    modeToggleRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+      marginBottom: spacing.sm,
+    },
+    modeToggleButton: {
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    modeToggleButtonActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+    },
+    modeToggleLabel: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    modeToggleLabelActive: {
+      color: palette.textPrimary,
+    },
+    podcastInfoCard: {
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginBottom: spacing.sm,
+      padding: spacing.sm,
+    },
+    podcastInfoTitle: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "800",
+    },
+    podcastInfoBody: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      lineHeight: 18,
+      marginTop: spacing.xxs,
+    },
+    voiceSelectorRow: {
+      marginTop: spacing.sm,
+    },
+    voiceSelectorLabel: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      marginBottom: spacing.xxs,
+      textTransform: "uppercase",
+    },
+    voiceChipRow: {
+      gap: spacing.xs,
+      paddingVertical: spacing.xxs,
+    },
+    voiceChip: {
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    voiceChipActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+    },
+    voiceChipLabel: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+    },
+    voiceChipLabelActive: {
+      color: palette.textPrimary,
+    },
+    podcastUnlockCard: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+      borderRadius: 10,
+      borderWidth: 1,
+      marginTop: spacing.sm,
+      padding: spacing.sm,
+    },
+    podcastUnlockText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      lineHeight: 18,
+    },
+    podcastUnlockButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 10,
+      justifyContent: "center",
+      marginTop: spacing.sm,
+      minHeight: 38,
+      paddingHorizontal: spacing.sm,
+    },
+    podcastUnlockButtonDisabled: {
+      opacity: 0.65,
+    },
+    podcastUnlockButtonLabel: {
+      color: "#000000",
+      fontSize: 12,
+      fontWeight: "800",
+      textAlign: "center",
+      textTransform: "uppercase",
+    },
+    podcastUnlockedText: {
+      color: palette.success,
+      fontSize: 12,
+      marginTop: spacing.sm,
+    },
     inputContainer: {
       alignItems: "center",
       backgroundColor: palette.background,
@@ -1328,6 +1748,27 @@ const createStyles = (palette: AppPalette) =>
       paddingHorizontal: spacing.md,
       paddingTop: spacing.xs,
     },
+    searchActionRow: {
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.sm,
+    },
+    searchStoriesButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 10,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+    },
+    searchStoriesButtonDisabled: {
+      opacity: 0.65,
+    },
+    searchStoriesButtonLabel: {
+      color: "#000000",
+      fontSize: 12,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
     searchInput: {
       backgroundColor: palette.surfaceElevated,
       borderColor: palette.border,
@@ -1370,31 +1811,6 @@ const createStyles = (palette: AppPalette) =>
       marginTop: spacing.sm,
       paddingHorizontal: spacing.sm,
       paddingVertical: spacing.sm,
-    },
-    quotaHeaderRow: {
-      alignItems: "center",
-      flexDirection: "row",
-      justifyContent: "space-between",
-    },
-    quotaRefreshButton: {
-      alignItems: "center",
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 999,
-      borderWidth: 1,
-      justifyContent: "center",
-      minHeight: 30,
-      minWidth: 88,
-      paddingHorizontal: spacing.sm,
-    },
-    quotaRefreshButtonDisabled: {
-      opacity: 0.7,
-    },
-    quotaRefreshButtonLabel: {
-      color: palette.textPrimary,
-      fontSize: 11,
-      fontWeight: "800",
-      textTransform: "uppercase",
     },
     quotaTitle: {
       color: palette.textPrimary,

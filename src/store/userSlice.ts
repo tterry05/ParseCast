@@ -56,6 +56,8 @@ const defaultUserState = {
   safetyToggles: {
     accountTabEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.accountTabEnabled,
     sessionDiagnosticsEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.sessionDiagnosticsEnabled,
+    bannerMessage: DEFAULT_CLIENT_CONFIG_TOGGLES.bannerMessage,
+    bannerType: DEFAULT_CLIENT_CONFIG_TOGGLES.bannerType,
   },
   authDiagnostics: {
     refresh: {

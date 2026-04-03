@@ -17,6 +17,8 @@ export type BootstrapStatus = "idle" | "loading" | "ready" | "error";
 export interface SafetyTogglesState {
   accountTabEnabled: boolean;
   sessionDiagnosticsEnabled: boolean;
+  bannerMessage: string | null;
+  bannerType: "info" | "warning" | "error" | null;
 }
 
 export type SignOutReason = "manual" | "forced_reauth" | "session_missing" | "unknown";
@@ -68,4 +70,11 @@ export interface UserSlice {
   resetPrerollCounter: () => void;
 }
 
-export type AppStore = AudioSlice & UserSlice;
+export interface SystemSlice {
+  isGenerationLocked: boolean;
+  lockdownReason: string | null;
+  setGenerationLockdown: (locked: boolean, reason?: string | null) => void;
+  clearGenerationLockdown: () => void;
+}
+
+export type AppStore = AudioSlice & UserSlice & SystemSlice;

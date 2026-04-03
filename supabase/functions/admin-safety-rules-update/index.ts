@@ -26,7 +26,7 @@ serveWithSentry("admin-safety-rules-update", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireAdminContext(request, requestId);
@@ -45,7 +45,7 @@ serveWithSentry("admin-safety-rules-update", async (request) => {
       status: 400,
       detail: "minimumTextLength must be a non-negative integer when provided.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const updates: Array<{ key: string; value: unknown }> = [];
@@ -63,7 +63,7 @@ serveWithSentry("admin-safety-rules-update", async (request) => {
       status: 400,
       detail: "At least one safety rule field must be provided.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   for (const update of updates) {
@@ -94,7 +94,7 @@ serveWithSentry("admin-safety-rules-update", async (request) => {
         status: 500,
         detail: error.message,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
   }
 

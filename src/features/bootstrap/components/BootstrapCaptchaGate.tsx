@@ -5,7 +5,6 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { runtimeConfig } from "@/src/config/runtime";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import type { CaptchaVerificationResult } from "@/src/services";
-import { toUserFriendlyCaptchaErrorMessage } from "@/src/services";
 import { colors, spacing } from "@/src/theme";
 import { createClientLogger } from "@/src/utils/client-logger";
 
@@ -31,7 +30,7 @@ type HCaptchaMessageEvent = HCaptchaSuccessEvent | HCaptchaFailureEvent;
 interface BootstrapCaptchaGateProps {
   pending: boolean;
   errorMessage: string | null;
-  onBeginChallenge: () => void;
+  onBeginChallenge: () => boolean;
   onVerified: (result: CaptchaVerificationResult) => void;
   onFailure: (message: string) => void;
 }
@@ -50,8 +49,14 @@ export function BootstrapCaptchaGate({
   const captchaRef = useRef<ConfirmHcaptcha | null>(null);
 
   const handleLaunch = () => {
-    logger.info("captcha-ui.challenge.launch");
-    onBeginChallenge();
+    logger.info("captcha-ui.challenge.start");
+    const challengeStarted = onBeginChallenge();
+    if (!challengeStarted) {
+      logger.warn("captcha-ui.challenge.start.blocked");
+      return;
+    }
+
+    logger.info("captcha-ui.challenge.show");
     captchaRef.current?.show();
   };
 
@@ -68,21 +73,27 @@ export function BootstrapCaptchaGate({
       payloadTag,
     });
     if (payload === "open") {
+      logger.info("captcha-ui.challenge.opened");
       return;
     }
 
     if (event.success) {
       const token = payload.trim();
       if (token.length === 0) {
-        logger.warn("captcha-ui.verify.empty-token");
-        onFailure("Verification failed. Please try again.");
+        logger.warn("captcha-ui.token.invalid", {
+          reason: "empty-token",
+        });
+        onFailure("captcha-token-missing");
         event.reset();
         return;
       }
 
       captchaRef.current?.hide();
       event.markUsed?.();
-      logger.info("captcha-ui.verify.success", { tokenPresent: true });
+      logger.info("captcha-ui.token.received", {
+        tokenPresent: true,
+        tokenLength: token.length,
+      });
       onVerified({ token });
       return;
     }
@@ -92,7 +103,7 @@ export function BootstrapCaptchaGate({
     }
     captchaRef.current?.hide();
     logger.warn("captcha-ui.verify.failure", { code: payload });
-    onFailure(toUserFriendlyCaptchaErrorMessage(payload));
+    onFailure(payload);
   };
 
   return (

@@ -4,7 +4,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react-native";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
-import { __setNextSetAudioModeDelay } from "../../mocks/expo-audio";
+import { __getActiveAudioPlayerCount, __setNextSetAudioModeDelay } from "../../mocks/expo-audio";
 
 jest.mock("@/src/store", () => ({
   useUserStore: jest.fn(),
@@ -32,10 +32,16 @@ jest.mock("react-native-safe-area-context", () => ({
   }),
 }));
 
+let mockFocusCleanup: (() => void) | null = null;
+const mockUseFocusEffect = jest.fn((callback: () => void | (() => void)) => {
+  mockFocusCleanup = callback() ?? null;
+});
+
 jest.mock("expo-router", () => ({
   router: {
     push: jest.fn(),
   },
+  useFocusEffect: (callback: () => void | (() => void)) => mockUseFocusEffect(callback),
 }));
 
 type PreviewUserState = Pick<AppStore, "voicePreference" | "isAnonymous" | "setVoicePreference" | "safetyToggles">;
@@ -64,10 +70,15 @@ function mockUserStore(overrides?: Partial<PreviewUserState>): void {
   );
 }
 
+function triggerSettingsTabBlur(): void {
+  mockFocusCleanup?.();
+}
+
 describe("Settings voice preview playback state", () => {
   beforeEach(() => {
     jest.useRealTimers();
     jest.clearAllMocks();
+    mockFocusCleanup = null;
     mockUserStore();
   });
 
@@ -146,5 +157,25 @@ describe("Settings voice preview playback state", () => {
     expect(screen.queryByText("Loading...")).toBeNull();
     expect(screen.getByLabelText("Stop Kore preview")).toBeTruthy();
     expect(screen.getByLabelText("Play Puck preview")).toBeTruthy();
+  });
+
+  it("stops active preview when leaving the settings tab", async () => {
+    render(<SettingsScreen />);
+
+    await act(async () => {
+      fireEvent.press(screen.getByLabelText("Play Puck preview"));
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("Stop Puck preview")).toBeTruthy();
+    expect(__getActiveAudioPlayerCount()).toBe(1);
+
+    await act(async () => {
+      triggerSettingsTabBlur();
+      await Promise.resolve();
+    });
+
+    expect(screen.getByLabelText("Play Puck preview")).toBeTruthy();
+    expect(__getActiveAudioPlayerCount()).toBe(0);
   });
 });

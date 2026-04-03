@@ -5,6 +5,8 @@ export const CLIENT_CONFIG_KEYS = {
   sessionDiagnosticsEnabled: "session_diagnostics_enabled",
   requestedVoiceVariantGenerationEnabled: "requested_voice_variant_generation_enabled",
   storageProbeEnabled: "storage_probe_enabled",
+  bannerMessage: "banner_message",
+  bannerType: "banner_type",
 } as const;
 
 export interface ClientConfigToggles {
@@ -14,6 +16,8 @@ export interface ClientConfigToggles {
   sessionDiagnosticsEnabled: boolean;
   requestedVoiceVariantGenerationEnabled: boolean;
   storageProbeEnabled: boolean;
+  bannerMessage: string | null;
+  bannerType: "info" | "warning" | "error" | null;
 }
 
 export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
@@ -23,6 +27,8 @@ export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
   sessionDiagnosticsEnabled: false,
   requestedVoiceVariantGenerationEnabled: false,
   storageProbeEnabled: false,
+  bannerMessage: null,
+  bannerType: null,
 };
 
 function readBooleanConfig(
@@ -32,6 +38,28 @@ function readBooleanConfig(
 ): boolean {
   const value = configMap.get(key);
   return typeof value === "boolean" ? value : fallbackValue;
+}
+
+function readStringConfig(
+  configMap: ReadonlyMap<string, unknown>,
+  key: string,
+  fallbackValue: string | null
+): string | null {
+  const value = configMap.get(key);
+  if (typeof value === "string" && value.trim().length > 0) {
+    return value.trim();
+  }
+  return fallbackValue;
+}
+
+function readBannerType(value: unknown): "info" | "warning" | "error" | null {
+  if (typeof value === "string") {
+    const lower = value.toLowerCase();
+    if (lower === "info" || lower === "warning" || lower === "error") {
+      return lower as "info" | "warning" | "error";
+    }
+  }
+  return null;
 }
 
 export function readClientConfigToggles(configMap: ReadonlyMap<string, unknown>): ClientConfigToggles {
@@ -66,5 +94,11 @@ export function readClientConfigToggles(configMap: ReadonlyMap<string, unknown>)
       CLIENT_CONFIG_KEYS.storageProbeEnabled,
       DEFAULT_CLIENT_CONFIG_TOGGLES.storageProbeEnabled
     ),
+    bannerMessage: readStringConfig(
+      configMap,
+      CLIENT_CONFIG_KEYS.bannerMessage,
+      DEFAULT_CLIENT_CONFIG_TOGGLES.bannerMessage
+    ),
+    bannerType: readBannerType(configMap.get(CLIENT_CONFIG_KEYS.bannerType)),
   };
 }

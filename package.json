@@ -25,7 +25,7 @@
   "dependencies": {
     "@hcaptcha/react-native-hcaptcha": "^3.0.2",
     "@react-navigation/native": "^7.1.33",
-    "@supabase/supabase-js": "^2.57.4",
+    "@supabase/supabase-js": "^2.101.1",
     "expo": "~55.0.9",
     "expo-audio": "~55.0.9",
     "expo-constants": "~55.0.9",

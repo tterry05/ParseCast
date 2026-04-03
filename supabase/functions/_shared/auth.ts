@@ -55,7 +55,7 @@ function isAnonymousSupabaseUser(user: AuthUserLike): boolean {
     : false;
 }
 
-export function requireAnonymousDeviceId(authContext: AuthContext): string | Response {
+export function requireAnonymousDeviceId(authContext: AuthContext, request?: Request): string | Response {
   if (!authContext.isAnonymous) {
     return problem({
       type: "urn:parsecast:problems:anonymous-device-id-not-applicable",
@@ -63,7 +63,7 @@ export function requireAnonymousDeviceId(authContext: AuthContext): string | Res
       status: 400,
       detail: "Anonymous device identifiers are only valid for anonymous sessions.",
       instance: `urn:parsecast:req:${authContext.requestId}`,
-    });
+    }, request);
   }
 
   if (!authContext.anonymousDeviceId) {
@@ -73,7 +73,7 @@ export function requireAnonymousDeviceId(authContext: AuthContext): string | Res
       status: 400,
       detail: "Missing x-parsecast-anonymous-device-id header for anonymous session.",
       instance: `urn:parsecast:req:${authContext.requestId}`,
-    });
+    }, request);
   }
 
   if (!ANONYMOUS_DEVICE_ID_PATTERN.test(authContext.anonymousDeviceId)) {
@@ -83,13 +83,13 @@ export function requireAnonymousDeviceId(authContext: AuthContext): string | Res
       status: 400,
       detail: "x-parsecast-anonymous-device-id must be a valid UUID.",
       instance: `urn:parsecast:req:${authContext.requestId}`,
-    });
+    }, request);
   }
 
   return authContext.anonymousDeviceId;
 }
 
-export function readSupabaseEnv(requestId: string): SupabaseEnv | Response {
+export function readSupabaseEnv(requestId: string, request?: Request): SupabaseEnv | Response {
   const logger = createRequestLogger("shared-auth", requestId);
   logger.debug("env-read-start");
 
@@ -110,7 +110,7 @@ export function readSupabaseEnv(requestId: string): SupabaseEnv | Response {
       detail:
         "Supabase environment variables are missing. Expected SUPABASE_URL, SUPABASE_ANON_KEY, and SUPABASE_SERVICE_ROLE_KEY (or SERVICE_ROLE_KEY).",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   logger.debug("env-read-ok", {
@@ -145,7 +145,7 @@ export async function requireAuthContext(request: Request, requestId: string): P
     hasAnonymousDeviceId: Boolean(anonymousDeviceId),
   });
 
-  const env = readSupabaseEnv(requestId);
+  const env = readSupabaseEnv(requestId, request);
   if (env instanceof Response) {
     logger.error("auth-context-env-failed");
     return env;
@@ -160,7 +160,7 @@ export async function requireAuthContext(request: Request, requestId: string): P
       status: 401,
       detail: "Missing Authorization header.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const authClient = createClient(env.supabaseUrl, env.supabaseAnonKey, {
@@ -191,7 +191,7 @@ export async function requireAuthContext(request: Request, requestId: string): P
       status: 401,
       detail: "JWT validation failed.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const userIsAnonymous = isAnonymousSupabaseUser(user as AuthUserLike);
@@ -247,7 +247,7 @@ export async function requireAdminContext(request: Request, requestId: string): 
       status: 500,
       detail: error.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const isAdmin = profile?.role === "admin" || profile?.role === "owner";
@@ -262,7 +262,7 @@ export async function requireAdminContext(request: Request, requestId: string): 
       status: 403,
       detail: "Only admin and owner roles can perform this operation.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   logger.info("admin-context-ready", {
@@ -306,7 +306,7 @@ export async function requireOwnerContext(request: Request, requestId: string): 
       status: 500,
       detail: error.message,
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   if (profile?.role !== "owner") {
@@ -321,7 +321,7 @@ export async function requireOwnerContext(request: Request, requestId: string): 
       detail: "This operation is restricted to owner role.",
       instance: `urn:parsecast:req:${requestId}`,
     };
-    return problem(payload);
+    return problem(payload, request);
   }
 
   logger.info("owner-context-ready", {

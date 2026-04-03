@@ -27,7 +27,7 @@ serveWithSentry("admin-rate-policy-update", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireAdminContext(request, requestId);
@@ -43,7 +43,7 @@ serveWithSentry("admin-rate-policy-update", async (request) => {
       status: 400,
       detail: "hardDailyLimit must be a positive integer.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const updates: Array<{ key: string; value: unknown }> = [
@@ -85,7 +85,7 @@ serveWithSentry("admin-rate-policy-update", async (request) => {
         status: 500,
         detail: error.message,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
   }
 

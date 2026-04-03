@@ -1,0 +1,750 @@
+# Postcast — Monetization & Pricing Implementation Spec
+
+**For:** Claude Code Agent  
+**Stack:** Expo SDK 51 · Expo Router · Zustand · Supabase (Auth, PostgreSQL, Edge Functions, Storage) · RevenueCat · AdMob  
+**Goal:** Implement a zero-loss monetization model with a freemium gate, a launch discount, a la carte credits, and rewarded ads.
+
+---
+
+## 0. Pre-Implementation Cleanup (Do This First)
+
+Before writing any new code, remove the entire old quota and character-based generation system. This section must be completed first. If any old quota logic remains alongside the new entitlement system, they will conflict and cause unpredictable behavior.
+
+---
+
+### 0a. Find Everything to Delete
+
+Run the following greps from the project root to locate all references. Treat each result as something to evaluate for deletion or replacement:
+
+```bash
+# Quota-related
+grep -r "quota" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "character_limit" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "characters_used" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "char_count" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "generation_limit" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "daily_limit" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "daily_quota" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "remaining_chars" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "monthly_quota" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "free_tier" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+
+# Old episode/generation count checks
+grep -r "episodes_today" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "episodes_this_month" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "generation_count" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "can_generate" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "hasReachedLimit" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+grep -r "isOverLimit" . --include="*.ts" --include="*.tsx" --include="*.js" -l
+```
+
+Also list all existing Edge Functions to identify which ones are being replaced:
+
+```bash
+ls supabase/functions/
+```
+
+---
+
+### 0b. Database: Columns to Drop
+
+Run these migrations **before** applying the new schema from Section 2. Drop any columns matching the patterns below. If a column name differs slightly in your actual schema, drop that variant instead.
+
+```sql
+-- Drop old quota/character tracking columns from profiles (or users) table
+-- Run ONLY the lines that match columns that actually exist in your schema
+
+ALTER TABLE profiles
+  DROP COLUMN IF EXISTS quota_characters_used,
+  DROP COLUMN IF EXISTS quota_characters_limit,
+  DROP COLUMN IF EXISTS characters_used,
+  DROP COLUMN IF EXISTS character_limit,
+  DROP COLUMN IF EXISTS monthly_character_limit,
+  DROP COLUMN IF EXISTS daily_character_limit,
+  DROP COLUMN IF EXISTS characters_remaining,
+  DROP COLUMN IF EXISTS generation_count,
+  DROP COLUMN IF EXISTS daily_generation_count,
+  DROP COLUMN IF EXISTS monthly_generation_count,
+  DROP COLUMN IF EXISTS generations_used,
+  DROP COLUMN IF EXISTS free_episodes_remaining,
+  DROP COLUMN IF EXISTS free_generations_used,
+  DROP COLUMN IF EXISTS quota_reset_at,
+  DROP COLUMN IF EXISTS quota_period_start,
+  DROP COLUMN IF EXISTS last_generation_at,
+  DROP COLUMN IF EXISTS plan_type,
+  DROP COLUMN IF EXISTS subscription_tier;
+```
+
+If there is a separate `quotas` or `user_quotas` table, drop it entirely:
+
+```sql
+DROP TABLE IF EXISTS user_quotas CASCADE;
+DROP TABLE IF EXISTS quotas CASCADE;
+DROP TABLE IF EXISTS generation_quotas CASCADE;
+DROP TABLE IF EXISTS usage_limits CASCADE;
+DROP TABLE IF EXISTS character_usage CASCADE;
+```
+
+After running drops, verify the profiles table looks clean:
+
+```sql
+SELECT column_name, data_type FROM information_schema.columns
+WHERE table_name = 'profiles'
+ORDER BY ordinal_position;
+```
+
+---
+
+### 0c. Database: Functions and Triggers to Drop
+
+Check for and drop any Postgres functions or triggers related to quota logic:
+
+```sql
+-- Find quota-related functions
+SELECT routine_name FROM information_schema.routines
+WHERE routine_type = 'FUNCTION'
+  AND routine_name ILIKE '%quota%'
+   OR routine_name ILIKE '%character%'
+   OR routine_name ILIKE '%generation_limit%'
+   OR routine_name ILIKE '%reset_quota%';
+
+-- Drop any found (adjust names to match)
+DROP FUNCTION IF EXISTS reset_daily_quota() CASCADE;
+DROP FUNCTION IF EXISTS reset_monthly_quota() CASCADE;
+DROP FUNCTION IF EXISTS increment_character_usage(uuid, int) CASCADE;
+DROP FUNCTION IF EXISTS check_quota(uuid) CASCADE;
+DROP FUNCTION IF EXISTS get_remaining_quota(uuid) CASCADE;
+
+-- Find and drop related triggers
+SELECT trigger_name, event_object_table FROM information_schema.triggers
+WHERE trigger_name ILIKE '%quota%'
+   OR trigger_name ILIKE '%character%'
+   OR trigger_name ILIKE '%usage%';
+
+-- Drop any found (adjust names to match)
+DROP TRIGGER IF EXISTS quota_reset_trigger ON profiles;
+DROP TRIGGER IF EXISTS usage_tracking_trigger ON episodes;
+```
+
+Also check for any `pg_cron` jobs related to quota resets:
+
+```sql
+-- List all cron jobs
+SELECT jobid, jobname, schedule, command FROM cron.job;
+
+-- Drop any quota-related cron jobs (adjust jobname to match)
+SELECT cron.unschedule('reset-daily-quota');
+SELECT cron.unschedule('reset-monthly-quota');
+SELECT cron.unschedule('reset-character-usage');
+```
+
+---
+
+### 0d. Edge Functions to Delete
+
+Delete the following Edge Function directories if they exist. These are replaced entirely by the new `check-entitlement` gate in Section 3.
+
+```bash
+# Delete old quota/limit check functions
+rm -rf supabase/functions/check-quota
+rm -rf supabase/functions/check-limit
+rm -rf supabase/functions/check-generation-limit
+rm -rf supabase/functions/get-quota
+rm -rf supabase/functions/get-remaining-quota
+rm -rf supabase/functions/increment-usage
+rm -rf supabase/functions/track-characters
+rm -rf supabase/functions/track-usage
+rm -rf supabase/functions/reset-quota
+rm -rf supabase/functions/update-character-count
+
+# Delete any old subscription/tier check functions that are now handled by RevenueCat
+rm -rf supabase/functions/check-subscription
+rm -rf supabase/functions/get-plan
+rm -rf supabase/functions/get-tier
+rm -rf supabase/functions/update-plan
+```
+
+After deleting locally, undeploy from Supabase (run for each deleted function):
+
+```bash
+# Supabase does not have a CLI undeploy command — delete via dashboard
+# Go to: Supabase Dashboard → Edge Functions → [function name] → Delete
+```
+
+If there is no dashboard option, the functions can be left deployed but orphaned — they will never be called once client code is cleaned up. However, deleting them is preferred to avoid confusion.
+
+---
+
+### 0e. Client-Side Code to Delete
+
+#### Zustand Store
+
+Find the quota/usage store and delete it entirely. Common file locations:
+
+```bash
+rm -f store/quotaStore.ts
+rm -f store/usageStore.ts
+rm -f store/limitStore.ts
+rm -f store/subscriptionStore.ts   # only if it was quota-focused, not RevenueCat
+```
+
+In `store/index.ts` or wherever stores are exported, remove any exports for the deleted stores.
+
+In the main Zustand store (if quota state was inlined), remove all fields matching:
+
+- `charactersUsed`, `charactersLimit`, `charactersRemaining`
+- `dailyGenerations`, `monthlyGenerations`, `generationCount`
+- `quotaResetAt`, `quotaPeriodStart`
+- `hasReachedQuota`, `isOverLimit`, `canGenerate` (the old version)
+- `planType`, `tier`, `subscriptionTier` (if these were local, not from RevenueCat)
+
+#### Hooks
+
+Delete any custom hooks wrapping the old quota system:
+
+```bash
+rm -f hooks/useQuota.ts
+rm -f hooks/useLimit.ts
+rm -f hooks/useUsage.ts
+rm -f hooks/useCharacterLimit.ts
+rm -f hooks/useGenerationLimit.ts
+rm -f hooks/useCanGenerate.ts   # will be replaced by entitlementStore.isPremium logic
+```
+
+#### UI Components
+
+Find and remove any UI components that rendered the old quota display (character counters, usage bars, "X of Y characters used" text). Search for them:
+
+```bash
+grep -r "character" src/components --include="*.tsx" -l
+grep -r "quota" src/components --include="*.tsx" -l
+grep -r "remaining" src/components --include="*.tsx" -l
+```
+
+Review each result. Delete components that exist solely to show the old quota UI. For any component that showed a quota meter inline inside a larger screen, remove just that section of JSX.
+
+#### Generate Screen Cleanup
+
+In the episode generation screen (`app/generate.tsx` or equivalent):
+
+- Remove any pre-flight character count check before submitting
+- Remove any "you have X characters remaining" display
+- Remove any logic that blocked submission based on character count
+- Remove imports of deleted stores/hooks
+- The only pre-flight check going forward is the `check-entitlement` Edge Function response (handled server-side)
+
+---
+
+### 0f. Verify Clean State Before Proceeding
+
+After all deletions, confirm the following before starting Section 1:
+
+```bash
+# Should return zero results
+grep -r "quota" src/ --include="*.ts" --include="*.tsx" -l
+grep -r "character_limit" src/ --include="*.ts" --include="*.tsx" -l
+grep -r "characters_used" src/ --include="*.ts" --include="*.tsx" -l
+grep -r "generation_limit" src/ --include="*.ts" --include="*.tsx" -l
+grep -r "daily_limit" src/ --include="*.ts" --include="*.tsx" -l
+```
+
+Also run the app and confirm:
+
+- No TypeScript errors from deleted imports
+- No runtime errors on launch from missing store fields
+- Generation screen loads without crashing
+
+Only proceed to Section 1 once this is clean. Do not implement new entitlement code on top of old quota code.
+
+---
+
+## 1. Pricing Model Overview
+
+### Subscription Tiers
+
+| Tier               | Price            | Notes                                       |
+| ------------------ | ---------------- | ------------------------------------------- |
+| Free               | $0               | Consumption only — no generation            |
+| Premium (Launch)   | **$7.00/month**  | Discounted launch price, shown as "was $12" |
+| Premium (Standard) | **$12.00/month** | Full price after launch promo ends          |
+
+The launch promo at $7/month is a **RevenueCat promotional offering**. It runs until manually disabled in the RevenueCat dashboard. The app always displays the original price ($12) crossed out next to the active price ($7) to reinforce perceived value.
+
+### Trial Generation Allowance
+
+Every new account receives **3 lifetime free generations** on signup. This is a one-time allocation, never resets, never refills. It is stored in the database and decremented server-side on each generation call.
+
+- After 3 uses, the generate flow shows a hard paywall.
+- Free users can still browse and play all Hot Stories indefinitely.
+- Free users can earn bonus generations via rewarded video (see Section 5).
+
+### A La Carte Credit Packs (One-Time Purchase)
+
+| Pack        | Price | Net (after 30% store cut) | Cost to serve | Margin |
+| ----------- | ----- | ------------------------- | ------------- | ------ |
+| 5 Episodes  | $1.99 | $1.39                     | $1.30         | +$0.09 |
+| 10 Episodes | $3.99 | $2.79                     | $2.60         | +$0.19 |
+
+**Do not create a 15-pack or any pack larger than 10.** It loses money. Podcast Mode episodes cost **2 credits** from any pack.
+
+---
+
+## 2. Database Schema Changes
+
+### 2a. User Entitlements Table
+
+Add the following columns to the existing `profiles` table (or equivalent user table):
+
+```sql
+ALTER TABLE profiles
+  ADD COLUMN trial_generations_remaining INTEGER NOT NULL DEFAULT 3,
+  ADD COLUMN credit_balance INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN is_premium BOOLEAN NOT NULL DEFAULT FALSE,
+  ADD COLUMN premium_expires_at TIMESTAMPTZ,
+  ADD COLUMN created_at TIMESTAMPTZ NOT NULL DEFAULT NOW();
+```
+
+- `trial_generations_remaining`: Starts at 3, decremented on each generation. Floor is 0. Never goes negative.
+- `credit_balance`: A la carte purchased credits. Decremented on each generation (1 for standard, 2 for podcast mode). Premium users bypass this entirely.
+- `is_premium`: Synced from RevenueCat webhook. Source of truth is RevenueCat — this is a cached local value.
+- `premium_expires_at`: Set when premium is active. Used to handle grace periods.
+
+### 2b. Generation Audit Log
+
+Create a new table to track all generation events for cost monitoring:
+
+```sql
+CREATE TABLE generation_events (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id),
+  episode_id UUID REFERENCES episodes(id),
+  generation_type TEXT NOT NULL CHECK (generation_type IN ('trial', 'premium', 'credit', 'rewarded_ad')),
+  is_podcast_mode BOOLEAN NOT NULL DEFAULT FALSE,
+  credits_consumed INTEGER NOT NULL DEFAULT 1,
+  estimated_cost_usd NUMERIC(8,4),
+  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+
+CREATE INDEX idx_generation_events_user_id ON generation_events(user_id);
+CREATE INDEX idx_generation_events_created_at ON generation_events(created_at);
+```
+
+### 2c. Hot Stories Flag
+
+Ensure the `episodes` table has a `is_public` column so hot stories are visible to all users:
+
+```sql
+ALTER TABLE episodes
+  ADD COLUMN IF NOT EXISTS is_public BOOLEAN NOT NULL DEFAULT TRUE,
+  ADD COLUMN IF NOT EXISTS play_count INTEGER NOT NULL DEFAULT 0,
+  ADD COLUMN IF NOT EXISTS like_count INTEGER NOT NULL DEFAULT 0;
+```
+
+All generated episodes are public by default (opt-out can be added later). Play counts are incremented server-side, not client-side, to prevent gaming.
+
+---
+
+## 3. Entitlement Check Logic (Server-Side)
+
+### 3a. Edge Function: `check-entitlement`
+
+Create a Supabase Edge Function at `supabase/functions/check-entitlement/index.ts`.
+
+This function is called **before** every generation attempt. It returns one of the following statuses:
+
+```typescript
+type EntitlementStatus =
+  | { allowed: true; source: "premium" | "trial" | "credit" | "rewarded_ad" }
+  | {
+      allowed: false;
+      reason: "no_trial" | "no_credits" | "not_premium";
+      trial_remaining: number;
+      credit_balance: number;
+    };
+```
+
+Logic (in order of priority):
+
+1. If `is_premium === true` AND `premium_expires_at > NOW()` → `allowed: true, source: 'premium'`
+2. Else if `trial_generations_remaining > 0` → `allowed: true, source: 'trial'`  
+   _(Decrement trial count atomically in this same call using `FOR UPDATE` row lock)_
+3. Else if `credit_balance >= required_credits` → `allowed: true, source: 'credit'`  
+   _(Decrement credit_balance atomically)_
+4. Else → `allowed: false` with appropriate reason
+
+**required_credits** is passed in the request body: `1` for standard episode, `2` for podcast mode.
+
+Use a Postgres transaction with `SELECT ... FOR UPDATE` to prevent race conditions on concurrent requests:
+
+```sql
+BEGIN;
+SELECT trial_generations_remaining, credit_balance, is_premium, premium_expires_at
+FROM profiles
+WHERE id = $1
+FOR UPDATE;
+-- evaluate and decrement here
+COMMIT;
+```
+
+### 3b. Edge Function: `generate-episode`
+
+This is the existing generation function. Add a call to `check-entitlement` at the top before any TTS or LLM calls. If entitlement check fails, return 402 with the reason payload. Never call Gemini APIs unless entitlement is confirmed.
+
+Also log to `generation_events` after a successful generation:
+
+```typescript
+await supabase.from("generation_events").insert({
+  user_id: userId,
+  episode_id: newEpisodeId,
+  generation_type: entitlementSource,
+  is_podcast_mode: isPodcastMode,
+  credits_consumed: isPodcastMode ? 2 : 1,
+  estimated_cost_usd: isPodcastMode ? 0.3 : 0.26,
+});
+```
+
+---
+
+## 4. RevenueCat Integration
+
+### 4a. Products to Configure in RevenueCat Dashboard
+
+Create the following products in both App Store Connect and Google Play Console, then map them in RevenueCat:
+
+| RevenueCat Identifier      | Type         | Price     | Store Product ID           |
+| -------------------------- | ------------ | --------- | -------------------------- |
+| `postcast_premium_monthly` | Subscription | $12.00/mo | `postcast.premium.monthly` |
+| `postcast_premium_launch`  | Subscription | $7.00/mo  | `postcast.premium.launch`  |
+| `postcast_credits_5`       | One-time     | $1.99     | `postcast.credits.5`       |
+| `postcast_credits_10`      | One-time     | $3.99     | `postcast.credits.10`      |
+
+Create two **Offerings** in RevenueCat:
+
+- `default` → uses `postcast_premium_launch` ($7/mo) + both credit packs
+- `standard` → uses `postcast_premium_monthly` ($12/mo) + both credit packs
+
+The active offering is switched in the RevenueCat dashboard when the launch promo ends. No app update needed.
+
+### 4b. Client-Side RevenueCat Setup
+
+Install: `npx expo install react-native-purchases`
+
+Initialize in app root (`app/_layout.tsx`):
+
+```typescript
+import Purchases, { LOG_LEVEL } from "react-native-purchases";
+
+const REVENUECAT_API_KEY = Platform.select({
+  ios: process.env.EXPO_PUBLIC_RC_IOS_KEY,
+  android: process.env.EXPO_PUBLIC_RC_ANDROID_KEY,
+});
+
+Purchases.setLogLevel(LOG_LEVEL.VERBOSE); // remove in production
+await Purchases.configure({ apiKey: REVENUECAT_API_KEY });
+await Purchases.logIn(supabaseUserId); // identify user
+```
+
+### 4c. Zustand Store: `useEntitlementStore`
+
+Create `store/entitlementStore.ts`:
+
+```typescript
+interface EntitlementState {
+  isPremium: boolean;
+  trialRemaining: number;
+  creditBalance: number;
+  isLoading: boolean;
+  activeOffering: PurchasesOffering | null;
+  refresh: () => Promise<void>;
+  purchasePremium: () => Promise<void>;
+  purchaseCreditPack: (packId: "5" | "10") => Promise<void>;
+  restorePurchases: () => Promise<void>;
+}
+```
+
+`refresh()` should:
+
+1. Call `Purchases.getCustomerInfo()` to get RevenueCat entitlements
+2. Set `isPremium` based on `customerInfo.entitlements.active['premium']`
+3. Fetch `trial_generations_remaining` and `credit_balance` from Supabase `profiles`
+4. Update Supabase `is_premium` field to match RevenueCat (cache sync)
+
+Call `refresh()` on:
+
+- App foreground resume
+- After any purchase
+- On login
+- When the generation screen mounts
+
+### 4d. RevenueCat Webhook → Supabase
+
+Set up a webhook in RevenueCat pointing to a Supabase Edge Function `supabase/functions/revenuecat-webhook/index.ts`.
+
+Handle the following events:
+
+- `INITIAL_PURCHASE` → set `is_premium = true`, `premium_expires_at` to expiry
+- `RENEWAL` → update `premium_expires_at`
+- `CANCELLATION` / `EXPIRATION` → set `is_premium = false`
+- `NON_RENEWING_PURCHASE` → for credit packs, increment `credit_balance` by pack amount (5 or 10)
+
+Verify webhook authenticity using the RevenueCat webhook secret header `X-RevenueCat-Signature`.
+
+Map RevenueCat `app_user_id` → Supabase `user_id`. These should match (use Supabase UUID as RevenueCat app user ID).
+
+---
+
+## 5. Ad Integration (AdMob)
+
+Install: `npx expo install react-native-google-mobile-ads`
+
+### 5a. Ad Unit IDs
+
+Create the following ad units in AdMob and store as env vars:
+
+```
+EXPO_PUBLIC_ADMOB_BANNER_ID
+EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID        ← audio/pre-roll before episode play
+EXPO_PUBLIC_ADMOB_REWARDED_ID            ← rewarded video for bonus generation
+```
+
+Use test IDs during development:
+
+```
+Banner:        ca-app-pub-3940256099942544/6300978111
+Interstitial:  ca-app-pub-3940256099942544/1033173712
+Rewarded:      ca-app-pub-3940256099942544/5224354917
+```
+
+### 5b. Ad Display Rules
+
+Ads are shown **only to free users** (`isPremium === false`). Premium users see zero ads.
+
+| Ad Type            | When to Show                                                      | Frequency Cap                 |
+| ------------------ | ----------------------------------------------------------------- | ----------------------------- |
+| Banner             | Episode list screen, hot stories feed                             | Always visible for free users |
+| Audio/Interstitial | Before playing any episode (hot story or own)                     | First play per session only   |
+| Rewarded Video     | After hitting daily generation limit, or manual "Get more" button | On demand, no cap             |
+
+**Session-first-play logic:** Store a `lastAdShownAt` timestamp in Zustand (not persisted). Show the pre-roll interstitial if `lastAdShownAt` is null or if the app was backgrounded for more than 30 minutes.
+
+### 5c. Rewarded Ad → Bonus Generation
+
+When a user successfully completes a rewarded video:
+
+1. Client calls Edge Function `supabase/functions/grant-rewarded-generation/index.ts`
+2. Edge Function verifies the reward server-side via a signed token from AdMob (use AdMob's server-side verification callback URL feature — configure this in AdMob dashboard)
+3. On verification, insert a row into a `rewarded_ad_grants` table:
+
+```sql
+CREATE TABLE rewarded_ad_grants (
+  id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id UUID NOT NULL REFERENCES profiles(id),
+  ad_impression_id TEXT UNIQUE NOT NULL, -- from AdMob SSV callback, prevents double-grants
+  granted_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+  consumed BOOLEAN NOT NULL DEFAULT FALSE
+);
+```
+
+4. When a rewarded grant is available, the entitlement check function checks this table before returning `no_credits`/`no_trial`. Grants are consumed one at a time (FIFO) and marked `consumed = true`.
+5. Update Zustand store to show pending rewarded grant count.
+
+**Do not just increment `credit_balance`** for rewarded grants. Keep them in a separate table so they can't be confused with purchased credits in analytics.
+
+### 5d. Rewarded Ad UX Flow
+
+```
+User hits generation limit
+  → Show "You've used all your generations today" modal
+  → Two CTAs:
+      [Watch an ad for 1 more]   [Go Premium — $7/mo]
+  → If ad watched and verified → dismiss modal, proceed to generate
+  → If premium tapped → open paywall sheet
+```
+
+---
+
+## 6. Paywall Screen
+
+Create `app/(modals)/paywall.tsx` — presented as a modal sheet.
+
+### Layout
+
+```
+[X close]
+
+        🎙 Postcast Premium
+
+  ~~$12/month~~   $7/month
+  🏷 Launch Price — Limited Time
+
+  ✅ Unlimited episode generation
+  ✅ Podcast mode (two-voice)
+  ✅ Ad-free listening
+  ✅ Download episodes
+  ✅ Early access to new features
+
+  [  Start Premium — $7/month  ]   ← primary CTA
+
+  Or buy a credit pack:
+  [5 episodes — $1.99]  [10 episodes — $3.99]
+
+  Restore Purchases · Terms · Privacy
+```
+
+### Behavior
+
+- On mount, fetch `activeOffering` from RevenueCat using `Purchases.getOfferings()`
+- Display price dynamically from RevenueCat (never hardcode price strings — App Store requires showing real price from StoreKit)
+- Show crossed-out `$12` only when the active offering is the launch promo offering
+- After successful purchase, call `entitlementStore.refresh()` then dismiss modal
+- Show loading spinner during purchase flow
+
+### Trigger Points (where to open paywall)
+
+- Generate button tapped when `trialRemaining === 0 && !isPremium && creditBalance === 0 && noRewardedGrants`
+- Podcast mode toggled by a free user
+- "Go Premium" CTA in rewarded ad modal
+- Settings screen premium row
+- After episode completes playing (soft nudge — not a hard block)
+
+---
+
+## 7. Hot Stories Feed
+
+### Purpose
+
+Hot Stories is the free engagement loop. Users who never pay still have a reason to open the app. Every play is a zero-cost MP3 stream from Supabase Storage.
+
+### Feed Query
+
+```sql
+SELECT
+  e.id,
+  e.title,
+  e.audio_url,
+  e.duration_seconds,
+  e.play_count,
+  e.like_count,
+  e.created_at,
+  p.username as creator_username
+FROM episodes e
+JOIN profiles p ON e.user_id = p.id
+WHERE e.is_public = TRUE
+ORDER BY e.play_count DESC, e.created_at DESC
+LIMIT 50;
+```
+
+Add a filter UI: `Trending` (play_count DESC) | `New` (created_at DESC) | `Top Rated` (like_count DESC)
+
+### Play Count Increment
+
+Do NOT increment play count from the client. Create an Edge Function `supabase/functions/record-play/index.ts` that increments `play_count` atomically:
+
+```sql
+UPDATE episodes SET play_count = play_count + 1 WHERE id = $1;
+```
+
+Call this from the client when playback starts (after 5 seconds of play, to avoid counting accidental taps).
+
+---
+
+## 8. Environment Variables
+
+Add to `.env` and `eas.json`:
+
+```bash
+# RevenueCat
+EXPO_PUBLIC_RC_IOS_KEY=
+EXPO_PUBLIC_RC_ANDROID_KEY=
+
+# AdMob
+EXPO_PUBLIC_ADMOB_APP_ID_IOS=         # goes in Info.plist / app.json
+EXPO_PUBLIC_ADMOB_APP_ID_ANDROID=     # goes in AndroidManifest / app.json
+EXPO_PUBLIC_ADMOB_BANNER_ID=
+EXPO_PUBLIC_ADMOB_INTERSTITIAL_ID=
+EXPO_PUBLIC_ADMOB_REWARDED_ID=
+
+# AdMob SSV (server-side verification)
+ADMOB_SSV_SECRET=                     # server-side only, never expose to client
+```
+
+Add AdMob App IDs to `app.json`:
+
+```json
+{
+  "expo": {
+    "plugins": [
+      [
+        "react-native-google-mobile-ads",
+        {
+          "androidAppId": "ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX",
+          "iosAppId": "ca-app-pub-XXXXXXXXXXXXXXXX~XXXXXXXXXX"
+        }
+      ]
+    ]
+  }
+}
+```
+
+---
+
+## 9. RLS Policies
+
+Ensure the following Row Level Security policies are in place:
+
+```sql
+-- Users can only read/update their own profile
+ALTER TABLE profiles ENABLE ROW LEVEL SECURITY;
+
+CREATE POLICY "profiles_self_read" ON profiles
+  FOR SELECT USING (auth.uid() = id);
+
+CREATE POLICY "profiles_self_update" ON profiles
+  FOR UPDATE USING (auth.uid() = id);
+
+-- Generation events: user can read own, cannot write (Edge Functions use service role)
+CREATE POLICY "gen_events_self_read" ON generation_events
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- Rewarded grants: user can read own
+CREATE POLICY "rewarded_grants_self_read" ON rewarded_ad_grants
+  FOR SELECT USING (auth.uid() = user_id);
+
+-- Hot stories: anyone can read public episodes
+CREATE POLICY "episodes_public_read" ON episodes
+  FOR SELECT USING (is_public = TRUE OR auth.uid() = user_id);
+```
+
+All write operations to `generation_events`, `rewarded_ad_grants`, and credit/trial decrements must happen inside Edge Functions using the **service role key**, never from the client.
+
+---
+
+## 10. Implementation Order
+
+Implement in this sequence to avoid blockers:
+
+1. **DB migrations** — all schema changes in Section 2
+2. **RLS policies** — Section 9
+3. **`check-entitlement` Edge Function** — Section 3a (blocking gate for all generation)
+4. **Update `generate-episode`** to call entitlement check — Section 3b
+5. **RevenueCat products + offerings** — configure in dashboards (Section 4a)
+6. **RevenueCat client SDK** — Section 4b + 4c
+7. **RevenueCat webhook** — Section 4d
+8. **Paywall screen** — Section 6
+9. **AdMob setup** — Section 5a + 5b
+10. **Rewarded ad flow** — Section 5c + 5d (including AdMob SSV)
+11. **Hot stories feed** — Section 7
+12. **End-to-end test** — free trial exhaustion → paywall → purchase → premium confirmation → ad-free
+
+---
+
+## 11. Key Constraints for Agent
+
+- **Never decrement trial or credit balance from the client.** All entitlement mutations happen server-side in Edge Functions using the service role key.
+- **Never call Gemini TTS or LLM APIs without a confirmed entitlement check returning `allowed: true`.**
+- **Never hardcode price strings** in the UI — always pull from RevenueCat `offering.availablePackages`.
+- **Podcast mode always costs 2 credits**, not 1. Enforce this in the entitlement check, not just the UI.
+- **Rewarded ad grants live in their own table** (`rewarded_ad_grants`), not in `credit_balance`. Keep them separate.
+- **AdMob rewarded verification must be server-side** (SSV callback). Do not grant generations on client-side callback alone.
+- **`is_premium` in Supabase is a cache.** RevenueCat is always the source of truth. If they conflict, trust RevenueCat.
+- **All episode audio is stored in Supabase Storage.** Hot stories serve existing MP3s — no generation cost on play.

@@ -29,7 +29,7 @@ serveWithSentry("admin-voice-policy-update", async (request) => {
       status: 405,
       detail: "Use POST for this endpoint.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const context = await requireAdminContext(request, requestId);
@@ -51,7 +51,7 @@ serveWithSentry("admin-voice-policy-update", async (request) => {
       status: 400,
       detail: "mode is required and must be a supported cache precedence mode.",
       instance: `urn:parsecast:req:${requestId}`,
-    });
+    }, request);
   }
 
   const updates: Array<{ key: string; value: unknown }> = [
@@ -111,7 +111,7 @@ serveWithSentry("admin-voice-policy-update", async (request) => {
         status: 500,
         detail: error.message,
         instance: `urn:parsecast:req:${requestId}`,
-      });
+      }, request);
     }
   }
 

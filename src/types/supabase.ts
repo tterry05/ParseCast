@@ -2,7 +2,7 @@ export type Json = string | number | boolean | null | { [key: string]: Json | un
 
 export interface ProfileRow {
   id: string;
-  role: "user" | "admin" | "owner";
+  role: string;
   plan_tier: "free" | "pro";
   daily_count: number;
   daily_limit: number;
@@ -35,11 +35,38 @@ export interface EpisodeRow {
   audio_mime_type: string;
   duration_seconds: number | null;
   voice_id: string;
+  generation_mode: "narration" | "podcast";
+  podcast_host_voice_id: string | null;
+  podcast_guest_voice_id: string | null;
   generation_model: string;
   generation_prompt_version: string;
   content_fingerprint: string | null;
   cache_hit_count: number;
   created_at: string;
+}
+
+export interface GenerationJobRow {
+  id: string;
+  actor_type: "user" | "anonymous";
+  actor_key: string;
+  user_id: string | null;
+  anonymous_device_id: string | null;
+  request_id: string;
+  canonical_url: string;
+  reddit_url_hash: string;
+  requested_voice_id: string;
+  generation_mode: "narration" | "podcast";
+  podcast_host_voice_id: string | null;
+  podcast_guest_voice_id: string | null;
+  trigger_source: "home" | "search";
+  status: "queued" | "running" | "succeeded" | "failed";
+  episode_id: string | null;
+  error_message: string | null;
+  retryable: boolean;
+  created_at: string;
+  started_at: string | null;
+  completed_at: string | null;
+  updated_at: string;
 }
 
 export interface UserLibraryRow {
@@ -69,8 +96,23 @@ export interface Database {
       };
       episodes: {
         Row: EpisodeRow;
-        Insert: Omit<EpisodeRow, "id" | "created_at" | "cache_hit_count"> & Partial<Pick<EpisodeRow, "id" | "created_at" | "cache_hit_count">>;
+        Insert: Omit<
+          EpisodeRow,
+          "id" | "created_at" | "cache_hit_count" | "generation_mode" | "podcast_host_voice_id" | "podcast_guest_voice_id"
+        > &
+          Partial<
+            Pick<
+              EpisodeRow,
+              "id" | "created_at" | "cache_hit_count" | "generation_mode" | "podcast_host_voice_id" | "podcast_guest_voice_id"
+            >
+          >;
         Update: Partial<EpisodeRow>;
+      };
+      generation_jobs: {
+        Row: GenerationJobRow;
+        Insert: Omit<GenerationJobRow, "id" | "created_at" | "updated_at"> &
+          Partial<Pick<GenerationJobRow, "id" | "created_at" | "updated_at">>;
+        Update: Partial<GenerationJobRow>;
       };
       user_library: {
         Row: UserLibraryRow;

@@ -10,7 +10,7 @@ export interface CaptchaGateState {
   completed: boolean;
   token: string | null;
   errorMessage: string | null;
-  startChallenge: () => void;
+  startChallenge: () => boolean;
   clearError: () => void;
   handleVerify: (result: CaptchaVerificationResult) => void;
   handleFailure: (message: string) => void;
@@ -52,18 +52,19 @@ export function useCaptchaGate(): CaptchaGateState {
     });
   }, [challengeEnabled, challengeRequested, completed, enabled, hasToken, pending]);
 
-  const startChallenge = useCallback(() => {
+  const startChallenge = useCallback((): boolean => {
     if (!enabled || !captchaConfig.valid) {
       logger.warn("captcha-gate.challenge.blocked", {
         reason: !enabled ? "captcha-disabled" : "captcha-config-invalid",
       });
       setErrorMessage(captchaConfig.message ?? CAPTCHA_UNAVAILABLE_MESSAGE);
-      return;
+      return false;
     }
 
     logger.info("captcha-gate.challenge.requested");
     setChallengeRequested(true);
     setErrorMessage(null);
+    return true;
   }, [captchaConfig.message, captchaConfig.valid, enabled]);
 
   const clearError = useCallback(() => {
