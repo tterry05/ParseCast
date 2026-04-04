@@ -39,7 +39,7 @@ function RootLayoutNav() {
             <Stack.Screen
               name="player"
               options={{
-                title: "Now Playing",
+                headerShown: false,
                 presentation: "modal",
               }}
             />

@@ -6,6 +6,7 @@ export interface Entitlements {
   proAccess: EntitlementStatus;
   generationAccess: "allowed" | "blocked" | "unknown";
   trialGenerationsRemaining: number;
+  subscriptionCredits: number;
   creditBalance: number;
   rewardedGrantCount: number;
   isPremium: boolean;

@@ -42,7 +42,8 @@ create index if not exists idx_generation_events_generation_type_created
 alter table public.episodes
   add column if not exists user_id uuid references public.profiles(id) on delete set null,
   add column if not exists play_count integer not null default 0 check (play_count >= 0),
-  add column if not exists like_count integer not null default 0 check (like_count >= 0);
+  add column if not exists like_count integer not null default 0 check (like_count >= 0),
+  add column if not exists is_public boolean not null default true;
 
 alter table public.episodes
   alter column is_public set default true;

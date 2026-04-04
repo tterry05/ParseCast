@@ -148,6 +148,7 @@ function createProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     preferred_audio_quality: null,
     download_quota_bytes: 50_000_000,
     trial_generations_remaining: 3,
+    subscription_credits: 6,
     credit_balance: 2,
     is_premium: false,
     premium_expires_at: null,
@@ -225,6 +226,7 @@ describe("mapProfileRow", () => {
       createdAt: row.created_at,
       updatedAt: row.updated_at,
       trialGenerationsRemaining: 1,
+      subscriptionCredits: 6,
       creditBalance: 8,
       isPremium: true,
       premiumExpiresAt: "2026-02-01T00:00:00.000Z",
@@ -375,13 +377,14 @@ describe("AudioService edge behavior", () => {
     mockSupabase.functions.invoke.mockResolvedValue({
       data: {
         allowed: true,
-        source: "trial",
-        requiredCredits: 2,
-        trialRemaining: 1,
-        creditBalance: 0,
-        rewardedGrantCount: 0,
-        isPremium: false,
-        premiumExpiresAt: null,
+        source: "subscription_credit",
+        required_credits: 2,
+        subscription_credits: 11,
+        trial_remaining: 1,
+        credit_balance: 0,
+        rewarded_grant_count: 0,
+        is_premium: false,
+        premium_expires_at: null,
       },
       error: null,
     });
@@ -399,8 +402,9 @@ describe("AudioService edge behavior", () => {
     expect(result).toEqual({
       data: {
         allowed: true,
-        source: "trial",
+        source: "subscription_credit",
         requiredCredits: 2,
+        subscriptionCredits: 11,
         trialRemaining: 1,
         creditBalance: 0,
         rewardedGrantCount: 0,
@@ -416,14 +420,14 @@ describe("AudioService edge behavior", () => {
     mockSupabase.functions.invoke.mockResolvedValue({
       data: {
         granted: true,
-        source: "rewarded_ad",
-        adImpressionId: "imp-123",
-        grantId: "grant-1",
-        trialRemaining: 0,
-        creditBalance: 2,
-        rewardedGrantCount: 1,
-        isPremium: false,
-        premiumExpiresAt: null,
+        ad_impression_id: "imp-123",
+        grant_id: "grant-1",
+        subscription_credits: 4,
+        trial_remaining: 0,
+        credit_balance: 2,
+        rewarded_grant_count: 1,
+        is_premium: false,
+        premium_expires_at: null,
       },
       error: null,
     });
@@ -447,6 +451,7 @@ describe("AudioService edge behavior", () => {
         source: "rewarded_ad",
         adImpressionId: "imp-123",
         grantId: "grant-1",
+        subscriptionCredits: 4,
         trialRemaining: 0,
         creditBalance: 2,
         rewardedGrantCount: 1,
@@ -454,6 +459,56 @@ describe("AudioService edge behavior", () => {
         premiumExpiresAt: null,
       },
       error: null,
+    });
+  });
+
+  it("maps snake_case entitlement denial metadata including device trial exhaustion", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: null,
+      error: {
+        context: new Response(
+          JSON.stringify({
+            type: "urn:parsecast:problems:payment-required",
+            title: "Payment required",
+            status: 402,
+            detail: "Trial can only be used on one device.",
+            entitlement: {
+              reason: "device_trial_exhausted",
+              required_credits: 1,
+              subscription_credits: 0,
+              trial_remaining: 1,
+              credit_balance: 0,
+              rewarded_grant_count: 0,
+            },
+          }),
+          {
+            status: 402,
+            statusText: "Payment Required",
+            headers: { "content-type": "application/json" },
+          }
+        ),
+      },
+    });
+
+    const result = await service.checkEntitlement(1);
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        type: "urn:parsecast:problems:payment-required",
+        title: "Payment required",
+        status: 402,
+        detail: "Trial can only be used on one device.",
+        entitlement: {
+          reason: "device_trial_exhausted",
+          requiredCredits: 1,
+          subscriptionCredits: 0,
+          trialRemaining: 1,
+          creditBalance: 0,
+          rewardedGrantCount: 0,
+        },
+      },
     });
   });
 

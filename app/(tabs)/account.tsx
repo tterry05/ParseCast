@@ -454,15 +454,11 @@ export default function AccountScreen() {
 
       captchaRef.current?.hide();
       event.markUsed?.();
-      logger.info("auth.captcha.token.received", {
-        mode: pendingAuthRequest.mode,
-        emailDomain: pendingAuthRequest.emailDomain,
-        tokenLength: token.length,
-      });
+      setAuthMessage("Verifying...");
       setCaptchaPending(false);
       setCaptchaErrorMessage(null);
-      setPendingAuthRequest(null);
       void executeAuth(pendingAuthRequest, token);
+      setPendingAuthRequest(null);
       return;
     }
 

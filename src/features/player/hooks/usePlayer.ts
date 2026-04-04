@@ -15,16 +15,15 @@ const DEFAULT_PREROLL_TIMEOUT_MS = 2500;
 const MAX_PREROLL_TIMEOUT_MS = 15000;
 const AD_PLAYBACK_TIMEOUT_BUFFER_MS = 3000;
 const AD_PLAYBACK_MAX_TIMEOUT_MS = 45000;
+const RECORD_PLAY_MIN_LISTEN_MS = 5000;
+const EXIT_AD_MIN_LISTEN_MS = 60000;
+const MAX_EFFECTIVE_LISTEN_TICK_MS = 5000;
 
 const logger = createClientLogger("player-hook");
 
 interface LoadedExpoAudioModule {
   module: ExpoAudioModule | null;
   reason?: string;
-}
-
-interface PrerollOutcome {
-  requestId: string;
 }
 
 interface PrerollPolicySnapshot {
@@ -35,6 +34,8 @@ interface PlaybackRequestOptions {
   requestId: string;
   source: "toggle" | "queued";
 }
+
+type DelayedAdTrigger = "episode_finished" | "player_exit";
 
 function loadExpoAudioModule(): LoadedExpoAudioModule {
   try {
@@ -186,16 +187,25 @@ export interface PlayerState {
   isPlaying: boolean;
   loading: boolean;
   playbackMessage: string | null;
+  playbackSpeed: number;
   togglePlayback: () => Promise<void>;
   seekBy: (millis: number) => Promise<void>;
+  setPlaybackSpeed: (speed: number) => void;
+  skipNext: () => void;
+  skipPrevious: () => void;
+  handlePlayerExit: () => Promise<void>;
 }
 
 export function usePlayer(): PlayerState {
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const playbackStatus = useAudioStore((state) => state.status);
+  const playbackSpeed = useAudioStore((state) => state.playbackSpeed);
   const setStatus = useAudioStore((state) => state.setStatus);
   const setProgress = useAudioStore((state) => state.setProgress);
   const setAudioError = useAudioStore((state) => state.setAudioError);
+  const setPlaybackSpeed = useAudioStore((state) => state.setPlaybackSpeed);
+  const skipNext = useAudioStore((state) => state.skipNext);
+  const skipPrevious = useAudioStore((state) => state.skipPrevious);
 
   const monetization = useUserStore((state) => state.monetization);
   const recordPrerollAttempt = useUserStore((state) => state.recordPrerollAttempt);
@@ -205,16 +215,36 @@ export function usePlayer(): PlayerState {
   const soundRef = useRef<AudioPlayer | null>(null);
   const soundStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
   const adSoundRef = useRef<AudioPlayer | null>(null);
-  const prerollHandledEpisodeIdRef = useRef<string | null>(null);
   const contentPlaybackEventEpisodeIdRef = useRef<string | null>(null);
   const sessionPlaybackStartsRef = useRef(0);
   const pendingPlayIntentEpisodeIdRef = useRef<string | null>(null);
+  const currentEpisodeRef = useRef(currentEpisode);
+  const monetizationRef = useRef(monetization);
+  const isMountedRef = useRef(true);
+  const adHandledEpisodeIdsRef = useRef<Set<string>>(new Set());
+  const recordPlayHandledEpisodeIdsRef = useRef<Set<string>>(new Set());
+  const effectiveListenMsByEpisodeRef = useRef<Map<string, number>>(new Map());
+  const lastListenTickAtRef = useRef<number | null>(null);
+  const lastListenEpisodeIdRef = useRef<string | null>(null);
+  const accumulateEffectiveListeningRef = useRef<(nowMs: number) => number>(() => 0);
+  const triggerDelayedAdRef = useRef<(episodeId: string, trigger: DelayedAdTrigger) => Promise<void>>(
+    async () => undefined
+  );
   const prerollPolicyRef = useRef<PrerollPolicySnapshot>({
     timeoutMs: clampPrerollTimeout(monetization.adPolicy.prerollTimeoutMs),
   });
 
   const [loading, setLoading] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null);
+  const adPlaybackMessageEpisodeIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    currentEpisodeRef.current = currentEpisode;
+  }, [currentEpisode]);
+
+  useEffect(() => {
+    monetizationRef.current = monetization;
+  }, [monetization]);
 
   useEffect(() => {
     prerollPolicyRef.current = {
@@ -275,6 +305,9 @@ export function usePlayer(): PlayerState {
           pendingPlayIntentEpisodeId: pendingPlayIntentEpisodeIdRef.current,
         });
         pendingPlayIntentEpisodeIdRef.current = null;
+        lastListenEpisodeIdRef.current = null;
+        lastListenTickAtRef.current = null;
+        adPlaybackMessageEpisodeIdRef.current = null;
         clearPlayer(soundRef, soundStatusSubscriptionRef);
         clearPlayerWithoutSubscription(adSoundRef);
         setProgress({ positionMillis: 0, durationMillis: 0 });
@@ -319,6 +352,8 @@ export function usePlayer(): PlayerState {
         const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
           setProgress(mapStatus(status));
           if (status.didJustFinish) {
+            accumulateEffectiveListeningRef.current(Date.now());
+            void triggerDelayedAdRef.current(currentEpisode.id, "episode_finished");
             logger.info("episode.playback.finished", {
               episodeId: currentEpisode.id,
             });
@@ -328,7 +363,12 @@ export function usePlayer(): PlayerState {
 
         soundRef.current = player;
         soundStatusSubscriptionRef.current = statusSubscription;
-        prerollHandledEpisodeIdRef.current = null;
+        effectiveListenMsByEpisodeRef.current.set(currentEpisode.id, 0);
+        recordPlayHandledEpisodeIdsRef.current.delete(currentEpisode.id);
+        adHandledEpisodeIdsRef.current.delete(currentEpisode.id);
+        lastListenEpisodeIdRef.current = currentEpisode.id;
+        lastListenTickAtRef.current = null;
+        adPlaybackMessageEpisodeIdRef.current = null;
         contentPlaybackEventEpisodeIdRef.current = null;
         setProgress(mapStatus(player.currentStatus));
         setStatus("paused");
@@ -371,6 +411,12 @@ export function usePlayer(): PlayerState {
     };
   }, [currentEpisode, setAudioError, setProgress, setStatus]);
 
+  useEffect(() => {
+    if (soundRef.current) {
+      soundRef.current.setPlaybackRate(playbackSpeed);
+    }
+  }, [playbackSpeed]);
+
   const emitPlaybackAdEvent = useCallback(async (request: PlaybackAdEventRequest): Promise<void> => {
     const result = await audioService.trackPlaybackAdEvent(request);
     if (result.error && __DEV__) {
@@ -404,128 +450,253 @@ export function usePlayer(): PlayerState {
     }
   }, []);
 
-  const runPrerollFlow = useCallback(async (): Promise<PrerollOutcome> => {
-    if (!currentEpisode) {
-      return {
-        requestId: createPrerollRequestId("unknown"),
-      };
-    }
-
-    const requestId = createPrerollRequestId(currentEpisode.id);
-    const hasActivePro =
-      monetization.planTier === "pro" || monetization.entitlements.proAccess === "active";
-
-    if (hasActivePro || prerollHandledEpisodeIdRef.current === currentEpisode.id) {
-      prerollHandledEpisodeIdRef.current = currentEpisode.id;
-      return { requestId };
-    }
-
-    const dayKey = getUtcDayKey();
-    syncPrerollDay(dayKey);
-    recordPrerollAttempt(dayKey);
-
-    sessionPlaybackStartsRef.current += 1;
-
-    void emitPlaybackAdEvent({
-      requestId,
-      eventName: "preroll_requested",
-      episodeId: currentEpisode.id,
-    });
-
-    setPlaybackMessage("Checking ad availability...");
-    const decisionTimeoutMs = prerollPolicyRef.current.timeoutMs;
-
-    try {
-      const decisionResult = await withTimeout(
-        audioService.requestPlaybackAdDecision({
-          requestId,
-          episodeId: currentEpisode.id,
-          sessionPrerollCount: sessionPlaybackStartsRef.current,
-          dailyPrerollCount: monetization.adPolicy.prerollDailyCount,
-          lastPrerollServedAt: monetization.adPolicy.prerollLastServedAt,
-          dayKey: monetization.adPolicy.prerollLastDayKey,
-        }),
-        decisionTimeoutMs,
-        "Playback ad decision timed out."
-      );
-
-      if (decisionResult.error) {
-        void emitPlaybackAdEvent({
-          requestId,
-          eventName: "preroll_failed",
-          episodeId: currentEpisode.id,
-          reason: decisionResult.error.detail ?? decisionResult.error.title,
-        });
-        prerollHandledEpisodeIdRef.current = currentEpisode.id;
-        return { requestId };
+  const triggerDelayedAd = useCallback(
+    async (episodeId: string, trigger: DelayedAdTrigger): Promise<void> => {
+      const currentMonetization = monetizationRef.current;
+      const hasActivePro =
+        currentMonetization.planTier === "pro" || currentMonetization.entitlements.proAccess === "active";
+      if (hasActivePro) {
+        return;
       }
 
-      const decision = decisionResult.data;
-      prerollPolicyRef.current = {
-        timeoutMs: clampPrerollTimeout(decision.policy.timeoutMs),
-      };
-
-      if (!decision.shouldPlayPreroll || !decision.ad) {
-        prerollHandledEpisodeIdRef.current = currentEpisode.id;
-        return {
-          requestId: decision.requestId,
-        };
+      if (adHandledEpisodeIdsRef.current.has(episodeId)) {
+        return;
       }
 
-      setPlaybackMessage("Playing sponsor message...");
-      const adStartedAt = Date.now();
-
-      try {
-        await playPrerollAd(decision.ad);
-        markPrerollServed(new Date().toISOString());
-
-        void emitPlaybackAdEvent({
-          requestId: decision.requestId,
-          eventName: "preroll_played",
-          episodeId: currentEpisode.id,
-          adId: decision.ad.adId,
-          elapsedMs: Date.now() - adStartedAt,
-        });
-      } catch (error) {
-        void emitPlaybackAdEvent({
-          requestId: decision.requestId,
-          eventName: "preroll_failed",
-          episodeId: currentEpisode.id,
-          adId: decision.ad.adId,
-          reason: error instanceof Error ? error.message : "Preroll audio playback failed.",
-          elapsedMs: Date.now() - adStartedAt,
-        });
+      const listenedMs = effectiveListenMsByEpisodeRef.current.get(episodeId) ?? 0;
+      if (trigger === "player_exit" && listenedMs < EXIT_AD_MIN_LISTEN_MS) {
+        return;
       }
 
-      prerollHandledEpisodeIdRef.current = currentEpisode.id;
-      return {
-        requestId: decision.requestId,
-      };
-    } catch (error) {
+      adHandledEpisodeIdsRef.current.add(episodeId);
+      const requestId = createPrerollRequestId(episodeId);
+      const adMessageEpisodeId = adPlaybackMessageEpisodeIdRef.current;
+      const ownsPlaybackMessage = adMessageEpisodeId === null || adMessageEpisodeId === episodeId;
+      if (ownsPlaybackMessage) {
+        adPlaybackMessageEpisodeIdRef.current = episodeId;
+      }
+
+      const dayKey = getUtcDayKey();
+      syncPrerollDay(dayKey);
+      recordPrerollAttempt(dayKey);
+      sessionPlaybackStartsRef.current += 1;
+
       void emitPlaybackAdEvent({
         requestId,
-        eventName: "preroll_failed",
-        episodeId: currentEpisode.id,
-        reason: error instanceof Error ? error.message : "Playback ad decision failed.",
+        eventName: "preroll_requested",
+        episodeId,
+        reason: trigger,
       });
-      prerollHandledEpisodeIdRef.current = currentEpisode.id;
-      return { requestId };
-    } finally {
-      setPlaybackMessage(null);
+
+      if (ownsPlaybackMessage && isMountedRef.current) {
+        setPlaybackMessage("Checking ad availability...");
+      }
+      const decisionTimeoutMs = prerollPolicyRef.current.timeoutMs;
+
+      try {
+        const decisionResult = await withTimeout(
+          audioService.requestPlaybackAdDecision({
+            requestId,
+            episodeId,
+            sessionPrerollCount: sessionPlaybackStartsRef.current,
+            dailyPrerollCount: currentMonetization.adPolicy.prerollDailyCount,
+            lastPrerollServedAt: currentMonetization.adPolicy.prerollLastServedAt,
+            dayKey: currentMonetization.adPolicy.prerollLastDayKey,
+          }),
+          decisionTimeoutMs,
+          "Playback ad decision timed out."
+        );
+
+        if (decisionResult.error) {
+          void emitPlaybackAdEvent({
+            requestId,
+            eventName: "preroll_failed",
+            episodeId,
+            reason: decisionResult.error.detail ?? decisionResult.error.title,
+          });
+          return;
+        }
+
+        const decision = decisionResult.data;
+        prerollPolicyRef.current = {
+          timeoutMs: clampPrerollTimeout(decision.policy.timeoutMs),
+        };
+
+        if (!decision.shouldPlayPreroll || !decision.ad) {
+          return;
+        }
+
+        if (ownsPlaybackMessage && isMountedRef.current) {
+          setPlaybackMessage("Playing sponsor message...");
+        }
+        const adStartedAt = Date.now();
+
+        try {
+          await playPrerollAd(decision.ad);
+          markPrerollServed(new Date().toISOString());
+          void emitPlaybackAdEvent({
+            requestId: decision.requestId,
+            eventName: "preroll_played",
+            episodeId,
+            adId: decision.ad.adId,
+            elapsedMs: Date.now() - adStartedAt,
+            reason: trigger,
+          });
+        } catch (error) {
+          void emitPlaybackAdEvent({
+            requestId: decision.requestId,
+            eventName: "preroll_failed",
+            episodeId,
+            adId: decision.ad.adId,
+            reason: error instanceof Error ? error.message : "Preroll audio playback failed.",
+            elapsedMs: Date.now() - adStartedAt,
+          });
+        }
+      } catch (error) {
+        void emitPlaybackAdEvent({
+          requestId,
+          eventName: "preroll_failed",
+          episodeId,
+          reason: error instanceof Error ? error.message : "Playback ad decision failed.",
+        });
+      } finally {
+        if (adPlaybackMessageEpisodeIdRef.current === episodeId) {
+          adPlaybackMessageEpisodeIdRef.current = null;
+        }
+        if (ownsPlaybackMessage && isMountedRef.current) {
+          setPlaybackMessage(null);
+        }
+      }
+    },
+    [emitPlaybackAdEvent, markPrerollServed, playPrerollAd, recordPrerollAttempt, syncPrerollDay]
+  );
+
+  useEffect(() => {
+    triggerDelayedAdRef.current = triggerDelayedAd;
+  }, [triggerDelayedAd]);
+
+  const maybeRecordPlay = useCallback((episodeId: string, listenedMs: number): void => {
+    if (listenedMs < RECORD_PLAY_MIN_LISTEN_MS) {
+      return;
     }
-  }, [
-    currentEpisode,
-    emitPlaybackAdEvent,
-    markPrerollServed,
-    monetization.adPolicy.prerollDailyCount,
-    monetization.adPolicy.prerollLastDayKey,
-    monetization.adPolicy.prerollLastServedAt,
-    monetization.entitlements.proAccess,
-    monetization.planTier,
-    playPrerollAd,
-    recordPrerollAttempt,
-    syncPrerollDay,
-  ]);
+
+    if (recordPlayHandledEpisodeIdsRef.current.has(episodeId)) {
+      return;
+    }
+
+    recordPlayHandledEpisodeIdsRef.current.add(episodeId);
+    void audioService.recordPlay(episodeId).then((result) => {
+      if (result.error) {
+        logger.warn("playback.record-play.failed", {
+          episodeId,
+          reason: result.error.detail ?? result.error.title,
+        });
+        return;
+      }
+
+      logger.info("playback.record-play.recorded", {
+        episodeId,
+        listenedMs,
+      });
+    });
+  }, []);
+
+  const accumulateEffectiveListening = useCallback(
+    (nowMs: number): number => {
+      const episodeId = currentEpisodeRef.current?.id;
+      if (!episodeId) {
+        lastListenEpisodeIdRef.current = null;
+        lastListenTickAtRef.current = null;
+        return 0;
+      }
+
+      if (lastListenEpisodeIdRef.current !== episodeId) {
+        lastListenEpisodeIdRef.current = episodeId;
+        lastListenTickAtRef.current = nowMs;
+      }
+
+      const previousTickMs = lastListenTickAtRef.current;
+      if (previousTickMs === null) {
+        lastListenTickAtRef.current = nowMs;
+        return effectiveListenMsByEpisodeRef.current.get(episodeId) ?? 0;
+      }
+
+      const deltaMs = nowMs - previousTickMs;
+      lastListenTickAtRef.current = nowMs;
+
+      if (deltaMs <= 0) {
+        return effectiveListenMsByEpisodeRef.current.get(episodeId) ?? 0;
+      }
+
+      const nextListenMs = (effectiveListenMsByEpisodeRef.current.get(episodeId) ?? 0) + Math.min(deltaMs, MAX_EFFECTIVE_LISTEN_TICK_MS);
+      effectiveListenMsByEpisodeRef.current.set(episodeId, nextListenMs);
+      maybeRecordPlay(episodeId, nextListenMs);
+      return nextListenMs;
+    },
+    [maybeRecordPlay]
+  );
+
+  useEffect(() => {
+    accumulateEffectiveListeningRef.current = accumulateEffectiveListening;
+  }, [accumulateEffectiveListening]);
+
+  useEffect(() => {
+    if (playbackStatus !== "playing" || !currentEpisode) {
+      lastListenTickAtRef.current = null;
+      if (!currentEpisode) {
+        lastListenEpisodeIdRef.current = null;
+      }
+      return;
+    }
+
+    const nowMs = Date.now();
+    if (lastListenEpisodeIdRef.current !== currentEpisode.id) {
+      lastListenEpisodeIdRef.current = currentEpisode.id;
+    }
+    if (lastListenTickAtRef.current === null) {
+      lastListenTickAtRef.current = nowMs;
+    }
+
+    const intervalId = setInterval(() => {
+      accumulateEffectiveListening(Date.now());
+    }, 1000);
+
+    return () => {
+      clearInterval(intervalId);
+      if (lastListenEpisodeIdRef.current === currentEpisode.id && lastListenTickAtRef.current !== null) {
+        accumulateEffectiveListening(Date.now());
+      }
+      lastListenTickAtRef.current = null;
+    };
+  }, [accumulateEffectiveListening, currentEpisode, playbackStatus]);
+
+  const handlePlayerExit = useCallback(async (): Promise<void> => {
+    const episodeId = currentEpisodeRef.current?.id;
+    if (!episodeId) {
+      return;
+    }
+
+    if (lastListenEpisodeIdRef.current === episodeId && lastListenTickAtRef.current !== null) {
+      accumulateEffectiveListening(Date.now());
+    }
+
+    const player = soundRef.current;
+    if (player?.currentStatus.isLoaded && player.currentStatus.playing) {
+      player.pause();
+      if (isMountedRef.current) {
+        setStatus("paused");
+      }
+    }
+
+    await triggerDelayedAdRef.current(episodeId, "player_exit");
+  }, [accumulateEffectiveListening, setStatus]);
+
+  useEffect(() => {
+    return () => {
+      isMountedRef.current = false;
+      void handlePlayerExit();
+    };
+  }, [handlePlayerExit]);
 
   const startContentPlayback = useCallback(
     async (requestId: string): Promise<void> => {
@@ -621,21 +792,10 @@ export function usePlayer(): PlayerState {
           return;
         }
 
-        let effectiveRequestId = requestId;
-        if (prerollHandledEpisodeIdRef.current !== currentEpisode.id) {
-          logger.debug("playback.preroll.required", {
-            requestId,
-            source,
-            episodeId: currentEpisode.id,
-          });
-          const prerollOutcome = await runPrerollFlow();
-          effectiveRequestId = prerollOutcome.requestId;
-        }
-
-        await startContentPlayback(effectiveRequestId);
+        await startContentPlayback(requestId);
         setPlaybackMessage(null);
         logger.info("playback.transition.play", {
-          requestId: effectiveRequestId,
+          requestId,
           source,
           episodeId: currentEpisode.id,
         });
@@ -652,7 +812,7 @@ export function usePlayer(): PlayerState {
         setLoading(false);
       }
     },
-    [currentEpisode, playbackStatus, runPrerollFlow, setAudioError, setStatus, startContentPlayback]
+    [currentEpisode, playbackStatus, setAudioError, setStatus, startContentPlayback]
   );
 
   const togglePlayback = useCallback(async () => {
@@ -718,7 +878,12 @@ export function usePlayer(): PlayerState {
     isPlaying: playbackStatus === "playing",
     loading,
     playbackMessage,
+    playbackSpeed,
     togglePlayback,
     seekBy,
+    setPlaybackSpeed,
+    skipNext,
+    skipPrevious,
+    handlePlayerExit,
   };
 }

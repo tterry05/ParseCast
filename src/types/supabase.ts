@@ -20,6 +20,7 @@ export interface ProfileRow {
   preferred_audio_quality: "standard" | "high" | "premium" | null;
   download_quota_bytes: number;
   trial_generations_remaining: number;
+  subscription_credits: number;
   credit_balance: number;
   is_premium: boolean;
   premium_expires_at: string | null;

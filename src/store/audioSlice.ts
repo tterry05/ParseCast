@@ -1,5 +1,6 @@
 import type { StateCreator } from "zustand";
 
+import type { Episode } from "@/src/types/episode";
 import type { AppStore, AudioSlice } from "@/src/store/store.types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
@@ -14,6 +15,8 @@ const defaultAudioState = {
   progress: defaultProgress,
   isBackgroundEnabled: true,
   errorMessage: null,
+  playbackSpeed: 1.0,
+  queue: [] as Episode[],
 };
 
 const logger = createClientLogger("audio-store");
@@ -30,7 +33,7 @@ function toAudioUrlHost(audioUrl: string | undefined): string | null {
   }
 }
 
-export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set) => ({
+export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set, get) => ({
   ...defaultAudioState,
   setStatus: (status) => {
     set((state) => {
@@ -61,6 +64,34 @@ export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set
   },
   setProgress: (progress) => {
     set({ progress });
+  },
+  setPlaybackSpeed: (playbackSpeed) => {
+    set({ playbackSpeed });
+  },
+  setQueue: (queue) => {
+    set({ queue });
+  },
+  skipNext: () => {
+    const { queue, currentEpisode } = get();
+    if (queue.length === 0 || !currentEpisode) return;
+    
+    const currentIndex = queue.findIndex(e => e.id === currentEpisode.id);
+    if (currentIndex !== -1) {
+      const nextIndex = (currentIndex + 1) % queue.length;
+      const nextEpisode = queue[nextIndex];
+      get().setCurrentEpisode(nextEpisode ?? null);
+    }
+  },
+  skipPrevious: () => {
+    const { queue, currentEpisode } = get();
+    if (queue.length === 0 || !currentEpisode) return;
+    
+    const currentIndex = queue.findIndex(e => e.id === currentEpisode.id);
+    if (currentIndex !== -1) {
+      const prevIndex = (currentIndex - 1 + queue.length) % queue.length;
+      const previousEpisode = queue[prevIndex];
+      get().setCurrentEpisode(previousEpisode ?? null);
+    }
   },
   setBackgroundEnabled: (isBackgroundEnabled) => {
     set({ isBackgroundEnabled });

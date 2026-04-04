@@ -30,7 +30,6 @@ const profileService = new ProfileService();
 const TERMS_ROUTE: Href = "/terms-and-conditions";
 const PRIVACY_ROUTE: Href = "/privacy-policy";
 const PREMIUM_ENTITLEMENT_IDS = ["pro_access", "premium"];
-const PREMIUM_PACKAGE_IDENTIFIERS = ["postcast_premium_launch", "postcast_premium_monthly"];
 const CREDIT_PACK_IDENTIFIERS = ["postcast_credits_5", "postcast_credits_10"];
 
 function resolveRevenueCatPlatform(): "ios" | "android" {
@@ -41,9 +40,27 @@ function normalizePackageIdentifier(value: string): string {
   return value.trim().toLowerCase();
 }
 
-function isPremiumPackage(identifier: string): boolean {
-  const normalized = normalizePackageIdentifier(identifier);
-  return PREMIUM_PACKAGE_IDENTIFIERS.some((target) => normalized === target || normalized.includes(target));
+function isPremiumPackage(packageItem: RevenueCatOfferingPackage): boolean {
+  const packageId = normalizePackageIdentifier(packageItem.packageIdentifier);
+  const productId = normalizePackageIdentifier(packageItem.productIdentifier);
+  const title = packageItem.revenueCatPackage.product.title.toLowerCase();
+  const description = packageItem.revenueCatPackage.product.description.toLowerCase();
+  const combined = `${packageId} ${productId} ${title} ${description}`;
+
+  if (combined.includes("credit")) {
+    return false;
+  }
+
+  const hasPremiumKeyword =
+    combined.includes("premium") ||
+    combined.includes("pro") ||
+    combined.includes("subscription") ||
+    combined.includes("monthly");
+  if (hasPremiumKeyword) {
+    return true;
+  }
+
+  return !isCredits5Package(packageItem.packageIdentifier) && !isCredits10Package(packageItem.packageIdentifier);
 }
 
 function isCredits5Package(identifier: string): boolean {
@@ -63,6 +80,27 @@ function isCreditPackage(identifier: string): boolean {
   }
 
   return CREDIT_PACK_IDENTIFIERS.some((target) => normalized === target || normalized.includes("credit"));
+}
+
+function getGenerationTierCount(packageItem: RevenueCatOfferingPackage): number | null {
+  const fields = [
+    packageItem.packageIdentifier,
+    packageItem.productIdentifier,
+    packageItem.revenueCatPackage.product.title,
+    packageItem.revenueCatPackage.product.description,
+  ];
+
+  for (const field of fields) {
+    const lower = field.toLowerCase();
+    if (lower.includes("100")) {
+      return 100;
+    }
+    if (lower.includes("25")) {
+      return 25;
+    }
+  }
+
+  return null;
 }
 
 function isPurchaseCancelled(error: unknown): boolean {
@@ -110,25 +148,21 @@ export default function PaywallModalScreen() {
 
   const packages = offering?.packages ?? [];
   const premiumPackages = useMemo(
-    () => packages.filter((pkg) => isPremiumPackage(pkg.packageIdentifier)),
+    () => packages.filter((pkg) => isPremiumPackage(pkg)),
     [packages]
   );
-  const primaryPremiumPackage = useMemo(
-    () =>
-      premiumPackages.find((pkg) => normalizePackageIdentifier(pkg.packageIdentifier).includes("launch")) ??
-      premiumPackages.find((pkg) => normalizePackageIdentifier(pkg.packageIdentifier).includes("monthly")) ??
-      premiumPackages[0] ??
-      null,
-    [premiumPackages]
-  );
-  const standardPremiumPackage = useMemo(
-    () =>
-      premiumPackages.find((pkg) => {
-        const normalized = normalizePackageIdentifier(pkg.packageIdentifier);
-        return normalized.includes("monthly") && !normalized.includes("launch");
-      }) ?? null,
-    [premiumPackages]
-  );
+  const premiumTierPackages = useMemo(() => {
+    const withTier = premiumPackages
+      .map((pkg) => ({
+        pkg,
+        tierCount: getGenerationTierCount(pkg),
+      }))
+      .filter((entry) => entry.tierCount === 25 || entry.tierCount === 100)
+      .sort((a, b) => Number(a.tierCount) - Number(b.tierCount));
+
+    return withTier;
+  }, [premiumPackages]);
+  const primaryPremiumPackage = premiumTierPackages[0]?.pkg ?? premiumPackages[0] ?? null;
 
   const credits5Package = useMemo(
     () => packages.find((pkg) => isCredits5Package(pkg.packageIdentifier)) ?? null,
@@ -150,13 +184,22 @@ export default function PaywallModalScreen() {
     [credits10Package?.packageIdentifier, credits5Package?.packageIdentifier, packages]
   );
 
-  const launchPromoActive = useMemo(() => {
-    const offeringIdentifier = offering?.offeringIdentifier ? normalizePackageIdentifier(offering.offeringIdentifier) : "";
-    const premiumIdentifier = primaryPremiumPackage
-      ? normalizePackageIdentifier(primaryPremiumPackage.packageIdentifier)
-      : "";
-    return offeringIdentifier === "default" || premiumIdentifier.includes("launch");
-  }, [offering?.offeringIdentifier, primaryPremiumPackage]);
+  const premiumTierSummary = useMemo(() => {
+    const lines = premiumTierPackages.map(({ pkg, tierCount }) => ({
+      key: pkg.packageIdentifier,
+      text: `${pkg.localizedPrice}/mo • ${tierCount} episodes/month`,
+    }));
+
+    if (lines.length > 0) {
+      return lines;
+    }
+
+    if (primaryPremiumPackage) {
+      return [{ key: primaryPremiumPackage.packageIdentifier, text: `${primaryPremiumPackage.localizedPrice}/mo` }];
+    }
+
+    return [];
+  }, [premiumTierPackages, primaryPremiumPackage]);
 
   const refreshMonetizationState = useCallback(
     async (customerInfo: CustomerInfo) => {
@@ -297,18 +340,11 @@ export default function PaywallModalScreen() {
 
         <View style={ui.heroCard}>
           <Text style={ui.heroTitle}>🎙 ParseCast Premium</Text>
-          {primaryPremiumPackage ? (
-            <>
-              <View style={styles.priceRow}>
-                {launchPromoActive && standardPremiumPackage ? (
-                  <Text style={styles.strikePrice}>{standardPremiumPackage.localizedPrice}</Text>
-                ) : null}
-                <Text style={styles.activePrice}>{primaryPremiumPackage.localizedPrice}</Text>
-              </View>
-              {launchPromoActive ? <Text style={styles.launchBadge}>🏷 Launch Price — Limited Time</Text> : null}
-            </>
-          ) : null}
-          <Text style={ui.bodyText}>✅ Unlimited episode generation</Text>
+          {premiumTierSummary.map((tier, index) => (
+            <View key={tier.key} style={styles.priceRow}>
+              {index === 0 ? <Text style={styles.activePrice}>{tier.text}</Text> : <Text style={styles.secondaryPrice}>{tier.text}</Text>}
+            </View>
+          ))}
           <Text style={ui.bodyText}>✅ Podcast mode (two-voice)</Text>
           <Text style={ui.bodyText}>✅ Ad-free listening</Text>
           <Text style={ui.bodyText}>✅ Download episodes</Text>
@@ -447,21 +483,15 @@ const createStyles = (palette: AppPalette) =>
       marginBottom: spacing.xs,
       marginTop: spacing.sm,
     },
-    strikePrice: {
-      color: palette.textMuted,
-      fontSize: 18,
-      textDecorationLine: "line-through",
-    },
     activePrice: {
       color: palette.accent,
       fontSize: 22,
       fontWeight: "800",
     },
-    launchBadge: {
-      color: palette.warning,
-      fontSize: 13,
-      fontWeight: "700",
-      marginBottom: spacing.sm,
+    secondaryPrice: {
+      color: palette.textSecondary,
+      fontSize: 16,
+      fontWeight: "600",
     },
     loadingRow: {
       alignItems: "center",

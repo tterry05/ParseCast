@@ -7,6 +7,9 @@ import type {
   ApiResult,
   CheckEntitlementResponse,
   ClientConfigResponse,
+  EntitlementDenialReason,
+  EntitlementSnapshot,
+  EntitlementSource,
   Episode,
   GenerationJobCreateRequest,
   GenerationJobCreateResponse,
@@ -134,12 +137,165 @@ function getErrorMessage(error: unknown, fallback: string): string {
   return fallback;
 }
 
-function parseEntitlementReason(value: unknown): "no_trial" | "no_credits" | "not_premium" | null {
-  if (value === "no_trial" || value === "no_credits" || value === "not_premium") {
+function parseFiniteNumber(value: unknown): number | null {
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return value;
+  }
+
+  if (typeof value === "string") {
+    const trimmed = value.trim();
+    if (trimmed.length === 0) {
+      return null;
+    }
+
+    const parsed = Number(trimmed);
+    return Number.isFinite(parsed) ? parsed : null;
+  }
+
+  return null;
+}
+
+function parseNonNegativeNumber(value: unknown, fallback = 0): number {
+  const parsed = parseFiniteNumber(value);
+  if (parsed === null) {
+    return fallback;
+  }
+
+  return Math.max(parsed, 0);
+}
+
+function parseOptionalIsoTimestamp(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+function parseEntitlementSource(value: unknown): EntitlementSource | null {
+  if (
+    value === "premium" ||
+    value === "trial" ||
+    value === "credit" ||
+    value === "rewarded_ad" ||
+    value === "subscription_credit"
+  ) {
     return value;
   }
 
   return null;
+}
+
+function parseEntitlementReason(value: unknown): EntitlementDenialReason | null {
+  if (value === "no_trial" || value === "no_credits" || value === "not_premium" || value === "device_trial_exhausted") {
+    return value;
+  }
+
+  return null;
+}
+
+function parseRequiredCredits(value: unknown): number | null {
+  const parsed = parseFiniteNumber(value);
+  if (parsed === null) {
+    return null;
+  }
+
+  const normalized = Math.floor(parsed);
+  return normalized > 0 ? normalized : null;
+}
+
+function extractEntitlementSnapshot(record: Record<string, unknown>): EntitlementSnapshot {
+  const subscriptionCreditsCandidate = record.subscriptionCredits ?? record.subscription_credits;
+  const trialRemainingCandidate = record.trialRemaining ?? record.trial_remaining;
+  const creditBalanceCandidate = record.creditBalance ?? record.credit_balance;
+  const rewardedGrantCountCandidate = record.rewardedGrantCount ?? record.rewarded_grant_count;
+  const isPremiumCandidate = record.isPremium ?? record.is_premium;
+  const premiumExpiresAtCandidate = record.premiumExpiresAt ?? record.premium_expires_at;
+
+  return {
+    subscriptionCredits: parseNonNegativeNumber(subscriptionCreditsCandidate),
+    trialRemaining: parseNonNegativeNumber(trialRemainingCandidate),
+    creditBalance: parseNonNegativeNumber(creditBalanceCandidate),
+    rewardedGrantCount: parseNonNegativeNumber(rewardedGrantCountCandidate),
+    isPremium: Boolean(isPremiumCandidate),
+    premiumExpiresAt: parseOptionalIsoTimestamp(premiumExpiresAtCandidate),
+  };
+}
+
+function parseCheckEntitlementResponse(payload: unknown): CheckEntitlementResponse | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  const allowed = record.allowed;
+  if (typeof allowed !== "boolean") {
+    return null;
+  }
+
+  const requiredCredits = parseRequiredCredits(record.requiredCredits ?? record.required_credits);
+  if (requiredCredits === null) {
+    return null;
+  }
+
+  const snapshot = extractEntitlementSnapshot(record);
+
+  if (allowed) {
+    const source = parseEntitlementSource(record.source);
+    if (!source) {
+      return null;
+    }
+
+    return {
+      allowed: true,
+      source,
+      requiredCredits,
+      ...snapshot,
+    };
+  }
+
+  const reason = parseEntitlementReason(record.reason);
+  if (!reason) {
+    return null;
+  }
+
+  return {
+    allowed: false,
+    reason,
+    requiredCredits,
+    ...snapshot,
+  };
+}
+
+function parseGrantRewardedGenerationResponse(payload: unknown): GrantRewardedGenerationResponse | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  if (typeof record.granted !== "boolean") {
+    return null;
+  }
+
+  const adImpressionIdCandidate = record.adImpressionId ?? record.ad_impression_id;
+  const grantIdCandidate = record.grantId ?? record.grant_id;
+  if (typeof adImpressionIdCandidate !== "string" || adImpressionIdCandidate.trim().length === 0) {
+    return null;
+  }
+  if (typeof grantIdCandidate !== "string" || grantIdCandidate.trim().length === 0) {
+    return null;
+  }
+
+  const snapshot = extractEntitlementSnapshot(record);
+
+  return {
+    granted: record.granted,
+    source: "rewarded_ad",
+    adImpressionId: adImpressionIdCandidate,
+    grantId: grantIdCandidate,
+    ...snapshot,
+  };
 }
 
 function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["entitlement"] | null {
@@ -148,23 +304,31 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
   }
 
   const record = payload as Record<string, unknown>;
-  const reason = parseEntitlementReason(record.reason);
+  const entitlementRecord = isRecord(record.entitlement) ? record.entitlement : record;
+  const reason = parseEntitlementReason(entitlementRecord.reason);
   if (!reason) {
     return null;
   }
 
-  const requiredCreditsCandidate = record.requiredCredits ?? record.required_credits;
-  const trialRemainingCandidate = record.trialRemaining ?? record.trial_remaining;
-  const creditBalanceCandidate = record.creditBalance ?? record.credit_balance;
-  const rewardedGrantCountCandidate = record.rewardedGrantCount ?? record.rewarded_grant_count;
-  const premiumRequiredCandidate = record.premiumRequired ?? record.premium_required;
+  const requiredCreditsCandidate = entitlementRecord.requiredCredits ?? entitlementRecord.required_credits;
+  const subscriptionCreditsCandidate = entitlementRecord.subscriptionCredits ?? entitlementRecord.subscription_credits;
+  const trialRemainingCandidate = entitlementRecord.trialRemaining ?? entitlementRecord.trial_remaining;
+  const creditBalanceCandidate = entitlementRecord.creditBalance ?? entitlementRecord.credit_balance;
+  const rewardedGrantCountCandidate = entitlementRecord.rewardedGrantCount ?? entitlementRecord.rewarded_grant_count;
+  const premiumRequiredCandidate = entitlementRecord.premiumRequired ?? entitlementRecord.premium_required;
+  const requiredCredits = parseFiniteNumber(requiredCreditsCandidate);
+  const subscriptionCredits = parseFiniteNumber(subscriptionCreditsCandidate);
+  const trialRemaining = parseFiniteNumber(trialRemainingCandidate);
+  const creditBalance = parseFiniteNumber(creditBalanceCandidate);
+  const rewardedGrantCount = parseFiniteNumber(rewardedGrantCountCandidate);
 
   return {
     reason,
-    ...(typeof requiredCreditsCandidate === "number" ? { requiredCredits: requiredCreditsCandidate } : {}),
-    ...(typeof trialRemainingCandidate === "number" ? { trialRemaining: trialRemainingCandidate } : {}),
-    ...(typeof creditBalanceCandidate === "number" ? { creditBalance: creditBalanceCandidate } : {}),
-    ...(typeof rewardedGrantCountCandidate === "number" ? { rewardedGrantCount: rewardedGrantCountCandidate } : {}),
+    ...(requiredCredits !== null ? { requiredCredits } : {}),
+    ...(subscriptionCredits !== null ? { subscriptionCredits } : {}),
+    ...(trialRemaining !== null ? { trialRemaining } : {}),
+    ...(creditBalance !== null ? { creditBalance } : {}),
+    ...(rewardedGrantCount !== null ? { rewardedGrantCount } : {}),
     ...(typeof premiumRequiredCandidate === "boolean" ? { premiumRequired: premiumRequiredCandidate } : {}),
   };
 }
@@ -304,6 +468,7 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
   const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
   const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
   const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? 0, 0);
+  const subscriptionCredits = Math.max(row.subscription_credits ?? 0, 0);
   const creditBalance = Math.max(row.credit_balance ?? 0, 0);
   const isPremium = Boolean(row.is_premium);
   const premiumExpiresAt = row.premium_expires_at ?? null;
@@ -323,6 +488,7 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     trialGenerationsRemaining,
+    subscriptionCredits,
     creditBalance,
     isPremium,
     premiumExpiresAt,
@@ -993,7 +1159,20 @@ export class AudioService implements IAudioService {
       };
     }
 
-    return { data, error: null };
+    const normalized = parseCheckEntitlementResponse(data);
+    if (!normalized) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Entitlement response invalid",
+          "The entitlement endpoint returned an unexpected payload.",
+          "urn:parsecast:problems:entitlement-invalid-response"
+        ),
+      };
+    }
+
+    return { data: normalized, error: null };
   }
 
   async grantRewardedGeneration(
@@ -1030,7 +1209,20 @@ export class AudioService implements IAudioService {
       };
     }
 
-    return { data, error: null };
+    const normalized = parseGrantRewardedGenerationResponse(data);
+    if (!normalized) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Reward grant invalid",
+          "The rewarded generation endpoint returned an unexpected payload.",
+          "urn:parsecast:problems:reward-grant-invalid-response"
+        ),
+      };
+    }
+
+    return { data: normalized, error: null };
   }
 
   async recordPlay(episodeId: string): Promise<ApiResult<RecordPlayResponse>> {
@@ -2372,6 +2564,7 @@ export class ProfileService implements IProfileService {
       createdAt: null,
       updatedAt: null,
       trialGenerationsRemaining: 0,
+      subscriptionCredits: 0,
       creditBalance: 0,
       isPremium: false,
       premiumExpiresAt: null,

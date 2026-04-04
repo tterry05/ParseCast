@@ -81,8 +81,13 @@ describe("Player error recovery behavior", () => {
       isPlaying: false,
       loading: false,
       playbackMessage: null,
+      playbackSpeed: 1,
       togglePlayback: jest.fn(async () => undefined),
       seekBy: jest.fn(async () => undefined),
+      setPlaybackSpeed: jest.fn(),
+      skipNext: jest.fn(),
+      skipPrevious: jest.fn(),
+      handlePlayerExit: jest.fn(async () => undefined),
     });
   });
 

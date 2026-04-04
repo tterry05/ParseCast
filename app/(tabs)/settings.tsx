@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { AdminService, getSupportedVoices } from "@/src/services";
-import { useUserStore } from "@/src/store";
+import { useAudioStore, useUserStore } from "@/src/store";
 import type { VoiceId } from "@/src/types";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -359,11 +359,13 @@ export default function SettingsScreen() {
     };
   }, [clearPreviewLoadingDelayTimeout]);
 
+  const hasProAccess = isPremiumUser || isAdminUser;
+
   useEffect(() => {
-    if (isAnonymous && isPremiumVoice(selectedVoice)) {
+    if (!hasProAccess && isPremiumVoice(selectedVoice)) {
       setVoicePreference("Puck");
     }
-  }, [isAnonymous, selectedVoice, setVoicePreference]);
+  }, [hasProAccess, selectedVoice, setVoicePreference]);
 
   const runAdminAction = useCallback(
     async (action: () => Promise<string>) => {
@@ -659,9 +661,12 @@ export default function SettingsScreen() {
       </View>
 
       <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Voice Selection & Preview</Text>
+        <Text style={ui.sectionTitle}>Voice Settings (New Generations Only)</Text>
           <Text style={ui.bodyText}>
-            Select a voice and preview it. {isAnonymous ? "Sign in to select Pro voices." : "Tap Play to hear a sample."}
+            Select the voice used when you generate new episodes. Note: This does not affect playback of existing episodes in your library or hot stories.
+          </Text>
+          <Text style={ui.bodyText}>
+            {isAnonymous ? "Sign in to select Pro voices." : !hasProAccess ? "Upgrade to Premium to select Pro voices." : "Tap Play to hear a sample."}
           </Text>
           {voiceOptions.map((voice) => {
             const isSelected = voice.id === selectedVoice;
@@ -669,7 +674,7 @@ export default function SettingsScreen() {
             const isPreviewLoading = isPreviewStarting && previewPlayback.showLoading;
             const isPreviewActive = previewPlayback.phase === "playing" && previewPlayback.voiceId === voice.id;
             const isCurrentPreviewVoice = isPreviewStarting || isPreviewActive;
-            const isLockedForAnonymous = isAnonymous && voice.isPremium;
+            const isLockedForUser = !hasProAccess && voice.isPremium;
             const isPreviewDisabled = voice.sampleAsset === null;
             const previewButtonLabel = isPreviewLoading ? "Loading..." : isCurrentPreviewVoice ? "Stop" : "Play";
             return (
@@ -678,24 +683,24 @@ export default function SettingsScreen() {
               style={[
                 styles.voiceOption,
                 isSelected ? styles.voiceOptionSelected : null,
-                isLockedForAnonymous ? styles.voiceOptionLocked : null,
+                isLockedForUser ? styles.voiceOptionLocked : null,
               ]}
             >
               <View style={styles.voiceRow}>
                 <Pressable
                   accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected, disabled: isLockedForAnonymous }}
-                  disabled={isLockedForAnonymous}
+                  accessibilityState={{ selected: isSelected, disabled: isLockedForUser }}
+                  disabled={isLockedForUser}
                   onPress={() => {
                     handleVoiceSelectionPress(voice);
                   }}
-                  style={[styles.voiceSelectArea, isLockedForAnonymous ? styles.voiceSelectAreaDisabled : null]}
+                  style={[styles.voiceSelectArea, isLockedForUser ? styles.voiceSelectAreaDisabled : null]}
                 >
                   <View
                     style={[
                       styles.selectionIndicator,
                       isSelected ? styles.selectionIndicatorSelected : null,
-                      isLockedForAnonymous ? styles.selectionIndicatorLocked : null,
+                      isLockedForUser ? styles.selectionIndicatorLocked : null,
                     ]}
                   />
                   <View style={styles.voiceTextBlock}>
@@ -703,7 +708,7 @@ export default function SettingsScreen() {
                       <Text style={[styles.voiceLabel, isSelected ? styles.voiceLabelSelected : null]}>{voice.label}</Text>
                       <View style={styles.voiceBadges}>
                         {voice.isPremium ? <Text style={styles.premiumChip}>PRO</Text> : null}
-                        {isLockedForAnonymous ? <Text style={styles.lockedChip}>LOCKED</Text> : null}
+                        {isLockedForUser ? <Text style={styles.lockedChip}>LOCKED</Text> : null}
                       </View>
                     </View>
                     <Text style={styles.voiceDescription}>{voice.description}</Text>
@@ -733,7 +738,7 @@ export default function SettingsScreen() {
                   </Text>
                 </Pressable>
               </View>
-              {isLockedForAnonymous ? <Text style={styles.lockedVoiceHint}>Sign in to select this Pro voice.</Text> : null}
+              {isLockedForUser ? <Text style={styles.lockedVoiceHint}>{isAnonymous ? "Sign in to select this Pro voice." : "Upgrade to Premium to select this Pro voice."}</Text> : null}
             </View>
           );
         })}
@@ -1019,18 +1024,37 @@ export default function SettingsScreen() {
 
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
-    accountActionRow: {
-      columnGap: spacing.sm,
+    playbackSpeedContainer: {
       flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.sm,
       marginTop: spacing.sm,
     },
-    accountActionButton: {
-      flex: 1,
-      marginTop: 0,
+    speedOption: {
+      alignItems: "center",
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      minWidth: 60,
+      paddingHorizontal: spacing.sm,
     },
-    accountSecondaryButton: {
-      minHeight: 52,
+    speedOptionSelected: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
     },
+    speedOptionText: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "600",
+    },
+    speedOptionTextSelected: {
+      color: palette.accent,
+    },
+
+
     voiceOption: {
       backgroundColor: palette.surfaceElevated,
       borderColor: palette.border,

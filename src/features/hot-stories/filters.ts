@@ -77,7 +77,7 @@ export function filterHotStoryCards(
   const normalizedVoiceFilter = normalizeFilterValue(filters.voiceId);
 
   const filtered = cards.filter((card) => {
-    if (normalizedSubredditFilter !== "all" && card.subreddit.trim().toLowerCase() !== normalizedSubredditFilter) {
+    if (normalizedSubredditFilter !== "all" && !card.subreddit.trim().toLowerCase().includes(normalizedSubredditFilter)) {
       return false;
     }
 

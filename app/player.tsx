@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Image } from "expo-image";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
+import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
+import { Ionicons, MaterialIcons } from "@expo/vector-icons";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -19,6 +20,8 @@ function toSubredditLabel(subreddit: string | undefined): string {
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
 }
 
+const speedOptions = [0.5, 1.0, 1.25, 1.5, 2.0];
+
 export default function PlayerScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -29,7 +32,21 @@ export default function PlayerScreen() {
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
   const audioError = useAudioStore((state) => state.errorMessage);
-  const { isReady, isPlaying, loading, playbackMessage, togglePlayback, seekBy } = usePlayer();
+  
+  const { 
+    isReady, 
+    isPlaying, 
+    loading, 
+    playbackMessage, 
+    playbackSpeed,
+    togglePlayback, 
+    seekBy,
+    setPlaybackSpeed,
+    skipNext,
+    skipPrevious,
+    handlePlayerExit
+  } = usePlayer();
+  
   const [iconUrl, setIconUrl] = useState<string | null>(null);
 
   const duration = progress.durationMillis > 0 ? Math.round(progress.durationMillis / 1000) : episode?.durationSeconds ?? 0;
@@ -60,15 +77,53 @@ export default function PlayerScreen() {
     return `${m}:${s < 10 ? "0" : ""}${s}`;
   };
 
+  const handleCycleSpeed = () => {
+    const currentIndex = speedOptions.indexOf(playbackSpeed);
+    const nextIndex = (currentIndex + 1) % speedOptions.length;
+    const nextSpeed = speedOptions[nextIndex] ?? speedOptions[0];
+    if (nextSpeed !== undefined) {
+      setPlaybackSpeed(nextSpeed);
+    }
+  };
+
+  const handleDismissPlayer = () => {
+    router.back();
+  };
+
+  const handleOptions = () => {
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions(
+        {
+          options: ["Cancel", "Share", "Report Issue"],
+          cancelButtonIndex: 0,
+        },
+        (buttonIndex) => {
+          if (buttonIndex === 1) {
+            Alert.alert("Share", "Sharing episode...");
+          } else if (buttonIndex === 2) {
+            Alert.alert("Report Issue", "Issue reported.");
+          }
+        }
+      );
+    } else {
+      Alert.alert("Options", "Select an option", [
+        { text: "Share", onPress: () => Alert.alert("Share", "Sharing episode...") },
+        { text: "Report Issue", onPress: () => Alert.alert("Report Issue", "Issue reported.") },
+        { text: "Cancel", style: "cancel" },
+      ]);
+    }
+  };
+
   return (
     <View style={ui.screen}>
       {/* Header */}
-      <View style={[styles.header, { paddingTop: insets.top + spacing.xs }]}>
-        <Pressable onPress={() => router.back()} style={styles.headerButton}>
-          <Text style={{ fontSize: 24, color: palette.textPrimary }}>⌄</Text>
+      <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
+        <Pressable onPress={handleDismissPlayer} style={styles.headerButton}>
+          <Ionicons name="chevron-down" size={32} color={palette.textPrimary} />
         </Pressable>
-        <Text style={styles.headerTitle}>NOW PLAYING</Text>
-        <View style={styles.headerButton} /> 
+        <Pressable onPress={handleOptions} style={styles.headerButton}>
+          <Ionicons name="ellipsis-horizontal" size={24} color={palette.textPrimary} />
+        </Pressable>
       </View>
 
       <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.xxxl }]}>
@@ -82,12 +137,20 @@ export default function PlayerScreen() {
 
         {/* Title Info */}
         <View style={styles.infoContainer}>
-          <Text style={styles.title} numberOfLines={2}>
-            {episode?.title ?? "No episode selected"}
-          </Text>
-          <Text style={styles.subtitle} numberOfLines={1}>
-            {toSubredditLabel(episode?.subreddit)}
-          </Text>
+          <View style={styles.titleRow}>
+            <View style={{ flex: 1 }}>
+              <Text style={styles.title} numberOfLines={2}>
+                {episode?.title ?? "No episode selected"}
+              </Text>
+              <Text style={styles.subtitle} numberOfLines={1}>
+                {toSubredditLabel(episode?.subreddit)}
+              </Text>
+            </View>
+            <Pressable style={styles.heartButton}>
+              <Ionicons name="heart-outline" size={28} color={palette.textPrimary} />
+            </Pressable>
+          </View>
+          
           {playbackMessage ? <Text style={styles.playbackMessage}>{playbackMessage}</Text> : null}
           {audioError ? (
             <View style={styles.errorBlock}>
@@ -107,6 +170,7 @@ export default function PlayerScreen() {
         <View style={styles.progressContainer}>
           <View style={styles.progressBarBg}>
             <View style={[styles.progressBarFill, { width: `${progressRatio * 100}%` }]} />
+            <View style={[styles.progressKnob, { left: `${progressRatio * 100}%` }]} />
           </View>
           <View style={styles.timeRow}>
             <Text style={styles.timeText}>{formatTime(position)}</Text>
@@ -114,10 +178,14 @@ export default function PlayerScreen() {
           </View>
         </View>
 
-        {/* Controls */}
+        {/* Primary Controls */}
         <View style={styles.controlsContainer}>
+          <Pressable onPress={() => skipPrevious()} style={styles.secondaryControl}>
+            <Ionicons name="play-skip-back" size={32} color={palette.textPrimary} />
+          </Pressable>
+
           <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
-             <Text style={[styles.controlText, { color: palette.textPrimary }]}>-15</Text>
+             <Ionicons name="play-back" size={36} color={palette.textPrimary} />
           </Pressable>
           
           <Pressable 
@@ -128,12 +196,38 @@ export default function PlayerScreen() {
             {loading ? (
               <ActivityIndicator color={palette.background} />
             ) : (
-              <Text style={styles.playIcon}>{isPlaying ? "⏸" : "▶"}</Text>
+              <Ionicons 
+                name={isPlaying ? "pause" : "play"} 
+                size={38} 
+                color={palette.background} 
+                style={!isPlaying ? { marginLeft: 4 } : null}
+              />
             )}
           </Pressable>
 
           <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
-            <Text style={[styles.controlText, { color: palette.textPrimary }]}>+15</Text>
+            <Ionicons name="play-forward" size={36} color={palette.textPrimary} />
+          </Pressable>
+
+          <Pressable onPress={() => skipNext()} style={styles.secondaryControl}>
+            <Ionicons name="play-skip-forward" size={32} color={palette.textPrimary} />
+          </Pressable>
+        </View>
+
+        {/* Footer Controls */}
+        <View style={styles.footerControls}>
+          <Pressable onPress={handleCycleSpeed} style={styles.speedButton}>
+            <Text style={styles.speedText}>{playbackSpeed}x</Text>
+          </Pressable>
+          
+          <View style={{ flex: 1 }} />
+          
+          <Pressable style={styles.footerIconButton}>
+            <Ionicons name="share-outline" size={22} color={palette.textSecondary} />
+          </Pressable>
+          
+          <Pressable style={styles.footerIconButton}>
+            <Ionicons name="list" size={24} color={palette.textSecondary} />
           </Pressable>
         </View>
       </ScrollView>
@@ -164,45 +258,56 @@ const createStyles = (palette: AppPalette) =>
     },
     scrollContent: {
       flexGrow: 1,
-      paddingHorizontal: spacing.lg,
+      paddingHorizontal: spacing.xl,
     },
     artworkContainer: {
-      marginTop: spacing.xl,
+      marginTop: spacing.md,
       alignItems: "center",
       shadowColor: "#000",
-      shadowOffset: { width: 0, height: 8 },
-      shadowOpacity: 0.3,
-      shadowRadius: 12,
-      elevation: 10,
+      shadowOffset: { width: 0, height: 12 },
+      shadowOpacity: 0.4,
+      shadowRadius: 16,
+      elevation: 15,
     },
     artwork: {
-      width: SCREEN_WIDTH - spacing.lg * 2,
-      height: SCREEN_WIDTH - spacing.lg * 2,
-      borderRadius: 12,
+      width: SCREEN_WIDTH - spacing.xl * 2,
+      height: SCREEN_WIDTH - spacing.xl * 2,
+      borderRadius: 8,
       backgroundColor: palette.surfaceElevated,
     },
     infoContainer: {
-      marginTop: spacing.xl,
+      marginTop: spacing.xxl,
       marginBottom: spacing.lg,
+    },
+    titleRow: {
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "space-between",
     },
     title: {
       fontSize: 24,
       fontWeight: "800",
       color: palette.textPrimary,
       marginBottom: 4,
+      letterSpacing: -0.5,
     },
     subtitle: {
       fontSize: 18,
+      fontWeight: "600",
       color: palette.textSecondary,
     },
+    heartButton: {
+      padding: spacing.xs,
+    },
     playbackMessage: {
-      marginTop: spacing.xs,
+      marginTop: spacing.sm,
       fontSize: 14,
       color: palette.textSecondary,
+      fontWeight: "500",
     },
     errorMessage: {
       fontSize: 14,
-      color: "#ff5f56",
+      color: palette.danger,
     },
     errorBlock: {
       marginTop: spacing.sm,
@@ -224,18 +329,29 @@ const createStyles = (palette: AppPalette) =>
     },
     progressContainer: {
       marginBottom: spacing.xl,
+      marginTop: spacing.md,
     },
     progressBarBg: {
       height: 4,
-      backgroundColor: palette.surfaceElevated,
+      backgroundColor: palette.border,
       borderRadius: 2,
-      marginBottom: 8,
+      marginBottom: 12,
       width: "100%",
+      position: "relative",
     },
     progressBarFill: {
       height: 4,
-      backgroundColor: palette.accent,
+      backgroundColor: palette.textPrimary,
       borderRadius: 2,
+    },
+    progressKnob: {
+      width: 12,
+      height: 12,
+      borderRadius: 6,
+      backgroundColor: palette.textPrimary,
+      position: "absolute",
+      top: -4,
+      marginLeft: -6,
     },
     timeRow: {
       flexDirection: "row",
@@ -243,6 +359,7 @@ const createStyles = (palette: AppPalette) =>
     },
     timeText: {
       fontSize: 12,
+      fontWeight: "500",
       color: palette.textMuted,
       fontVariant: ["tabular-nums"],
     },
@@ -250,8 +367,8 @@ const createStyles = (palette: AppPalette) =>
       flexDirection: "row",
       alignItems: "center",
       justifyContent: "space-between",
-      paddingHorizontal: spacing.xl,
       width: "100%",
+      marginTop: spacing.sm,
     },
     secondaryControl: {
       width: 48,
@@ -259,21 +376,40 @@ const createStyles = (palette: AppPalette) =>
       alignItems: "center",
       justifyContent: "center",
     },
-    controlText: {
-      fontSize: 16,
-      fontWeight: "600",
-    },
     playButton: {
-      width: 72,
-      height: 72,
-      borderRadius: 36,
-      backgroundColor: palette.textPrimary, // White play button
+      width: 76,
+      height: 76,
+      borderRadius: 38,
+      backgroundColor: palette.textPrimary,
       alignItems: "center",
       justifyContent: "center",
+      shadowColor: "#000",
+      shadowOffset: { width: 0, height: 4 },
+      shadowOpacity: 0.2,
+      shadowRadius: 8,
+      elevation: 5,
     },
-    playIcon: {
-      fontSize: 28,
-      color: palette.background, // Dark icon
-      marginLeft: 2, 
+    footerControls: {
+      flexDirection: "row",
+      alignItems: "center",
+      marginTop: spacing.xxl,
+      paddingHorizontal: spacing.xs,
+    },
+    speedButton: {
+      backgroundColor: palette.surfaceElevated,
+      paddingHorizontal: 12,
+      paddingVertical: 6,
+      borderRadius: 6,
+      borderWidth: 1,
+      borderColor: palette.border,
+    },
+    speedText: {
+      fontSize: 12,
+      fontWeight: "700",
+      color: palette.textPrimary,
+    },
+    footerIconButton: {
+      padding: spacing.sm,
+      marginLeft: spacing.xs,
     },
   });

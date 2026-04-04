@@ -122,6 +122,7 @@ export interface ProblemDetails {
   entitlement?: {
     reason: EntitlementDenialReason;
     requiredCredits?: number;
+    subscriptionCredits?: number;
     trialRemaining?: number;
     creditBalance?: number;
     rewardedGrantCount?: number;
@@ -324,10 +325,11 @@ export interface SearchQuotaResponse {
   quota: SearchQuota;
 }
 
-export type EntitlementSource = "premium" | "trial" | "credit" | "rewarded_ad";
-export type EntitlementDenialReason = "no_trial" | "no_credits" | "not_premium";
+export type EntitlementSource = "premium" | "trial" | "credit" | "rewarded_ad" | "subscription_credit";
+export type EntitlementDenialReason = "no_trial" | "no_credits" | "not_premium" | "device_trial_exhausted";
 
 export interface EntitlementSnapshot {
+  subscriptionCredits: number;
   trialRemaining: number;
   creditBalance: number;
   rewardedGrantCount: number;

@@ -3,7 +3,6 @@ import { useCallback, useMemo, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { TrackRow } from "@/src/components/ui/TrackRow";
 import { useLibrary } from "@/src/features/library";
 import { isAccountTabAvailable, resolveAccountEntryRoute } from "@/src/features/auth";
@@ -138,8 +137,6 @@ export default function LibraryScreen() {
           </Text>
         </View>
       ) : null}
-
-      <MiniPlayer bottomInset={insets.bottom} />
     </View>
   );
 }

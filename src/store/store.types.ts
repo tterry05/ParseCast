@@ -4,9 +4,15 @@ import type { MonetizationState } from "@/src/types/monetization";
 import type { UserProfile } from "@/src/types/profile";
 
 export interface AudioSlice extends AudioState {
+  playbackSpeed: number;
+  queue: Episode[];
   setStatus: (status: AudioState["status"]) => void;
   setCurrentEpisode: (episode: Episode | null) => void;
   setProgress: (progress: AudioState["progress"]) => void;
+  setPlaybackSpeed: (speed: number) => void;
+  setQueue: (episodes: Episode[]) => void;
+  skipNext: () => void;
+  skipPrevious: () => void;
   setBackgroundEnabled: (enabled: boolean) => void;
   setAudioError: (message: string | null) => void;
   resetAudioState: () => void;

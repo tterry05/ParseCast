@@ -9,6 +9,7 @@ const defaultMonetizationState = {
     proAccess: "unknown" as const,
     generationAccess: "unknown" as const,
     trialGenerationsRemaining: 0,
+    subscriptionCredits: 0,
     creditBalance: 0,
     rewardedGrantCount: 0,
     isPremium: false,
@@ -96,6 +97,7 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
           proAccess: profile.isPremium || profile.planTier === "pro" ? "active" : "inactive",
           generationAccess: "unknown",
           trialGenerationsRemaining: profile.trialGenerationsRemaining,
+          subscriptionCredits: profile.subscriptionCredits,
           creditBalance: profile.creditBalance,
           rewardedGrantCount: profile.rewardedGrantCount,
           isPremium: profile.isPremium,
@@ -131,8 +133,8 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
         planTier: profile.planTier,
         entitlements: {
           ...state.monetization.entitlements,
-          proAccess: profile.isPremium || profile.planTier === "pro" ? "active" : "inactive",
-          trialGenerationsRemaining: profile.trialGenerationsRemaining,
+          proAccess: profile.isPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner" ? "active" : "inactive",
+          trialGenerationsRemaining: profile.trialGenerationsRemaining,          subscriptionCredits: profile.subscriptionCredits,
           creditBalance: profile.creditBalance,
           rewardedGrantCount: profile.rewardedGrantCount,
           isPremium: profile.isPremium,
@@ -308,3 +310,4 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
     }));
   },
 });
+

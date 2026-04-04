@@ -1,38 +1,42 @@
-Next up things to work on:
+Remove search storeies from homepage and all code related to reddit search integration, we will have the search be on the hot stories instead. Like when they search stories have it be the same filter as on that page them take them there with those filters, have the default filters selected and if they hit the search button take then there with the default filters.
 
-Cannot sign in, I think we might have something wrong with the captcha system. No like actual captcha is isplayed I just press a button and it laods for a second then lets me into app, not sure if that is right or not, maybe do some reasearch here to see if our implementation is right: INFO [ProfileService] signInWithEmail.captcha.verify.request.result {"emailDomain": "gmail.com", "result": "token-attached"}
-ERROR [ProfileService] signInWithEmail.request.failure {"captchaFailure": false, "captchaTokenStatus": "received", "emailDomain": "gmail.com", "errorMessage": "Invalid login credentials", "hasCaptchaToken": true}
+When I try to generate audio for a story I get "requested function was not found" error. No other logs for this.
 
-Call Stack
-construct (<native>)
-apply (<native>)
-\_construct (node_modules\@babel\runtime\helpers\construct.js)
-Wrapper (node_modules\@babel\runtime\helpers\wrapNativeSuper.js)
-construct (<native>)
-\_callSuper (node_modules\@babel\runtime\helpers\callSuper.js)
-NamelessError (node_modules\@expo\metro-runtime\src\metroServerLogs.native.ts)
-captureCurrentStack (node_modules\@expo\metro-runtime\src\metroServerLogs.native.ts)
-HMRClient.log (node_modules\@expo\metro-runtime\src\metroServerLogs.native.ts)
-console.level (node_modules\react-native\Libraries\Core\setUpDeveloperTools.js)
-logProfileService (src\services\parsecast.service.ts)
-ProfileService#signInWithEmail (src\services\parsecast.service.ts)
-next (<native>)
-asyncGeneratorStep (node_modules\@babel\runtime\helpers\asyncToGenerator.js)
-\_next (node_modules\@babel\runtime\helpers\asyncToGenerator.js)
-tryCallOne (address at (InternalBytecode.js:1:1180)
-anonymous (address at (InternalBytecode.js:1:1874)
-ERROR [parsecast:account-auth]
+Also we need to have anyone who is a admin in the app have pro features like be able to use podcast mode.
 
-Loading hot stories should be client side cached so in between going to that page and others it doesn't have to re-fetch every time.
+Have the home screen be the hot stories page and have the generate be a different tab.
 
-Remove the large hot this week subheader, just have the top say "Hot This Week"
+In the now playing screen, we can remove the top left "now playing" text and the arrowing point to left, move the smaller now playering bottom arrow and three dots to be where that is now.
 
-Have the filters be more consise, have subreddit searchable, make sure there is a limit of like 50 returned but they can go to other pages.
+The three dots on the now playing screen I assume are options but nothing happens when I click
 
-Turn this also into like a search page where they can search off of the similar things, make sure the queries here are optimized and we have the right indexes.
+Next to the play icon on the now playing screen I assume we should ahve something saying like +15 -15 casue that is what hte button does but the icon is a question mark
 
-In the now playing screen I want this UI to be ALOT more like spotify, do reasearch on what they do for their now playing screen and make it more similar to that, also add a progress bar and make sure the episode title and podcast title are more prominent. Make the UI for for increasing/decreasing time easier. Add in speed up and slow down buttons from 0.5x to 2x. For the hot stories, the next up story in the list is there next up and the previous one before is the previous one, make sure that is clear in the UI. Figure out a easy technical way to do this.
+On the now playing screen, hitting the down arrow to minimize screen does like a flicker as it loads previous screen, but botton navbar also does not reappear and app must be restarted.
 
-On teh home screen and library screen we see the like playbar on the bottom with the current audio, it is slightly above the bottom nav bar so they need to be touching so it needs to mvoe down, make sure it also displays on all other pages like settings hot and account.
+I created an account and I can pick other options on the voice selection and preview even though they should only have access to Puck
 
-We have uncommitted changes on the website projects/parsecaseweb the code changes there are not what I want. I wanted to update teh admin features to remove depricated things and add a few new admin featuers to the app that you think off this would require app cahgnes along with web. The ask I want is that you go through the feature flags and admin controsl we have and see if they are still in the app, if they are not remove them, some things to remove include everything related to admin curated runs, like increasing character amount for user as now it is a quota.
+On the voice selection and preview we need to make it ALOT more clear this is the setting for GENERATING A EPISODE, listening to episode is just whatever it is unless they filter.
+
+We can remove Account button on the settings screen, also remove membershi part to just have trust and legal and voice settings for generation, also move the playback settings in here too for like global settings.
+
+We need to update creating audio, this is specifically for the seed-daily-episodes and potentially the app itself but not sure. I want the audio to be generated from reddit and the transcription gemini makes before transcription needs to be first person POV of teh person reiditng post, so like if the post says I like we say I like the reader is the POV of the text, so if the post says "I like dogs" the generated audio should say "I like dogs" and not "they like dogs".
+
+Also for the seed-faily-episodes again might jsut be issue for that but could effect generations too, this is output from it
+ok 2/2] generated hash=ace9ac91a08e bytes=12369210 path=hot/ace9ac91a08e169a750cf7363550bd9b143f3a9100be2a70819f23f4c1280e22/sulafat-gemini-3.1-flash-lite-preview-gemini-2.5-flash-preview-tts-v2.wav
+
+=== PROFILING SUMMARY ===
+Output Audio Duration: 257.69 seconds
+
+Text Model (gemini-3.1-flash-lite-preview) Tokens:
+Input: 3476
+Output: 1155
+Total: 4631
+
+TTS Model (gemini-2.5-flash-preview-tts) Tokens:
+Input: 1252
+Output: 6442
+Total: 7694
+=========================
+
+And the word count of the original post was 3600 words so I have no idea how it is only doing this little tokens and 250 seconds long
