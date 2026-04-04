@@ -142,11 +142,9 @@ function createProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     ads_impression_count: 0,
     interstitial_counter: 0,
     library_item_count: 7,
-    total_downloads_bytes: 1024,
     preferred_voice: null,
     preferred_playback_speed: null,
     preferred_audio_quality: null,
-    download_quota_bytes: 50_000_000,
     trial_generations_remaining: 3,
     subscription_credits: 6,
     credit_balance: 2,
@@ -232,11 +230,9 @@ describe("mapProfileRow", () => {
       premiumExpiresAt: "2026-02-01T00:00:00.000Z",
       rewardedGrantCount: 2,
       libraryItemCount: row.library_item_count,
-      totalDownloadsBytes: row.total_downloads_bytes,
       preferredVoice: row.preferred_voice,
       preferredPlaybackSpeed: 1.25,
       preferredAudioQuality: "high",
-      downloadQuotaBytes: row.download_quota_bytes,
       quota: {
         charsUsedToday: row.daily_chars_used,
         baseCharLimit: row.daily_char_limit,
@@ -283,7 +279,7 @@ describe("mapProfileRow", () => {
 
 describe("getSupportedVoices", () => {
   it("returns the supported product voice ids", () => {
-    expect(getSupportedVoices()).toEqual(["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"]);
+    expect(getSupportedVoices()).toEqual(["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]);
   });
 });
 

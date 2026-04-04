@@ -30,26 +30,6 @@ const defaultMonetizationState = {
     prerollLastDayKey: "",
     prerollTimeoutMs: 2500,
   },
-  features: {
-    downloads: false,
-    playlists: false,
-    analytics: false,
-    premiumVoices: false,
-    unlimitedLibrary: false,
-    priorityQueue: false,
-    exportEpisodes: false,
-  },
-  libraryLimits: {
-    maxItems: 10,
-    currentCount: 0,
-    canAddMore: true,
-  },
-  downloadLimits: {
-    quotaBytes: 0,
-    usedBytes: 0,
-    remainingBytes: 0,
-    canDownload: false,
-  },
 };
 
 const defaultUserState = {

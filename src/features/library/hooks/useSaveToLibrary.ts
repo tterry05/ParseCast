@@ -20,7 +20,7 @@ export function useSaveToLibrary(): SaveToLibraryState {
   const saveCurrentEpisode = useCallback(
     async (episodeId: string) => {
       if (!userId || isAnonymous) {
-        setSaveError("Sign in with email to save episodes and playlists.");
+        setSaveError("Sign in with email to save episodes.");
         return false;
       }
 

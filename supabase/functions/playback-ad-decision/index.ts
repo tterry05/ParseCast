@@ -334,11 +334,6 @@ serveWithSentry("playback-ad-decision", async (request) => {
     return actorIdentity;
   }
 
-  const premiumEntitlement = await hasPremiumEntitlement(authContext);
-  if (premiumEntitlement instanceof Response) {
-    return premiumEntitlement;
-  }
-
   const prerollEnabledRaw = await getConfigValue<unknown>(authContext.serviceClient, "preroll_enabled", true);
   const frequencyCapRaw = await getConfigValue<unknown>(
     authContext.serviceClient,
@@ -374,6 +369,11 @@ serveWithSentry("playback-ad-decision", async (request) => {
         "x-parsecast-request-id": requestId,
       }
     );
+  }
+
+  const premiumEntitlement = await hasPremiumEntitlement(authContext);
+  if (premiumEntitlement instanceof Response) {
+    return premiumEntitlement;
   }
 
   if (premiumEntitlement) {

@@ -13,29 +13,6 @@ export interface Entitlements {
   premiumExpiresAt: string | null;
 }
 
-export interface PremiumFeatureFlags {
-  downloads: boolean;
-  playlists: boolean;
-  analytics: boolean;
-  premiumVoices: boolean;
-  unlimitedLibrary: boolean;
-  priorityQueue: boolean;
-  exportEpisodes: boolean;
-}
-
-export interface LibraryLimits {
-  maxItems: number; // -1 = unlimited
-  currentCount: number;
-  canAddMore: boolean;
-}
-
-export interface DownloadLimits {
-  quotaBytes: number; // 0 = unlimited
-  usedBytes: number;
-  remainingBytes: number;
-  canDownload: boolean;
-}
-
 export interface AdPolicyState {
   enabled: boolean;
   showInterstitialOnGeneration: boolean;
@@ -56,7 +33,4 @@ export interface MonetizationState {
   planTier: PlanTier;
   entitlements: Entitlements;
   adPolicy: AdPolicyState;
-  features: PremiumFeatureFlags;
-  libraryLimits: LibraryLimits;
-  downloadLimits: DownloadLimits;
 }

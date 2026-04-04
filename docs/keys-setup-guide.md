@@ -1,6 +1,6 @@
-# ThreadCast Key & Secret Setup Guide
+# ParseCast Key & Secret Setup Guide
 
-This guide covers the minimum setup for running ThreadCast locally, plus optional production keys.
+This guide covers the minimum setup for running ParseCast locally, plus optional production keys.
 
 ## 1) Required for local app testing
 

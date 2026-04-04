@@ -90,7 +90,7 @@ jest.mock("@/src/services", () => ({
     validateConfig: () => ({ valid: true, message: null }),
   })),
   toUserFriendlyCaptchaErrorMessage: () => "Captcha failed.",
-  getSupportedVoices: () => ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"],
+  getSupportedVoices: () => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"],
   AdminService: jest.fn().mockImplementation(() => ({
     saveRolloutSettings: jest.fn(async () => ({
       ok: true,
@@ -203,11 +203,9 @@ const baseUserState: UserState = {
       resetAt: "2026-01-01T00:00:00.000Z",
     },
     libraryItemCount: 0,
-    totalDownloadsBytes: 0,
     preferredVoice: null,
     preferredPlaybackSpeed: 1,
     preferredAudioQuality: "standard",
-    downloadQuotaBytes: 0,
   },
   isAnonymous: false,
   voicePreference: "Puck",

@@ -554,51 +554,6 @@ export type Database = {
           },
         ]
       }
-      downloaded_episodes: {
-        Row: {
-          downloaded_at: string
-          episode_id: string
-          file_size_bytes: number
-          id: string
-          last_accessed_at: string
-          local_file_uri: string
-          user_id: string
-        }
-        Insert: {
-          downloaded_at?: string
-          episode_id: string
-          file_size_bytes: number
-          id?: string
-          last_accessed_at?: string
-          local_file_uri: string
-          user_id: string
-        }
-        Update: {
-          downloaded_at?: string
-          episode_id?: string
-          file_size_bytes?: number
-          id?: string
-          last_accessed_at?: string
-          local_file_uri?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "downloaded_episodes_episode_id_fkey"
-            columns: ["episode_id"]
-            isOneToOne: false
-            referencedRelation: "episodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "downloaded_episodes_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       episodes: {
         Row: {
           audio_mime_type: string
@@ -1313,7 +1268,6 @@ export type Database = {
           daily_chars_used: number
           daily_count: number
           daily_limit: number
-          download_quota_bytes: number
           id: string
           interstitial_counter: number
           is_premium: boolean
@@ -1326,7 +1280,6 @@ export type Database = {
           premium_expires_at: string | null
           role: string
           subscription_credits: number
-          total_downloads_bytes: number
           trial_generations_remaining: number
           updated_at: string
         }
@@ -1340,7 +1293,6 @@ export type Database = {
           daily_chars_used?: number
           daily_count?: number
           daily_limit?: number
-          download_quota_bytes?: number
           id: string
           interstitial_counter?: number
           is_premium?: boolean
@@ -1353,7 +1305,6 @@ export type Database = {
           premium_expires_at?: string | null
           role?: string
           subscription_credits?: number
-          total_downloads_bytes?: number
           trial_generations_remaining?: number
           updated_at?: string
         }
@@ -1367,7 +1318,6 @@ export type Database = {
           daily_chars_used?: number
           daily_count?: number
           daily_limit?: number
-          download_quota_bytes?: number
           id?: string
           interstitial_counter?: number
           is_premium?: boolean
@@ -1380,7 +1330,6 @@ export type Database = {
           premium_expires_at?: string | null
           role?: string
           subscription_credits?: number
-          total_downloads_bytes?: number
           trial_generations_remaining?: number
           updated_at?: string
         }
@@ -1464,183 +1413,6 @@ export type Database = {
             referencedColumns: ["id"]
           },
         ]
-      }
-      search_abuse_blocks: {
-        Row: {
-          actor_key: string
-          actor_type: string
-          blocked_until: string
-          created_at: string
-          last_observed_count: number
-          reason: string
-          threshold: number
-          updated_at: string
-          window_seconds: number
-        }
-        Insert: {
-          actor_key: string
-          actor_type: string
-          blocked_until: string
-          created_at?: string
-          last_observed_count?: number
-          reason?: string
-          threshold?: number
-          updated_at?: string
-          window_seconds?: number
-        }
-        Update: {
-          actor_key?: string
-          actor_type?: string
-          blocked_until?: string
-          created_at?: string
-          last_observed_count?: number
-          reason?: string
-          threshold?: number
-          updated_at?: string
-          window_seconds?: number
-        }
-        Relationships: []
-      }
-      search_abuse_events: {
-        Row: {
-          actor_key: string
-          actor_type: string
-          blocked_until: string
-          created_at: string
-          id: string
-          observed_count: number
-          reason: string
-          request_id: string | null
-          threshold: number
-          window_seconds: number
-        }
-        Insert: {
-          actor_key: string
-          actor_type: string
-          blocked_until: string
-          created_at?: string
-          id?: string
-          observed_count: number
-          reason: string
-          request_id?: string | null
-          threshold: number
-          window_seconds: number
-        }
-        Update: {
-          actor_key?: string
-          actor_type?: string
-          blocked_until?: string
-          created_at?: string
-          id?: string
-          observed_count?: number
-          reason?: string
-          request_id?: string | null
-          threshold?: number
-          window_seconds?: number
-        }
-        Relationships: []
-      }
-      search_request_events: {
-        Row: {
-          actor_key: string
-          actor_type: string
-          created_at: string
-          id: string
-          request_id: string
-        }
-        Insert: {
-          actor_key: string
-          actor_type: string
-          created_at?: string
-          id?: string
-          request_id: string
-        }
-        Update: {
-          actor_key?: string
-          actor_type?: string
-          created_at?: string
-          id?: string
-          request_id?: string
-        }
-        Relationships: []
-      }
-      search_usage_counters: {
-        Row: {
-          actor_key: string
-          actor_type: string
-          created_at: string
-          daily_count: number
-          daily_limit: number
-          last_reset_at: string
-          updated_at: string
-        }
-        Insert: {
-          actor_key: string
-          actor_type: string
-          created_at?: string
-          daily_count?: number
-          daily_limit?: number
-          last_reset_at?: string
-          updated_at?: string
-        }
-        Update: {
-          actor_key?: string
-          actor_type?: string
-          created_at?: string
-          daily_count?: number
-          daily_limit?: number
-          last_reset_at?: string
-          updated_at?: string
-        }
-        Relationships: []
-      }
-      search_usage_ledger: {
-        Row: {
-          actor_key: string
-          actor_type: string
-          allowed: boolean
-          created_at: string
-          daily_limit: number
-          denial_reason: string | null
-          id: string
-          query_hash: string
-          remaining: number
-          request_id: string
-          sort_mode: string
-          subreddit: string | null
-          used_today: number
-        }
-        Insert: {
-          actor_key: string
-          actor_type: string
-          allowed: boolean
-          created_at?: string
-          daily_limit: number
-          denial_reason?: string | null
-          id?: string
-          query_hash: string
-          remaining: number
-          request_id: string
-          sort_mode: string
-          subreddit?: string | null
-          used_today: number
-        }
-        Update: {
-          actor_key?: string
-          actor_type?: string
-          allowed?: boolean
-          created_at?: string
-          daily_limit?: number
-          denial_reason?: string | null
-          id?: string
-          query_hash?: string
-          remaining?: number
-          request_id?: string
-          sort_mode?: string
-          subreddit?: string | null
-          used_today?: number
-        }
-        Relationships: []
       }
       story_intake_requests: {
         Row: {
@@ -1869,21 +1641,6 @@ export type Database = {
         Args: { p_file_size_bytes: number; p_user_id: string }
         Returns: boolean
       }
-      check_search_abuse: {
-        Args: {
-          p_actor_key: string
-          p_actor_type: string
-          p_request_id: string
-        }
-        Returns: {
-          allowed: boolean
-          blocked_until: string
-          denial_reason: string
-          observed_count: number
-          threshold: number
-          window_seconds: number
-        }[]
-      }
       get_anonymous_generation_char_quota: {
         Args: { p_device_id: string }
         Returns: {
@@ -1922,19 +1679,6 @@ export type Database = {
           completed_episodes: number
           total_episodes: number
           total_minutes: number
-        }[]
-      }
-      get_search_quota: {
-        Args: {
-          p_actor_key: string
-          p_actor_type: string
-          p_plan_tier?: string
-        }
-        Returns: {
-          daily_limit: number
-          remaining: number
-          reset_at: string
-          used_today: number
         }[]
       }
       hot_stories_refresh_run: {
@@ -2030,29 +1774,6 @@ export type Database = {
           reset_at: string
           used_today: number
         }[]
-      }
-      reserve_search_quota: {
-        Args: {
-          p_actor_key: string
-          p_actor_type: string
-          p_plan_tier: string
-          p_query_hash: string
-          p_request_id: string
-          p_sort_mode: string
-          p_subreddit: string
-        }
-        Returns: {
-          allowed: boolean
-          daily_limit: number
-          denial_reason: string
-          remaining: number
-          reset_at: string
-          used_today: number
-        }[]
-      }
-      resolve_search_daily_limit: {
-        Args: { p_plan_tier: string }
-        Returns: number
       }
       reward_generation_char_quota: {
         Args: {

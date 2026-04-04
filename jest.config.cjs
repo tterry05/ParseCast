@@ -19,8 +19,9 @@ module.exports = {
   collectCoverageFrom: [
     "src/**/*.{ts,tsx}",
     "app/**/*.{ts,tsx}",
+    "supabase/functions/**/*.{ts,tsx}",
     "!**/*.d.ts",
-    "!**/index.ts",
+    "!src/**/index.ts",
     "!**/types/**",
     "!**/supabase.generated.ts",
   ],

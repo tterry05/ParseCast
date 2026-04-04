@@ -24,6 +24,10 @@ interface RecordPlayResponse {
   recordedAt: string;
 }
 
+interface IdempotencyMarkerRow {
+  key: string;
+}
+
 const FUNCTION_NAME = "record-play";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
@@ -139,28 +143,25 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
 
   const clientRequestId = resolveRequestId(payload);
   const idempotencyActor = resolveIdempotencyActor(authContext);
-  const idempotencyEventRequestId =
-    clientRequestId ? `${RECORD_PLAY_REQUEST_PREFIX}${clientRequestId}` : null;
+  const idempotencyMarkerKey = clientRequestId
+    ? `${RECORD_PLAY_REQUEST_PREFIX}${idempotencyActor.actorType}:${idempotencyActor.actorKey}:${clientRequestId}`
+    : null;
   let idempotencyMarkerCreated = false;
   let createdPlayCount: number | null = null;
 
   const releaseIdempotencyMarker = async (): Promise<void> => {
-    if (!idempotencyMarkerCreated || !idempotencyEventRequestId) {
+    if (!idempotencyMarkerCreated || !idempotencyMarkerKey) {
       return;
     }
 
     const { error: releaseError } = await authContext.serviceClient
-      .from("search_request_events")
+      .from("remote_config")
       .delete()
-      .eq("actor_type", idempotencyActor.actorType)
-      .eq("actor_key", idempotencyActor.actorKey)
-      .eq("request_id", idempotencyEventRequestId);
+      .eq("key", idempotencyMarkerKey);
 
     if (releaseError) {
       logger.warn("record-play-idempotency-release-failed", {
-        actorType: idempotencyActor.actorType,
-        actorKey: idempotencyActor.actorKey,
-        requestId: idempotencyEventRequestId,
+        key: idempotencyMarkerKey,
         errorMessage: releaseError.message,
         errorCode: releaseError.code ?? null,
       });
@@ -221,18 +222,31 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     );
   };
 
-  if (clientRequestId) {
-    const { error: idempotencyAcquireError } = await authContext.serviceClient
-      .from("search_request_events")
-      .insert({
-        actor_type: idempotencyActor.actorType,
-        actor_key: idempotencyActor.actorKey,
-        request_id: idempotencyEventRequestId,
-      });
-
-    if (idempotencyAcquireError?.code === "23505") {
-      return await respondWithReplayState();
-    }
+  if (clientRequestId && idempotencyMarkerKey) {
+    const nowIso = new Date().toISOString();
+    const { data, error: idempotencyAcquireError } = await authContext.serviceClient
+      .from("remote_config")
+      .upsert(
+        {
+          key: idempotencyMarkerKey,
+          value: {
+            actorType: idempotencyActor.actorType,
+            actorKey: idempotencyActor.actorKey,
+            requestId: clientRequestId,
+            recordedAt: nowIso,
+          },
+          is_public: false,
+          description: "record-play idempotency marker",
+          version: 1,
+          effective_at: nowIso,
+        },
+        {
+          onConflict: "key",
+          ignoreDuplicates: true,
+        }
+      )
+      .select("key")
+      .maybeSingle<IdempotencyMarkerRow>();
 
     if (idempotencyAcquireError) {
       return problem(
@@ -245,6 +259,10 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
         },
         request
       );
+    }
+
+    if (!data) {
+      return await respondWithReplayState();
     }
 
     idempotencyMarkerCreated = true;

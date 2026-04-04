@@ -1,6 +1,8 @@
 # Stage 2 - Could Have
 
-This stage contains lower-priority could-have features. Priorities intentionally remain below Stage 1.
+This is an aspirational backlog, not part of the current V1 alpha baseline.
+
+This stage contains lower-priority future features. Priorities intentionally remain below Stage 1 and most items are not currently shipped.
 
 | Epic Folder | Epic Name | Story Count | Link |
 |---|---|---:|---|

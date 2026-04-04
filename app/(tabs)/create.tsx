@@ -15,7 +15,6 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlbumCard } from "@/src/components/ui/AlbumCard";
-import { Banner } from "@/src/components/ui/Banner";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary, useSaveToLibrary } from "@/src/features/library";
 import { resolveAccountEntryRoute } from "@/src/features/auth";
@@ -52,7 +51,7 @@ const generationModeOptions: Array<{ value: GenerationMode; label: string }> = [
   { value: "podcast", label: "Podcast Mode" },
 ];
 
-const podcastVoices: VoiceId[] = ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"];
+const podcastVoices: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
 const PODCAST_UNLOCK_WINDOW_MS = 60 * 60 * 1000;
 
 function sanitizeInput(value: string): string {
@@ -151,8 +150,6 @@ export default function HomeScreen() {
   const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const bannerMessage = useUserStore((state) => state.safetyToggles.bannerMessage);
-  const bannerType = useUserStore((state) => state.safetyToggles.bannerType);
   const isGenerationLocked = useSystemStore((state) => state.isGenerationLocked);
   const lockdownReason = useSystemStore((state) => state.lockdownReason);
   const setGenerationLockdown = useSystemStore((state) => state.setGenerationLockdown);
@@ -553,19 +550,15 @@ export default function HomeScreen() {
           <View>
             <Text style={styles.greeting}>{greetingMessage}</Text>
             <Text style={styles.subGreeting}>
-              {isAnonymous ? "Sign in to save playlists and favorites." : "Your stories are synced to your account."}
+              {isAnonymous ? "Sign in to save your stories." : "Your stories are synced to your account."}
             </Text>
           </View>
         </View>
 
-        {bannerMessage && bannerType ? (
-          <Banner message={bannerMessage} type={bannerType} />
-        ) : null}
-
         {isAnonymous ? (
           <View style={styles.authCtaSection}>
             <Text style={styles.authCtaTitle}>Sign in to keep your stories synced</Text>
-            <Text style={styles.authCtaBody}>Create an account to save playlists and favorites across devices.</Text>
+            <Text style={styles.authCtaBody}>Create an account to keep your stories synced across devices.</Text>
             <View style={styles.authCtaActionRow}>
               <Pressable style={styles.authCtaPrimaryButton} onPress={navigateToAccountFlow}>
                 <Text style={styles.authCtaPrimaryButtonLabel}>Sign In</Text>

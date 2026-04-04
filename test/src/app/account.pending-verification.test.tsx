@@ -1,0 +1,174 @@
+import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import AccountScreen from "@/app/(tabs)/account";
+import { useAudioStore, useUserStore } from "@/src/store";
+import type { AppStore } from "@/src/store/store.types";
+
+type ExpoFileSystemMockModule = typeof import("expo-file-system") & {
+  __getFileContent(path: string): string | null;
+  __seedFile(path: string, content: string): void;
+};
+
+type MockProfileService = {
+  signUpWithEmail: jest.Mock;
+  signInWithEmail: jest.Mock;
+  signOut: jest.Mock;
+  bootstrapSession: jest.Mock;
+  verifyEmailCode: jest.Mock;
+  resendSignUpCode: jest.Mock;
+};
+
+jest.mock("@/src/config/runtime", () => ({
+  runtimeConfig: {
+    supabaseUrl: "",
+    supabaseAnonKey: "",
+    hcaptchaSiteKey: "",
+    hcaptchaBaseUrl: "",
+    admobAndroidAppId: "",
+    admobIosAppId: "",
+    admobAndroidBannerId: "",
+    admobIosBannerId: "",
+    admobAndroidInterstitialId: "",
+    admobIosInterstitialId: "",
+    admobAndroidRewardedId: "",
+    admobIosRewardedId: "",
+    revenueCatAppleApiKey: "",
+    revenueCatGoogleApiKey: "",
+  },
+}));
+
+jest.mock("expo-router", () => ({
+  useFocusEffect: (callback: () => void | (() => void)) => callback(),
+}));
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
+}));
+
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
+jest.mock("@/src/store", () => ({
+  useAudioStore: jest.fn(),
+  useUserStore: jest.fn(),
+}));
+
+jest.mock("@/src/services", () => ({
+  CaptchaService: undefined,
+  __mockProfileService: {
+    signUpWithEmail: jest.fn(),
+    signInWithEmail: jest.fn(),
+    signOut: jest.fn(),
+    bootstrapSession: jest.fn(),
+    verifyEmailCode: jest.fn(),
+    resendSignUpCode: jest.fn(),
+  },
+  ProfileService: jest.fn().mockImplementation(() => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    return services.__mockProfileService;
+  }),
+  toUserFriendlyCaptchaErrorMessage: jest.fn((message: string) => message),
+}));
+
+type AccountUserState = Pick<
+  AppStore,
+  "profile" | "isAnonymous" | "setUserSession" | "setAuthGuidance" | "setLastSignOutReason" | "recordAuthFunnelEvent"
+>;
+type AccountAudioState = Pick<AppStore, "resetAudioState">;
+
+const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+
+const baseUserState: AccountUserState = {
+  profile: null,
+  isAnonymous: true,
+  setUserSession: jest.fn(),
+  setAuthGuidance: jest.fn(),
+  setLastSignOutReason: jest.fn(),
+  recordAuthFunnelEvent: jest.fn(),
+};
+
+const baseAudioState: AccountAudioState = {
+  resetAudioState: jest.fn(),
+};
+
+function mockStores(overrides?: {
+  user?: Partial<AccountUserState>;
+  audio?: Partial<AccountAudioState>;
+}): void {
+  const userState: AccountUserState = {
+    ...baseUserState,
+    ...overrides?.user,
+  };
+  const audioState: AccountAudioState = {
+    ...baseAudioState,
+    ...overrides?.audio,
+  };
+
+  mockUseUserStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
+  );
+  mockUseAudioStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(audioState as unknown as AppStore)) as typeof useAudioStore
+  );
+}
+
+describe("Account screen pending verification storage", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockStores();
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    services.__mockProfileService.signUpWithEmail.mockResolvedValue({
+      status: "verification_required",
+      email: "newuser@example.com",
+      userId: "user-123",
+      message: "Check your email.",
+    });
+  });
+
+  it("writes only the email when sign-up requires verification", async () => {
+    render(<AccountScreen />);
+
+    fireEvent.changeText(screen.getByPlaceholderText("Email"), "NewUser@example.com");
+    fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
+    fireEvent.press(screen.getByText("Create Account"));
+
+    await screen.findByText("Verify your email");
+
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fileSystemMock = require("expo-file-system") as ExpoFileSystemMockModule;
+    const savedContent = fileSystemMock.__getFileContent("document/parsecast/pending-email-verification.json");
+
+    expect(savedContent).toBe(JSON.stringify({ email: "newuser@example.com" }));
+    expect(savedContent).not.toContain("super-secret-password");
+  });
+
+  it("rewrites an old verification file without the password", async () => {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fileSystemMock = require("expo-file-system") as ExpoFileSystemMockModule;
+    fileSystemMock.__seedFile(
+      "document/parsecast/pending-email-verification.json",
+      JSON.stringify({
+        email: "existing@example.com",
+        userId: "user-legacy",
+        password: "legacy-secret",
+      })
+    );
+
+    render(<AccountScreen />);
+
+    await screen.findByText("Verify your email");
+
+    const savedContent = fileSystemMock.__getFileContent("document/parsecast/pending-email-verification.json");
+
+    expect(savedContent).toBe(JSON.stringify({ email: "existing@example.com" }));
+    expect(savedContent).not.toContain("legacy-secret");
+  });
+});

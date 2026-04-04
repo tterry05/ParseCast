@@ -90,17 +90,9 @@ interface PendingAuthRequest {
 
 interface PendingEmailVerificationState {
   email: string;
-  userId: string;
-  password: string;
 }
 
 const PENDING_EMAIL_VERIFICATION_FILE = "pending-email-verification.json";
-
-interface PendingEmailVerificationPersisted {
-  email: string;
-  userId: string;
-  password: string;
-}
 
 function resolveEmailDomain(email: string): string {
   const normalized = email.trim().toLowerCase();
@@ -202,26 +194,21 @@ export default function AccountScreen() {
       if (!file.exists) {
         return;
       }
-      const parsed = JSON.parse(await file.text()) as Partial<PendingEmailVerificationPersisted>;
+      const parsed = JSON.parse(await file.text()) as Partial<PendingEmailVerificationState>;
       if (
         typeof parsed.email !== "string" ||
-        parsed.email.trim().length === 0 ||
-        typeof parsed.userId !== "string" ||
-        parsed.userId.trim().length === 0 ||
-        typeof parsed.password !== "string"
+        parsed.email.trim().length === 0
       ) {
         return;
       }
       const restoredState: PendingEmailVerificationState = {
         email: parsed.email.trim().toLowerCase(),
-        userId: parsed.userId.trim(),
-        password: parsed.password,
       };
       setPendingVerification(restoredState);
       setAuthEmail(restoredState.email);
-      setAuthPassword(restoredState.password);
       setAuthStep("verify-email");
       setAuthMessage("Finish creating your account by entering the latest email code.");
+      savePendingVerification(restoredState);
     } catch (error) {
       logger.warn("auth.pending-verification.hydrate.failed", {
         reason: error instanceof Error ? error.message : "unknown",
@@ -295,13 +282,12 @@ export default function AccountScreen() {
           if (signUpResult.status === "verification_required") {
             const nextPendingVerification: PendingEmailVerificationState = {
               email: signUpResult.email,
-              userId: signUpResult.userId,
-              password: request.password,
             };
             setPendingVerification(nextPendingVerification);
             savePendingVerification(nextPendingVerification);
             setAuthStep("verify-email");
             setVerificationCode("");
+            setAuthPassword("");
             setAuthMessage(signUpResult.message);
             return;
           }
@@ -621,7 +607,7 @@ export default function AccountScreen() {
             {authStep === "credentials" ? (
               <>
                 <Text style={ui.sectionTitle}>Sign In or Create Account</Text>
-                <Text style={ui.bodyText}>Use your email and password to save stories, playlists, and voice preferences.</Text>
+                <Text style={ui.bodyText}>Use your email and password to save stories and voice preferences.</Text>
                 <KeyboardAvoidingView
                   behavior={Platform.OS === "ios" ? "padding" : undefined}
                   keyboardVerticalOffset={insets.bottom + 88}

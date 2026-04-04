@@ -2,8 +2,8 @@
 
 This stage includes all founder-direct requests and is the highest implementation priority.
 
-- Status: Done
-- Completion: 12/12 stories complete
+- Status: Mixed
+- Completion: 9 complete / 1 partial / 2 not started
 
 | Priority | ID | Epic | Story | Link |
 |---|---|---|---|---|
@@ -19,3 +19,5 @@ This stage includes all founder-direct requests and is the highest implementatio
 | 3 | GR-08 | Home UX and Navigation | Remove the top-right PC circle icon from home | [Open](./epic-2-home-navigation-and-ux/3-remove-the-top-right-pc-circle-icon-from-home.md) |
 | 3 | GR-11 | Hot Stories Automation | Run automatic Hot Stories mode with degraded fallback during provider instability | [Open](./epic-1-hot-stories-automation/3-run-automatic-hot-stories-mode-with-degraded-fallback-during-provider-instability.md) |
 | 4 | GR-12 | Search and Query Controls | Allow useful search volume without heavy product throttling | [Open](./epic-6-search-and-query-controls/4-allow-useful-search-volume-without-heavy-product-throttling.md) |
+
+Verified complete: GR-01, GR-02, GR-03, GR-05, GR-06, GR-07, GR-08, GR-10, GR-11. Partial or not started: GR-04, GR-09, GR-12.

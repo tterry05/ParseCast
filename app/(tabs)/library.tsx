@@ -67,8 +67,8 @@ export default function LibraryScreen() {
   const emptyTitle = isAnonymous ? "Sign in to use your saved library" : "No saved stories yet";
   const emptySubtitle = isAnonymous
     ? accountRouteAvailable
-      ? "Create an account on the Account page to sync saves and playlists."
-      : "Create an account in Settings to sync saves and playlists."
+      ? "Create an account on the Account page to sync your saved stories."
+      : "Create an account in Settings to sync your saved stories."
     : "Generate a story on Home and tap Save.";
   const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
 

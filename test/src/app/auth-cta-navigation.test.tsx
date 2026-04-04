@@ -260,7 +260,7 @@ describe("Auth CTA navigation flows", () => {
           isPremium: false,
           premiumExpiresAt: null,
           rewardedGrantCount: 0,
-          quota: {
+    quota: {
             charsUsedToday: 0,
             baseCharLimit: 20000,
             adRewardChars: 0,
@@ -269,11 +269,9 @@ describe("Auth CTA navigation flows", () => {
             resetAt: "2026-01-01T00:00:00.000Z",
           },
           libraryItemCount: 0,
-          totalDownloadsBytes: 0,
           preferredVoice: null,
           preferredPlaybackSpeed: 1,
           preferredAudioQuality: "standard",
-          downloadQuotaBytes: 0,
         },
       },
     });

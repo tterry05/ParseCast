@@ -27,7 +27,7 @@ jest.mock("@/src/services", () => ({
     saveRolloutSettings: jest.fn(),
     saveVoiceCacheSafety: jest.fn(),
   })),
-  getSupportedVoices: () => ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"],
+  getSupportedVoices: () => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"],
 }));
 
 jest.mock("@/src/utils/client-logger", () => ({

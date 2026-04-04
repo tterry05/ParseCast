@@ -30,12 +30,9 @@ export interface UserProfile {
   isPremium: boolean;
   premiumExpiresAt: string | null;
   rewardedGrantCount: number;
-  // Premium feature fields
   libraryItemCount: number;
-  totalDownloadsBytes: number;
   preferredVoice: string | null;
   preferredPlaybackSpeed: number;
   preferredAudioQuality: AudioQuality;
-  downloadQuotaBytes: number;
 }
 

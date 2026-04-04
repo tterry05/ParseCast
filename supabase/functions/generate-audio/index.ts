@@ -351,6 +351,23 @@ const DEFAULT_VOICE = "Puck";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
 const RESPONSE_PREVIEW_LIMIT = 800;
 const DEFAULT_PCM_SAMPLE_RATE = 24000;
+
+const VOICE_ID_TO_GEMINI_VOICE: Record<string, string> = {
+  Puck: "puck",
+  Kore: "kore",
+  Iapetus: "iapetus",
+  Sulafat: "sulafat",
+  Umbriel: "umbriel",
+  Laomedeia: "laomedeia",
+  Leda: "leda",
+  Pulcherrima: "pulcherrima",
+  Zephyr: "zephyr",
+};
+
+function mapVoiceIdToGeminiVoice(id: string | null | undefined): string {
+  if (!id) return "puck";
+  return VOICE_ID_TO_GEMINI_VOICE[id] ?? String(id).toLowerCase();
+}
 const DEFAULT_PCM_CHANNEL_COUNT = 1;
 const WAV_HEADER_BYTE_LENGTH = 44;
 const ENTITLEMENT_CHECK_TIMEOUT_MS = 8000;
@@ -1263,7 +1280,7 @@ async function callGeminiAudio(
               speaker: config.speaker,
               voiceConfig: {
                 prebuiltVoiceConfig: {
-                  voiceName: config.voiceName,
+                  voiceName: mapVoiceIdToGeminiVoice(config.voiceName),
                 },
               },
             })),
@@ -1272,7 +1289,7 @@ async function callGeminiAudio(
       : {
           voiceConfig: {
             prebuiltVoiceConfig: {
-              voiceName: voiceId,
+              voiceName: mapVoiceIdToGeminiVoice(voiceId),
             },
           },
         };
@@ -1990,7 +2007,7 @@ serveWithSentry("generate-audio", async (request) => {
   const premiumVoiceAllowlist = await getConfigValue<string[]>(
     authContext.serviceClient,
     "premium_voice_allowlist",
-    ["Kore", "Lapetus", "Sulafat", "Umbriel"]
+    ["Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]
   );
   const maxVoiceVariantsPerStory = normalizePositiveInteger(
     await getConfigValue<number>(authContext.serviceClient, "max_voice_variants_per_story", 1),

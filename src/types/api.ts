@@ -161,23 +161,6 @@ export interface AdminConfigUpdateRequest {
   value: unknown;
 }
 
-export interface AdminCurationRunNowResponse extends AdminOperationResponse {
-  runId: string;
-  candidateCount: number;
-}
-
-export interface AdminCurationPickInput {
-  rank: number;
-  episodeId?: string | null;
-  title?: string;
-  subreddit?: string;
-  reason?: string;
-}
-
-export interface AdminCurationPublishResponse extends AdminOperationResponse {
-  runId: string;
-}
-
 export interface LockdownStatusResponse {
   isLocked: boolean;
   reason: string | null;
@@ -299,45 +282,6 @@ export interface HotStoriesRequest {
   requestId?: string;
 }
 
-export type SearchSortMode = "best" | "hot";
-
-export interface SearchStoryRequest {
-  query: string;
-  subreddit?: string;
-  sort?: SearchSortMode;
-  requestId?: string;
-}
-
-export interface SearchQuota {
-  usedToday: number;
-  dailyLimit: number;
-  remaining: number;
-  resetAt: string;
-}
-
-export interface SearchStoryCandidate {
-  redditUrl: string;
-  title: string;
-  subreddit: string;
-  sourcePostId: string | null;
-  cacheStatus: CacheStatus;
-  episode: EpisodeSummary | null;
-}
-
-export interface SearchStoryResponse {
-  requestId: string;
-  query: string;
-  subreddit: string | null;
-  sort: SearchSortMode;
-  candidates: SearchStoryCandidate[];
-  quota?: SearchQuota;
-}
-
-export interface SearchQuotaResponse {
-  requestId: string;
-  quota: SearchQuota;
-}
-
 export type EntitlementSource = "premium" | "trial" | "credit" | "rewarded_ad" | "subscription_credit";
 export type EntitlementDenialReason = "no_trial" | "no_credits" | "not_premium" | "device_trial_exhausted";
 
@@ -403,19 +347,6 @@ export interface ToggleEpisodeLikeResponse {
   likeCount: number;
   changed: boolean;
   updatedAt: string;
-}
-
-export interface SubmitStoryRequest {
-  inputText: string;
-  inputType: "url" | "title" | "query" | "share" | "clipboard" | "surprise";
-}
-
-export interface SubmitStoryResponse {
-  requestId: string;
-  status: "pending" | "resolved" | "generated" | "failed";
-  resolvedRedditUrl: string | null;
-  resolvedRedditUrlHash: string | null;
-  notes: string | null;
 }
 
 export type ApiResult<TData> =

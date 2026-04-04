@@ -11,7 +11,7 @@ ParseCast is a mobile app that converts Reddit posts into narrated audio episode
 - Daily usage defaults to 50 generations/day (remote configurable).  
 - Weekly “Hot Stories” feed publishes exactly 5 curated picks.  
 - Voice selection exists, but cached content can override requested voice based on cache policy.  
-- Anonymous onboarding is supported; account sign-in unlocks saved library/playlists continuity.  
+- Anonymous onboarding is supported; account sign-in unlocks saved library continuity.  
 - Monetization stack supports Pro entitlement (`pro_access`) plus ads for free-tier experiences.
 
 ## 2) Ideal customer profile (ICP)
@@ -56,7 +56,7 @@ Curation-heavy users who want “what’s worth listening to this week,” plus 
 - **Who**: Existing engaged users who hit limits and want better listening controls.
 - **JTBD**: “Give me higher limits, better voices, and fewer interruptions.”
 - **Pain**: Quota pressure, voice constraints, feature gating.
-- **Value prop**: Pro tier with premium listening utilities (downloads/playlists/advanced voice set per current implementation state).
+- **Value prop**: Pro tier with premium listening utilities (advanced voice set, stronger playback controls, and ad-free listening).
 - **Best channels**: In-app upgrade surfaces, lifecycle messaging, retargeting.
 - **Core message**: “Upgrade for a smoother, more powerful listening workflow.”
 

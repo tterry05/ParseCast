@@ -41,11 +41,9 @@ const freeProfile: UserProfile = {
     resetAt: "2026-02-02T00:00:00.000Z",
   },
   libraryItemCount: 2,
-  totalDownloadsBytes: 1_024,
   preferredVoice: "Puck",
   preferredPlaybackSpeed: 1,
   preferredAudioQuality: "standard",
-  downloadQuotaBytes: 0,
 };
 
 const proProfile: UserProfile = {

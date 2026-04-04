@@ -60,7 +60,7 @@ interface LoadedExpoAudioModule {
   reason?: string;
 }
 
-const premiumVoices: VoiceId[] = ["Kore", "Lapetus", "Sulafat", "Umbriel"];
+const premiumVoices: VoiceId[] = ["Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
 const PREVIEW_UNAVAILABLE_MESSAGE =
   "Voice preview isn't available in this app build yet. Rebuild the native app to include expo-audio support.";
 const PREVIEW_PLAYBACK_FAILED_MESSAGE = "Couldn't play this voice preview right now. Please try again.";
@@ -81,7 +81,7 @@ function getVoicePreviewSampleAsset(voiceId: VoiceId): number | null {
       return require("../../assets/audio/puck.wav");
     case "Kore":
       return require("../../assets/audio/kore.wav");
-    case "Lapetus":
+    case "Iapetus":
       return require("../../assets/audio/lapetus.wav");
     case "Sulafat":
       return require("../../assets/audio/sulafat.wav");

@@ -67,9 +67,14 @@ export class CaptchaService implements ICaptchaService {
       return { valid: true, message: null };
     }
 
-    const baseUrl = runtimeConfig.hcaptchaBaseUrl.trim();
+    let baseUrl = runtimeConfig.hcaptchaBaseUrl.trim();
     if (baseUrl.length === 0) {
       return { valid: true, message: null };
+    }
+
+    // Attempt to normalize baseUrl if it's missing protocol
+    if (!baseUrl.startsWith("http://") && !baseUrl.startsWith("https://")) {
+      baseUrl = `https://${baseUrl}`;
     }
 
     try {
@@ -78,6 +83,7 @@ export class CaptchaService implements ICaptchaService {
         logger.warn("captcha.config.invalid-base-url", {
           reason: "non-https",
           protocol: parsed.protocol,
+          url: baseUrl,
         });
         return {
           valid: false,
@@ -89,6 +95,7 @@ export class CaptchaService implements ICaptchaService {
     } catch (error) {
       logger.error("captcha.config.invalid-base-url", error, {
         hasBaseUrlOverride: true,
+        baseUrl,
       });
       return {
         valid: false,

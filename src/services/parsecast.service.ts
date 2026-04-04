@@ -1,8 +1,5 @@
 import type {
   AdminConfigUpdateRequest,
-  AdminCurationPickInput,
-  AdminCurationPublishResponse,
-  AdminCurationRunNowResponse,
   AdminOperationResponse,
   ApiResult,
   CheckEntitlementResponse,
@@ -30,10 +27,6 @@ import type {
   PrerollDecisionRequest,
   ProblemDetails,
   ProfileRow,
-  SearchStoryRequest,
-  SearchStoryResponse,
-  SubmitStoryRequest,
-  SubmitStoryResponse,
   RecordPlayResponse,
   ToggleEpisodeLikeRequest,
   ToggleEpisodeLikeResponse,
@@ -542,11 +535,9 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
       resetAt: row.last_reset_at,
     },
     libraryItemCount: row.library_item_count,
-    totalDownloadsBytes: row.total_downloads_bytes,
     preferredVoice: row.preferred_voice,
     preferredPlaybackSpeed: row.preferred_playback_speed ?? 1,
     preferredAudioQuality: row.preferred_audio_quality ?? "standard",
-    downloadQuotaBytes: row.download_quota_bytes,
   };
 }
 
@@ -565,16 +556,9 @@ export interface IAudioService {
   recordPlay(episodeId: string, requestId?: string): Promise<ApiResult<RecordPlayResponse>>;
   getClientConfig(): Promise<ApiResult<ClientConfigResponse>>;
   invokeAdminConfigUpdate(request: AdminConfigUpdateRequest): Promise<ApiResult<AdminOperationResponse>>;
-  runAdminCurationNow(request: { dryRun: boolean }): Promise<ApiResult<AdminCurationRunNowResponse>>;
-  publishAdminCurationPicks(request: {
-    runId: string;
-    picks: AdminCurationPickInput[];
-  }): Promise<ApiResult<AdminCurationPublishResponse>>;
   getLockdownStatus(): Promise<ApiResult<LockdownStatusResponse>>;
   getHotStories(request?: HotStoriesRequest): Promise<ApiResult<HotStoriesResponse>>;
   toggleEpisodeLike(request: ToggleEpisodeLikeRequest): Promise<ApiResult<ToggleEpisodeLikeResponse>>;
-  searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>>;
-  submitStory(request: SubmitStoryRequest): Promise<ApiResult<SubmitStoryResponse>>;
   requestPlaybackAdDecision(request: PrerollDecisionRequest): Promise<ApiResult<PlaybackAdDecisionResponse>>;
   trackPlaybackAdEvent(request: PlaybackAdEventRequest): Promise<ApiResult<PlaybackAdEventResponse>>;
   claimGenerationReward(request: {
@@ -1352,68 +1336,6 @@ export class AudioService implements IAudioService {
     return { data, error: null };
   }
 
-  async runAdminCurationNow(request: { dryRun: boolean }): Promise<ApiResult<AdminCurationRunNowResponse>> {
-    const { data, error } = await invokeEdgeFunction<AdminCurationRunNowResponse>("admin-curation-run-now", {
-      body: {
-        dryRun: request.dryRun,
-      },
-    });
-
-    if (error) {
-      return {
-        data: null,
-        error: await mapFunctionError(error),
-      };
-    }
-
-    if (!data) {
-      return {
-        data: null,
-        error: mapProblem(
-          500,
-          "Curation run unavailable",
-          "The curation run endpoint returned no data.",
-          "urn:parsecast:problems:curation-run-unavailable"
-        ),
-      };
-    }
-
-    return { data, error: null };
-  }
-
-  async publishAdminCurationPicks(request: {
-    runId: string;
-    picks: AdminCurationPickInput[];
-  }): Promise<ApiResult<AdminCurationPublishResponse>> {
-    const { data, error } = await invokeEdgeFunction<AdminCurationPublishResponse>("admin-curation-publish", {
-      body: {
-        runId: request.runId,
-        picks: request.picks,
-      },
-    });
-
-    if (error) {
-      return {
-        data: null,
-        error: await mapFunctionError(error),
-      };
-    }
-
-    if (!data) {
-      return {
-        data: null,
-        error: mapProblem(
-          500,
-          "Curation publish unavailable",
-          "The curation publish endpoint returned no data.",
-          "urn:parsecast:problems:curation-publish-unavailable"
-        ),
-      };
-    }
-
-    return { data, error: null };
-  }
-
   async getLockdownStatus(): Promise<ApiResult<LockdownStatusResponse>> {
     const { data, error } = await invokeEdgeFunction<LockdownStatusResponse>("lockdown-status");
 
@@ -1506,60 +1428,6 @@ export class AudioService implements IAudioService {
     }
 
     return { data: normalized, error: null };
-  }
-
-  async searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>> {
-    const { data, error } = await invokeEdgeFunction<SearchStoryResponse>("search-story", {
-      body: request,
-    });
-
-    if (error) {
-      return {
-        data: null,
-        error: await mapFunctionError(error),
-      };
-    }
-
-    if (!data) {
-      return {
-        data: null,
-        error: mapProblem(
-          500,
-          "Story search unavailable",
-          "The search endpoint returned no data.",
-          "urn:parsecast:problems:story-search-unavailable"
-        ),
-      };
-    }
-
-    return { data, error: null };
-  }
-
-  async submitStory(request: SubmitStoryRequest): Promise<ApiResult<SubmitStoryResponse>> {
-    const { data, error } = await invokeEdgeFunction<SubmitStoryResponse>("submit-story", {
-      body: request,
-    });
-
-    if (error) {
-      return {
-        data: null,
-        error: await mapFunctionError(error),
-      };
-    }
-
-    if (!data) {
-      return {
-        data: null,
-        error: mapProblem(
-          500,
-          "Story submit unavailable",
-          "The submit endpoint returned no data.",
-          "urn:parsecast:problems:story-submit-unavailable"
-        ),
-      };
-    }
-
-    return { data, error: null };
   }
 
   async requestPlaybackAdDecision(request: PrerollDecisionRequest): Promise<ApiResult<PlaybackAdDecisionResponse>> {
@@ -2665,11 +2533,9 @@ export class ProfileService implements IProfileService {
         resetAt: null,
       },
       libraryItemCount: 0,
-      totalDownloadsBytes: 0,
       preferredVoice: null,
       preferredPlaybackSpeed: 1,
       preferredAudioQuality: "standard",
-      downloadQuotaBytes: 0,
     };
   }
 }
@@ -2777,7 +2643,7 @@ export class LibraryService implements ILibraryService {
 
 export const audioService = new AudioService();
 
-const supportedVoices: VoiceId[] = ["Puck", "Kore", "Lapetus", "Sulafat", "Umbriel"];
+const supportedVoices: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
 
 export function getSupportedVoices(): VoiceId[] {
   return supportedVoices;

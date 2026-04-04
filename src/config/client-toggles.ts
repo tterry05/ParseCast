@@ -1,6 +1,5 @@
 export const CLIENT_CONFIG_KEYS = {
   hotStoriesEnabled: "hot_stories_enabled",
-  storyIntakeSearchEnabled: "story_intake_search_enabled",
   accountTabEnabled: "account_tab_enabled",
   sessionDiagnosticsEnabled: "session_diagnostics_enabled",
   requestedVoiceVariantGenerationEnabled: "requested_voice_variant_generation_enabled",
@@ -11,7 +10,6 @@ export const CLIENT_CONFIG_KEYS = {
 
 export interface ClientConfigToggles {
   hotStoriesEnabled: boolean;
-  storyIntakeSearchEnabled: boolean;
   accountTabEnabled: boolean;
   sessionDiagnosticsEnabled: boolean;
   requestedVoiceVariantGenerationEnabled: boolean;
@@ -22,7 +20,6 @@ export interface ClientConfigToggles {
 
 export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
   hotStoriesEnabled: true,
-  storyIntakeSearchEnabled: true,
   accountTabEnabled: true,
   sessionDiagnosticsEnabled: false,
   requestedVoiceVariantGenerationEnabled: false,
@@ -68,11 +65,6 @@ export function readClientConfigToggles(configMap: ReadonlyMap<string, unknown>)
       configMap,
       CLIENT_CONFIG_KEYS.hotStoriesEnabled,
       DEFAULT_CLIENT_CONFIG_TOGGLES.hotStoriesEnabled
-    ),
-    storyIntakeSearchEnabled: readBooleanConfig(
-      configMap,
-      CLIENT_CONFIG_KEYS.storyIntakeSearchEnabled,
-      DEFAULT_CLIENT_CONFIG_TOGGLES.storyIntakeSearchEnabled
     ),
     accountTabEnabled: readBooleanConfig(
       configMap,

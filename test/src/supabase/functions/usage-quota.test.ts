@@ -1,4 +1,5 @@
 import path from "node:path";
+import { createMockFunction } from "../../test-utils";
 
 interface ProblemDetails {
   type: string;
@@ -39,7 +40,7 @@ interface AuthContextLike {
   isAnonymous: boolean;
   userId: string;
   serviceClient: {
-    rpc: jest.Mock<ReturnType<RpcFunction>, Parameters<RpcFunction>>;
+    rpc: jest.MockedFunction<RpcFunction>;
   };
 }
 
@@ -51,8 +52,8 @@ interface DenoServeShim {
 
 const REQUEST_URL = "https://example.com/functions/v1/usage-quota";
 
-const mockRequireAuthContext = jest.fn<Promise<AuthContextLike | Response>, [Request, string]>();
-const mockRequireAnonymousDeviceId = jest.fn<string | Response, [AuthContextLike]>();
+const mockRequireAuthContext = createMockFunction<(request: Request, requestId: string) => Promise<AuthContextLike | Response>>();
+const mockRequireAnonymousDeviceId = createMockFunction<(authContext: AuthContextLike) => string | Response>();
 
 const globalWithDeno = globalThis as typeof globalThis & { Deno?: DenoServeShim };
 
@@ -78,9 +79,7 @@ function createQuotaRow(
 }
 
 function createAuthContext(params: { isAnonymous: boolean; rpcResult: RpcResult; userId?: string }): AuthContextLike {
-  const rpc = jest
-    .fn<ReturnType<RpcFunction>, Parameters<RpcFunction>>()
-    .mockResolvedValue(params.rpcResult);
+  const rpc = jest.fn<ReturnType<RpcFunction>, Parameters<RpcFunction>>().mockResolvedValue(params.rpcResult);
 
   return {
     isAnonymous: params.isAnonymous,

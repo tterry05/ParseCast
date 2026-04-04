@@ -21,8 +21,7 @@ Anonymous-session-only header:
 
 ## 3) Roles required
 
-- Authenticated user (any valid JWT): `config-client`, `usage-quota`, `search-story`, `submit-story`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `playback-ad-decision`, `playback-ad-event`
-- Authenticated user (any valid JWT): `config-client`, `usage-quota`, `search-story`, `submit-story`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `toggle-episode-like`, `playback-ad-decision`, `playback-ad-event`
+- Authenticated user (any valid JWT): `config-client`, `usage-quota`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `toggle-episode-like`, `playback-ad-decision`, `playback-ad-event`
 - Admin or owner role (`profiles.role`): all `admin-*` endpoints except kill switch
 - Owner role only: `admin-kill-switch-toggle`
 
@@ -42,7 +41,7 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - Headers: `Authorization`
 - Body: none
 - Query params: none
-- What it does: returns public `remote_config` + `feature_flags` merged into a client config payload.
+- What it does: returns the public `remote_config` payload used by the client.
 
 ## `usage-quota`
 
@@ -51,39 +50,6 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - Body: none
 - Query params: none
 - What it does: returns daily usage counters (`usedToday`, `dailyLimit`, `remaining`, `resetAt`) for the caller.
-
-## `search-story`
-
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Body:
-
-```json
-{
-  "query": "Seed",
-  "subreddit": "r/parsecast"
-}
-```
-
-- Query params: none
-- What it does: searches existing cached episodes by title (`query` min length 3), optional exact subreddit filter.
-
-## `submit-story`
-
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Body:
-
-```json
-{
-  "inputText": "https://www.reddit.com/r/parsecast/comments/pc1001/",
-  "inputType": "url"
-}
-```
-
-- Allowed `inputType`: `url`, `title`, `query`, `share`, `clipboard`, `surprise`
-- Query params: none
-- What it does: stores story intake request; normalizes/hash-resolves URL inputs when applicable.
 
 ## `generate-audio`
 
@@ -246,92 +212,9 @@ Rewarded-generation event names are also accepted:
     - `prefer_requested_voice_with_budget_guard`
   - `gemini_text_model` and `gemini_tts_model` are validated against allowlists
 
-## `admin-feature-flag-update`
+## Manual curation endpoints
 
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Role: admin/owner
-- Body:
-
-```json
-{
-  "key": "voice_picker_v2",
-  "enabled": true
-}
-```
-
-- Query params: none
-- What it does: upserts one feature flag and writes an audit log.
-
-## `admin-curation-run-now`
-
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Role: admin/owner
-- Body:
-
-```json
-{
-  "dryRun": false
-}
-```
-
-- Query params: none
-- What it does: starts a manual curation run and returns a `runId` for publishing explicit admin picks.
-- Notes:
-  - Returns `409` if another run is already `running`.
-
-## `admin-curation-publish`
-
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Role: admin/owner
-- Body:
-
-```json
-{
-  "runId": "f74c3b35-fed6-44b8-bbe9-75e8169b4103",
-  "picks": [
-    {
-      "rank": 1,
-      "episodeId": "4d95e17d-4f65-4a6f-b5b4-14fb0e6605ab",
-      "reason": "High signal, strong listener value."
-    },
-    {
-      "rank": 2,
-      "title": "Manual story title",
-      "subreddit": "r/example",
-      "reason": "Important topic this week."
-    },
-    {
-      "rank": 3,
-      "episodeId": "6f8a1188-44cc-4426-8a3f-bf9328af6dfb",
-      "reason": "Great pacing and relevance."
-    },
-    {
-      "rank": 4,
-      "episodeId": "31f45135-6d18-46be-a126-af56e9835d35",
-      "reason": "Community interest remained high."
-    },
-    {
-      "rank": 5,
-      "title": "Another manual story",
-      "subreddit": "r/news",
-      "reason": "Completes a balanced weekly mix."
-    }
-  ]
-}
-```
-
-- Query params: none
-- What it does: validates exactly 5 manual picks, derives metadata from episode IDs when possible, publishes weekly picks, and marks run complete.
-- Notes:
-  - Requires exactly 5 picks.
-  - Ranks must be unique and cover `1..5`.
-  - Each pick requires `reason`.
-  - Each pick requires either:
-    - `episodeId` (title/subreddit can be derived from `episodes`), or
-    - manual `title` + `subreddit`.
+The old manual curation run/publish endpoints were removed from the active deploy set. Hot Stories now ships through the automated pipeline and the admin console no longer exposes curation controls.
 
 ## `admin-voice-policy-update`
 
@@ -418,7 +301,7 @@ Rewarded-generation event names are also accepted:
 - `403`: role not sufficient (admin/owner required)
 - `405`: wrong HTTP method
 - `400`: request validation failed
-- `409`: curation run conflict (`admin-curation-run-now`)
+- `409`: conflict from a guarded admin workflow
 - `500`: internal/server configuration error
 
 ## 6) Quick test flow in Supabase dashboard

@@ -1,6 +1,6 @@
 # Supabase Update Workflow (Migrations, Functions, and Types)
 
-This guide defines the standard ThreadCast workflow for updating Supabase schema and edge runtime safely.
+This guide defines the standard ParseCast workflow for updating Supabase schema and edge runtime safely.
 
 ## Scope
 

@@ -11,6 +11,8 @@ const bannerStyles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 12,
     borderLeftWidth: 4,
+    borderRadius: 12,
+    overflow: "hidden",
   },
   text: {
     fontSize: 14,
@@ -51,7 +53,7 @@ export function Banner({ message, type }: BannerProps): ReactNode {
   ];
 
   return (
-    <View style={containerStyle}>
+    <View accessibilityRole="alert" style={containerStyle}>
       <Text style={textStyle}>{message}</Text>
     </View>
   );

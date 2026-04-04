@@ -83,4 +83,18 @@ describe("captcha.service", () => {
       message: "Verification is temporarily unavailable. Please try again in a moment.",
     });
   });
+
+  it("normalizes base url by prepending https:// if protocol is missing", () => {
+    mockRuntimeConfig({
+      hcaptchaSiteKey: "site-key",
+      hcaptchaBaseUrl: "hcaptcha.com",
+    });
+    const module = loadCaptchaService();
+    const service = new module.CaptchaService();
+
+    expect(service.validateConfig()).toEqual({
+      valid: true,
+      message: null,
+    });
+  });
 });
