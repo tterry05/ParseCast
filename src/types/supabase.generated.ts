@@ -295,59 +295,6 @@ export type Database = {
           },
         ]
       }
-      anonymous_generation_usage_ledger: {
-        Row: {
-          allowed: boolean
-          counted_as_usage: boolean
-          created_at: string
-          daily_limit: number
-          denial_reason: string | null
-          device_id: string
-          id: string
-          is_cache_hit: boolean
-          reddit_url_hash: string
-          remaining: number
-          request_id: string
-          used_today: number
-        }
-        Insert: {
-          allowed: boolean
-          counted_as_usage?: boolean
-          created_at?: string
-          daily_limit: number
-          denial_reason?: string | null
-          device_id: string
-          id?: string
-          is_cache_hit?: boolean
-          reddit_url_hash: string
-          remaining: number
-          request_id: string
-          used_today: number
-        }
-        Update: {
-          allowed?: boolean
-          counted_as_usage?: boolean
-          created_at?: string
-          daily_limit?: number
-          denial_reason?: string | null
-          device_id?: string
-          id?: string
-          is_cache_hit?: boolean
-          reddit_url_hash?: string
-          remaining?: number
-          request_id?: string
-          used_today?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "anonymous_generation_usage_ledger_device_id_fkey"
-            columns: ["device_id"]
-            isOneToOne: false
-            referencedRelation: "anonymous_usage_counters"
-            referencedColumns: ["device_id"]
-          },
-        ]
-      }
       anonymous_usage_counters: {
         Row: {
           ad_reward_chars: number
@@ -547,6 +494,39 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "device_trials_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      episode_likes: {
+        Row: {
+          created_at: string
+          episode_id: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          episode_id: string
+          user_id: string
+        }
+        Update: {
+          created_at?: string
+          episode_id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "episode_likes_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "episode_likes_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -889,59 +869,6 @@ export type Database = {
           },
         ]
       }
-      generation_usage_ledger: {
-        Row: {
-          allowed: boolean
-          counted_as_usage: boolean
-          created_at: string
-          daily_limit: number
-          denial_reason: string | null
-          id: string
-          is_cache_hit: boolean
-          reddit_url_hash: string
-          remaining: number
-          request_id: string
-          used_today: number
-          user_id: string
-        }
-        Insert: {
-          allowed: boolean
-          counted_as_usage?: boolean
-          created_at?: string
-          daily_limit: number
-          denial_reason?: string | null
-          id?: string
-          is_cache_hit?: boolean
-          reddit_url_hash: string
-          remaining: number
-          request_id: string
-          used_today: number
-          user_id: string
-        }
-        Update: {
-          allowed?: boolean
-          counted_as_usage?: boolean
-          created_at?: string
-          daily_limit?: number
-          denial_reason?: string | null
-          id?: string
-          is_cache_hit?: boolean
-          reddit_url_hash?: string
-          remaining?: number
-          request_id?: string
-          used_today?: number
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "generation_usage_ledger_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       hot_story_refresh_events: {
         Row: {
           created_at: string
@@ -1088,48 +1015,6 @@ export type Database = {
           },
         ]
       }
-      listening_sessions: {
-        Row: {
-          completed: boolean
-          duration_seconds: number
-          episode_id: string
-          id: string
-          listened_at: string
-          user_id: string
-        }
-        Insert: {
-          completed?: boolean
-          duration_seconds: number
-          episode_id: string
-          id?: string
-          listened_at?: string
-          user_id: string
-        }
-        Update: {
-          completed?: boolean
-          duration_seconds?: number
-          episode_id?: string
-          id?: string
-          listened_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "listening_sessions_episode_id_fkey"
-            columns: ["episode_id"]
-            isOneToOne: false
-            referencedRelation: "episodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "listening_sessions_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
       playback_ad_events: {
         Row: {
           actor_key: string
@@ -1176,80 +1061,6 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "playback_ad_events_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      playlist_items: {
-        Row: {
-          added_at: string
-          episode_id: string
-          playlist_id: string
-          position: number
-        }
-        Insert: {
-          added_at?: string
-          episode_id: string
-          playlist_id: string
-          position: number
-        }
-        Update: {
-          added_at?: string
-          episode_id?: string
-          playlist_id?: string
-          position?: number
-        }
-        Relationships: [
-          {
-            foreignKeyName: "playlist_items_episode_id_fkey"
-            columns: ["episode_id"]
-            isOneToOne: false
-            referencedRelation: "episodes"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "playlist_items_playlist_id_fkey"
-            columns: ["playlist_id"]
-            isOneToOne: false
-            referencedRelation: "playlists"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      playlists: {
-        Row: {
-          created_at: string
-          description: string | null
-          id: string
-          is_system: boolean
-          name: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          description?: string | null
-          id?: string
-          is_system?: boolean
-          name: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          description?: string | null
-          id?: string
-          is_system?: boolean
-          name?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "playlists_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -1407,53 +1218,6 @@ export type Database = {
         Relationships: [
           {
             foreignKeyName: "rewarded_ad_grants_user_id_fkey"
-            columns: ["user_id"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      story_intake_requests: {
-        Row: {
-          created_at: string
-          id: string
-          input_text: string
-          input_type: string
-          resolution_notes: string | null
-          resolved_reddit_url: string | null
-          resolved_reddit_url_hash: string | null
-          status: string
-          updated_at: string
-          user_id: string
-        }
-        Insert: {
-          created_at?: string
-          id?: string
-          input_text: string
-          input_type: string
-          resolution_notes?: string | null
-          resolved_reddit_url?: string | null
-          resolved_reddit_url_hash?: string | null
-          status?: string
-          updated_at?: string
-          user_id: string
-        }
-        Update: {
-          created_at?: string
-          id?: string
-          input_text?: string
-          input_type?: string
-          resolution_notes?: string | null
-          resolved_reddit_url?: string | null
-          resolved_reddit_url_hash?: string | null
-          status?: string
-          updated_at?: string
-          user_id?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "story_intake_requests_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -1637,10 +1401,6 @@ export type Database = {
         Returns: number
       }
       can_add_to_library: { Args: { p_user_id: string }; Returns: boolean }
-      can_download_episode: {
-        Args: { p_file_size_bytes: number; p_user_id: string }
-        Returns: boolean
-      }
       get_anonymous_generation_char_quota: {
         Args: { p_device_id: string }
         Returns: {
@@ -1652,15 +1412,6 @@ export type Database = {
           total_budget: number
         }[]
       }
-      get_anonymous_generation_quota: {
-        Args: { p_device_id: string }
-        Returns: {
-          daily_limit: number
-          remaining: number
-          reset_at: string
-          used_today: number
-        }[]
-      }
       get_generation_char_quota: {
         Args: { p_user_id: string }
         Returns: {
@@ -1670,15 +1421,6 @@ export type Database = {
           remaining: number
           reset_at: string
           total_budget: number
-        }[]
-      }
-      get_listening_stats: {
-        Args: { p_days?: number; p_user_id: string }
-        Returns: {
-          avg_duration_minutes: number
-          completed_episodes: number
-          total_episodes: number
-          total_minutes: number
         }[]
       }
       hot_stories_refresh_run: {
@@ -1721,23 +1463,6 @@ export type Database = {
           total_budget: number
         }[]
       }
-      reserve_anonymous_generation_quota: {
-        Args: {
-          p_device_id: string
-          p_is_cache_hit: boolean
-          p_reddit_url_hash: string
-          p_request_id: string
-        }
-        Returns: {
-          allowed: boolean
-          counted_as_usage: boolean
-          daily_limit: number
-          denial_reason: string
-          remaining: number
-          reset_at: string
-          used_today: number
-        }[]
-      }
       reserve_generation_char_quota: {
         Args: {
           p_input_chars: number
@@ -1756,23 +1481,6 @@ export type Database = {
           remaining: number
           reset_at: string
           total_budget: number
-        }[]
-      }
-      reserve_generation_quota: {
-        Args: {
-          p_is_cache_hit: boolean
-          p_reddit_url_hash: string
-          p_request_id: string
-          p_user_id: string
-        }
-        Returns: {
-          allowed: boolean
-          counted_as_usage: boolean
-          daily_limit: number
-          denial_reason: string
-          remaining: number
-          reset_at: string
-          used_today: number
         }[]
       }
       reward_generation_char_quota: {

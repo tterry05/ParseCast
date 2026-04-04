@@ -7,7 +7,7 @@
 - Story Type: Final Phase Execution
 - Source Feature: FP-05
 - Status: Ready
-- Depends On: FP-01, FP-02, FP-03, FP-04
+- Depends On: FP-01, FP-02, FP-03, FP-04, FP-07, FP-08, FP-09, FP-10, FP-11, FP-12, FP-13, FP-14, FP-15, FP-16, FP-17, FP-18, FP-19, FP-20
 
 ## User Story
 As a release owner, I want strict TypeScript validation re-run after cleanup work, so that the codebase is compile-safe before final test validation and release sign-off.
@@ -46,7 +46,7 @@ This story verifies technical integrity after all cleanup stories complete. It i
 - Include pass/fail timestamps and final successful run output summary in PR validation notes.
 
 ## Acceptance Criteria
-1. FP-05 does not begin until FP-01, FP-02, FP-03, and FP-04 are complete.
+1. FP-05 does not begin until FP-01 through FP-20 are complete.
 2. `npm run --silent typecheck` completes successfully with exit code 0.
 3. Any fixes made are minimal and directly related to cleanup-induced typing issues.
 4. No `any` is introduced at API/service/store boundaries to bypass errors.
@@ -54,17 +54,14 @@ This story verifies technical integrity after all cleanup stories complete. It i
 6. FP-06 is explicitly unblocked only after FP-05 passes.
 
 ## QA Checklist
-- [ ] Dependency gate verified (FP-01..FP-04 marked complete).
+- [ ] Dependency gate verified (FP-01..FP-20 marked complete).
 - [ ] `npm run --silent typecheck` executed from repository root.
 - [ ] If failures occurred, fixes were applied and command was re-run to green.
 - [ ] Changed files reviewed to confirm no unrelated feature scope creep.
 - [ ] PR notes include final successful command output summary.
 
 ## Dependencies
-- FP-01
-- FP-02
-- FP-03
-- FP-04
+- FP-01 through FP-20
 
 ## Out of Scope
 - Full functional/regression test execution (handled by FP-06).

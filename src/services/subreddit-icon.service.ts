@@ -28,6 +28,9 @@ function sanitizeIconUrl(value: string | null | undefined): string | null {
   return decoded;
 }
 
+const DEFAULT_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36";
+
 export class SubredditIconService {
   private readonly cache = new Map<string, CachedIconEntry>();
 
@@ -43,7 +46,13 @@ export class SubredditIconService {
     }
 
     try {
-      const response = await fetch(`https://www.reddit.com/r/${normalized}/about.json`);
+      const response = await fetch(`https://www.reddit.com/r/${normalized}/about.json`, {
+        headers: {
+          "User-Agent": DEFAULT_USER_AGENT,
+          Accept: "application/json",
+          "Accept-Language": "en-US,en;q=0.9",
+        },
+      });
       if (!response.ok) {
         throw new Error(`Reddit icon request failed with status ${response.status}.`);
       }

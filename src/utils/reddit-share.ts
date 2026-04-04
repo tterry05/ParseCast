@@ -4,10 +4,28 @@ import { normalizeRedditPostId, normalizeSubredditLabel } from "@/src/utils/redd
 const REDDIT_COMMENTS_URL_PATTERN = /https:\/\/www\.reddit\.com\/(?:r\/[a-z0-9_]+\/)?comments\/[a-z0-9]+\/?/i;
 const ESCAPED_REDDIT_COMMENTS_URL_PATTERN =
   /https:\\\/\\\/www\.reddit\.com\\\/(?:r\\\/[a-z0-9_]+\\\/)?comments\\\/[a-z0-9]+\\\/?/i;
-const DEFAULT_USER_AGENT = "ParseCast/1.0";
+const DEFAULT_USER_AGENT =
+  "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
+}
+
+function getBrowserHeaders(userAgent: string, accept: string): Record<string, string> {
+  return {
+    "User-Agent": userAgent,
+    Accept: accept,
+    "Accept-Language": "en-US,en;q=0.9",
+    "Cache-Control": "max-age=0",
+    "Sec-Ch-Ua": '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"',
+    "Sec-Ch-Ua-Mobile": "?0",
+    "Sec-Ch-Ua-Platform": '"Windows"',
+    "Sec-Fetch-Dest": accept.includes("html") ? "document" : "empty",
+    "Sec-Fetch-Mode": accept.includes("html") ? "navigate" : "cors",
+    "Sec-Fetch-Site": "none",
+    "Sec-Fetch-User": accept.includes("html") ? "?1" : "",
+    "Upgrade-Insecure-Requests": accept.includes("html") ? "1" : "",
+  };
 }
 
 function normalizeCanonicalPostUrlCandidate(rawUrl: string): string | null {
@@ -138,10 +156,7 @@ export async function resolveRedditShareUrlToCanonicalPostUrl(
     let response: Response;
     try {
       response = await fetchImpl(infoCandidateUrl, {
-        headers: {
-          Accept: "application/json",
-          "User-Agent": userAgent,
-        },
+        headers: getBrowserHeaders(userAgent, "application/json"),
       });
     } catch {
       continue;
@@ -166,10 +181,7 @@ export async function resolveRedditShareUrlToCanonicalPostUrl(
     let response: Response;
     try {
       response = await fetchImpl(shareCandidateUrl, {
-        headers: {
-          Accept: "text/html",
-          "User-Agent": userAgent,
-        },
+        headers: getBrowserHeaders(userAgent, "text/html"),
       });
     } catch {
       continue;

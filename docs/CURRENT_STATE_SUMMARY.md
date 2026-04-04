@@ -28,9 +28,8 @@ Use this doc when you need the shipped state; treat older specs, backlog docs, a
 ParseCastWeb is the operational admin console.
 
 - Role-gated admin sign-in with a server-verified session cookie.
-- App controls for hot stories visibility, story intake/search intake, account entry points, diagnostics, and banner messaging.
+- App controls for hot stories visibility, account entry points, diagnostics, and banner messaging.
 - Generation policy controls for quota, cache behavior, voice policy, and safety rules.
-- Curation run/publish controls.
 - Emergency generation lockout and audit/snapshot visibility.
 
 ## Backend baseline
@@ -46,7 +45,7 @@ Current backend state is centered on:
 - `rewarded_ad_grants`
 - `remote_config`
 - curation tables for hot stories
-- `story_intake_requests`
+- retired downloads/playlists/search-intake tables removed from active schema
 - admin allowlist/lockdown/audit tables
 - `device_trials`
 - `generation_jobs`
@@ -57,19 +56,17 @@ Current edge surface is focused on generation, entitlement, monetization, admin 
 
 The shipped baseline is effectively the MVP. Remaining work is release hygiene rather than new user-facing scope:
 
-- retire the stale search quota/abuse backend artifacts and any config that only supported the removed search flow
 - keep historical docs out of the way of current-state guidance
 - validate the shipped flow set after cleanup
 
 ## Current status guidance
 
-| Area | Status |
-| --- | --- |
-| Mobile app | Shipped baseline with generation, playback, library, auth, and monetization |
-| Web admin | Current operational admin surface |
-| Retired mobile features | Downloads/playlists and old admin/search plumbing removed |
-| Historical roadmap docs | Archived / non-authoritative |
-| Release work | Cleanup and validation only |
+| Area                    | Status                                                                      |
+| ----------------------- | --------------------------------------------------------------------------- |
+| Mobile app              | Shipped baseline with generation, playback, library, auth, and monetization |
+| Web admin               | Current operational admin surface                                           |
+| Retired mobile features | Downloads/playlists and old admin/search plumbing removed                   |
+| Historical roadmap docs | Archived / non-authoritative                                                |
+| Release work            | Cleanup and validation only                                                 |
 
 For the short release checklist, see `docs/MVP_GAPS.md`.
-

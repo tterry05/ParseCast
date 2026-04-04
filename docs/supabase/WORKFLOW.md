@@ -112,7 +112,7 @@ npm run typecheck
 - Function deploy output has no failures.
 - Generated file does not include accidental prompt text.
 - Typecheck reflects expected baseline.
-- If model controls changed, verify `remote_config` includes `gemini_text_model`, `gemini_tts_model`, and `gemini_model_presets`.
+- If model controls changed, verify `remote_config` includes `gemini_text_model` and `gemini_tts_model`.
 
 ## Common command bundle
 

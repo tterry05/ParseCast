@@ -1,8 +1,8 @@
 On load of the app the hot this week page shows unable to load stories jwt validation failed, if I hit retry button the stories load fine.
 
-Make the like button more obvious that anon users can't like stories and they need to sign up.
+Make the like button more obvious that anon users can't like stories and they need to sign up.  
 
-If I click onto a episode and go into the now playing screen, if I hit the back button the bottom navbar disappears and only the "now playing" overlay at the bottom of the screen is there
+If I click onto a episode and go into the now playing screen, if I hit the back button the bottom navbar disappears and only the "now playing" overlay at the bottom of the screen is there      
 
 Hitting the lay icon on the now playing bottom overlay does not start audio and takes you to screen instead, I want this to start playing the audio and let them keep browsing.
 
@@ -12,7 +12,7 @@ If I play an episode, lots of things are wrong with like the audio state. If I h
 
 I'm not sure if they "plays" for an episode is working right, I've played a few epsiodes and the counter isn't increasing. might be because I was anaon user but I want that to count.
 
-When creating a new account, I didn't get an email, when I hit resend code I get an error.
+When creating a new account, I didn't get an email, when I hit resend code I get an error.      
 profile service resendSIgnupCode.captcha.verify.request.failure
 Object
 context
@@ -37,7 +37,7 @@ C:\Users\tommy\OneDr…ast.service.ts:1610 [ProfileService] resendSignUpCode.cap
 Object
 logProfileService @ C:\Users\tommy\OneDr…ast.service.ts:1610
 ?anon*0* @ C:\Users\tommy\OneDr…ast.service.ts:2331
-C:\Users\tommy\OneDr…ast.service.ts:1610 [ProfileService] resendSignUpCode.request.failure
+C:\Users\tommy\OneDr…ast.service.ts:1610 [ProfileService] resendSignUpCode.request.failure      
 Object
 captchaFailure
 :
