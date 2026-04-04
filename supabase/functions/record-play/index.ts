@@ -8,6 +8,8 @@ import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 interface RecordPlayRequest {
   episode_id?: unknown;
   episodeId?: unknown;
+  request_id?: unknown;
+  requestId?: unknown;
 }
 
 interface EpisodePlayCountRow {
@@ -26,6 +28,24 @@ const FUNCTION_NAME = "record-play";
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const MAX_UPDATE_RETRIES = 6;
+const RECORD_PLAY_REQUEST_PREFIX = "record-play:";
+
+function resolveIdempotencyActor(authContext: { isAnonymous: boolean; anonymousDeviceId: string | null; userId: string }): {
+  actorType: "user" | "anonymous";
+  actorKey: string;
+} {
+  if (authContext.isAnonymous && authContext.anonymousDeviceId) {
+    return {
+      actorType: "anonymous",
+      actorKey: authContext.anonymousDeviceId,
+    };
+  }
+
+  return {
+    actorType: "user",
+    actorKey: authContext.userId,
+  };
+}
 
 function readOptionalString(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -38,6 +58,10 @@ function readOptionalString(value: unknown): string | null {
 
 function resolveEpisodeId(payload: RecordPlayRequest): string | null {
   return readOptionalString(payload.episode_id) ?? readOptionalString(payload.episodeId);
+}
+
+function resolveRequestId(payload: RecordPlayRequest): string | null {
+  return readOptionalString(payload.request_id) ?? readOptionalString(payload.requestId);
 }
 
 initSentry();
@@ -113,6 +137,119 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     );
   }
 
+  const clientRequestId = resolveRequestId(payload);
+  const idempotencyActor = resolveIdempotencyActor(authContext);
+  const idempotencyEventRequestId =
+    clientRequestId ? `${RECORD_PLAY_REQUEST_PREFIX}${clientRequestId}` : null;
+  let idempotencyMarkerCreated = false;
+  let createdPlayCount: number | null = null;
+
+  const releaseIdempotencyMarker = async (): Promise<void> => {
+    if (!idempotencyMarkerCreated || !idempotencyEventRequestId) {
+      return;
+    }
+
+    const { error: releaseError } = await authContext.serviceClient
+      .from("search_request_events")
+      .delete()
+      .eq("actor_type", idempotencyActor.actorType)
+      .eq("actor_key", idempotencyActor.actorKey)
+      .eq("request_id", idempotencyEventRequestId);
+
+    if (releaseError) {
+      logger.warn("record-play-idempotency-release-failed", {
+        actorType: idempotencyActor.actorType,
+        actorKey: idempotencyActor.actorKey,
+        requestId: idempotencyEventRequestId,
+        errorMessage: releaseError.message,
+        errorCode: releaseError.code ?? null,
+      });
+      return;
+    }
+
+    idempotencyMarkerCreated = false;
+  };
+
+  const respondWithReplayState = async (): Promise<Response> => {
+    const { data: replayEpisode, error: replayReadError } = await authContext.serviceClient
+      .from("episodes")
+      .select("id, play_count")
+      .eq("id", episodeId)
+      .limit(1)
+      .maybeSingle<EpisodePlayCountRow>();
+
+    if (replayReadError) {
+      return problem(
+        {
+          type: "urn:parsecast:problems:record-play-failed",
+          title: "Play could not be recorded",
+          status: 500,
+          detail: replayReadError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    if (!replayEpisode) {
+      return problem(
+        {
+          type: "urn:parsecast:problems:episode-not-found",
+          title: "Episode not found",
+          status: 404,
+          detail: "No episode exists for the provided episode_id.",
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    const replayResponse: RecordPlayResponse = {
+      recorded: false,
+      episodeId,
+      playCount: createdPlayCount ?? replayEpisode.play_count,
+      recordedAt: new Date().toISOString(),
+    };
+
+    return json(
+      replayResponse,
+      200,
+      {
+        "x-parsecast-request-id": requestId,
+      },
+      request
+    );
+  };
+
+  if (clientRequestId) {
+    const { error: idempotencyAcquireError } = await authContext.serviceClient
+      .from("search_request_events")
+      .insert({
+        actor_type: idempotencyActor.actorType,
+        actor_key: idempotencyActor.actorKey,
+        request_id: idempotencyEventRequestId,
+      });
+
+    if (idempotencyAcquireError?.code === "23505") {
+      return await respondWithReplayState();
+    }
+
+    if (idempotencyAcquireError) {
+      return problem(
+        {
+          type: "urn:parsecast:problems:record-play-idempotency-lookup-failed",
+          title: "Play could not be recorded",
+          status: 500,
+          detail: idempotencyAcquireError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    idempotencyMarkerCreated = true;
+  }
+
   for (let attempt = 0; attempt < MAX_UPDATE_RETRIES; attempt += 1) {
     const { data: currentEpisode, error: readError } = await authContext.serviceClient
       .from("episodes")
@@ -122,6 +259,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       .maybeSingle<EpisodePlayCountRow>();
 
     if (readError) {
+      await releaseIdempotencyMarker();
       return problem(
         {
           type: "urn:parsecast:problems:record-play-failed",
@@ -135,6 +273,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     }
 
     if (!currentEpisode) {
+      await releaseIdempotencyMarker();
       return problem(
         {
           type: "urn:parsecast:problems:episode-not-found",
@@ -160,6 +299,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       .maybeSingle<EpisodePlayCountRow>();
 
     if (updateError) {
+      await releaseIdempotencyMarker();
       return problem(
         {
           type: "urn:parsecast:problems:record-play-failed",
@@ -179,6 +319,8 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       });
       continue;
     }
+
+    createdPlayCount = updatedEpisode.play_count;
 
     logger.info("play-recorded", {
       episodeId,
@@ -202,6 +344,12 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       },
       request
     );
+  }
+
+  await releaseIdempotencyMarker();
+
+  if (clientRequestId) {
+    return await respondWithReplayState();
   }
 
   return problem(

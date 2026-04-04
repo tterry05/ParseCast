@@ -21,6 +21,9 @@ export interface Episode {
   generationModel: string;
   generationPromptVersion: string;
   createdAt: string;
+  likeCount?: number;
+  playCount?: number;
+  likedByMe?: boolean;
 }
 
 export interface EpisodeSummary {
@@ -37,6 +40,9 @@ export interface EpisodeSummary {
   generationModel: string;
   generationPromptVersion: string;
   createdAt: string;
+  likeCount?: number;
+  playCount?: number;
+  likedByMe?: boolean;
 }
 
 export interface SavedEpisode {

@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Image } from "expo-image";
-import { ActionSheetIOS, ActivityIndicator, Alert, Platform, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { Ionicons, MaterialIcons } from "@expo/vector-icons";
+import { Ionicons } from "@expo/vector-icons";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -43,8 +43,7 @@ export default function PlayerScreen() {
     seekBy,
     setPlaybackSpeed,
     skipNext,
-    skipPrevious,
-    handlePlayerExit
+    skipPrevious
   } = usePlayer();
   
   const [iconUrl, setIconUrl] = useState<string | null>(null);
@@ -90,39 +89,12 @@ export default function PlayerScreen() {
     router.back();
   };
 
-  const handleOptions = () => {
-    if (Platform.OS === "ios") {
-      ActionSheetIOS.showActionSheetWithOptions(
-        {
-          options: ["Cancel", "Share", "Report Issue"],
-          cancelButtonIndex: 0,
-        },
-        (buttonIndex) => {
-          if (buttonIndex === 1) {
-            Alert.alert("Share", "Sharing episode...");
-          } else if (buttonIndex === 2) {
-            Alert.alert("Report Issue", "Issue reported.");
-          }
-        }
-      );
-    } else {
-      Alert.alert("Options", "Select an option", [
-        { text: "Share", onPress: () => Alert.alert("Share", "Sharing episode...") },
-        { text: "Report Issue", onPress: () => Alert.alert("Report Issue", "Issue reported.") },
-        { text: "Cancel", style: "cancel" },
-      ]);
-    }
-  };
-
   return (
     <View style={ui.screen}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
         <Pressable onPress={handleDismissPlayer} style={styles.headerButton}>
           <Ionicons name="chevron-down" size={32} color={palette.textPrimary} />
-        </Pressable>
-        <Pressable onPress={handleOptions} style={styles.headerButton}>
-          <Ionicons name="ellipsis-horizontal" size={24} color={palette.textPrimary} />
         </Pressable>
       </View>
 
@@ -146,9 +118,6 @@ export default function PlayerScreen() {
                 {toSubredditLabel(episode?.subreddit)}
               </Text>
             </View>
-            <Pressable style={styles.heartButton}>
-              <Ionicons name="heart-outline" size={28} color={palette.textPrimary} />
-            </Pressable>
           </View>
           
           {playbackMessage ? <Text style={styles.playbackMessage}>{playbackMessage}</Text> : null}
@@ -219,16 +188,6 @@ export default function PlayerScreen() {
           <Pressable onPress={handleCycleSpeed} style={styles.speedButton}>
             <Text style={styles.speedText}>{playbackSpeed}x</Text>
           </Pressable>
-          
-          <View style={{ flex: 1 }} />
-          
-          <Pressable style={styles.footerIconButton}>
-            <Ionicons name="share-outline" size={22} color={palette.textSecondary} />
-          </Pressable>
-          
-          <Pressable style={styles.footerIconButton}>
-            <Ionicons name="list" size={24} color={palette.textSecondary} />
-          </Pressable>
         </View>
       </ScrollView>
     </View>
@@ -295,9 +254,6 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 18,
       fontWeight: "600",
       color: palette.textSecondary,
-    },
-    heartButton: {
-      padding: spacing.xs,
     },
     playbackMessage: {
       marginTop: spacing.sm,
@@ -407,9 +363,5 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 12,
       fontWeight: "700",
       color: palette.textPrimary,
-    },
-    footerIconButton: {
-      padding: spacing.sm,
-      marginLeft: spacing.xs,
     },
   });

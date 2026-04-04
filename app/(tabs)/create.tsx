@@ -16,13 +16,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlbumCard } from "@/src/components/ui/AlbumCard";
 import { Banner } from "@/src/components/ui/Banner";
-import { SectionHeader } from "@/src/components/ui/SectionHeader";
-import { TrackRow } from "@/src/components/ui/TrackRow";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary, useSaveToLibrary } from "@/src/features/library";
 import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { DEFAULT_CLIENT_CONFIG_TOGGLES, readClientConfigToggles, type ClientConfigToggles } from "@/src/config";
 import { audioService, subredditIconService } from "@/src/services";
 import { showRewardedAd } from "@/src/services/monetization";
 import { useAudioStore, useUserStore, useSystemStore } from "@/src/store";
@@ -66,13 +63,6 @@ function truncateTitle(title: string): string {
   return title.length > 54 ? `${title.slice(0, 53).trimEnd()}…` : title;
 }
 
-function toDurationLabel(seconds: number | null): string {
-  if (!seconds || seconds <= 0) {
-    return "0m";
-  }
-  return `${Math.max(1, Math.round(seconds / 60))}m`;
-}
-
 function trimSubredditLabel(subreddit: string): string {
   if (!subreddit) {
     return "r/unknown";
@@ -96,17 +86,6 @@ function resolveGreetingByLocalHour(date: Date = new Date()): string {
 
 function buildGenerationRewardRequestId(): string {
   return `generation-reward-${Date.now()}-${Math.round(Math.random() * 1000)}`;
-}
-
-function normalizeSearchSubreddit(value: string): string {
-  const trimmed = value.trim();
-  if (trimmed.length === 0) {
-    return "";
-  }
-  if (trimmed.toLowerCase().startsWith("r/")) {
-    return trimmed.slice(2).trim();
-  }
-  return trimmed;
 }
 
 export function shouldRunAutoRefresh(lastAutoRefreshAtMs: number | null, nowMs: number): boolean {
@@ -158,15 +137,9 @@ export default function HomeScreen() {
   const [rewardMessage, setRewardMessage] = useState<string | null>(null);
   const [rewardLoading, setRewardLoading] = useState(false);
   const [podcastUnlockExpiresAtMs, setPodcastUnlockExpiresAtMs] = useState<number | null>(null);
-  const [clientToggles, setClientToggles] = useState<ClientConfigToggles>(DEFAULT_CLIENT_CONFIG_TOGGLES);
   const [generationMode, setGenerationMode] = useState<GenerationMode>("narration");
   const [podcastHostVoice, setPodcastHostVoice] = useState<VoiceId>("Puck");
   const [podcastGuestVoice, setPodcastGuestVoice] = useState<VoiceId>("Kore");
-  const [searchFilters, setSearchFilters] = useState<{ query: string; subreddit: string; sort: "popular" | "trending" }>({
-    query: "",
-    subreddit: "",
-    sort: "popular",
-  });
 
   const lastAutoRefreshAtRef = useRef<number | null>(null);
   const pendingNotificationsRef = useRef<Map<string, JobNotificationTracker>>(new Map());
@@ -194,13 +167,12 @@ export default function HomeScreen() {
   }, []);
 
   const { loading, problem, statusMessage, generate } = useGenerateAudio();
-  const { episodes, loading: libraryLoading, refresh: refreshLibrary } = useLibrary();
+  const { episodes, refresh: refreshLibrary } = useLibrary();
   const { saveCurrentEpisode, isSaving, saveError } = useSaveToLibrary();
 
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
 
-  const recentEpisodes = episodes.slice(0, 10);
   const featuredEpisodes = episodes.slice(0, 5);
   const activeErrorMessage = errorMessage ?? saveError ?? (rewardMessage ? null : problem?.detail ?? null);
   const greetingMessage = resolveGreetingByLocalHour();
@@ -215,6 +187,11 @@ export default function HomeScreen() {
   );
   const isProUser = profile?.planTier === "pro";
   const podcastLocked = generationMode === "podcast" && !isProUser && !podcastUnlockActive;
+  const showLifetimeGenerationQuota =
+    isAnonymous ||
+    ((profile?.trialGenerationsRemaining ?? 0) >= 3 &&
+      (profile?.dailyCount ?? 0) === 0 &&
+      (profile?.dailyCharsUsed ?? 0) === 0);
 
   useEffect(() => {
     if (!problem) {
@@ -237,31 +214,16 @@ export default function HomeScreen() {
 
   const handleGenerationModeSelection = useCallback(
     (nextMode: GenerationMode) => {
+      setGenerationMode(nextMode);
       if (nextMode === "podcast" && !isProUser && !podcastUnlockActive) {
-        setErrorMessage("Podcast Mode requires Premium access. Choose a plan to continue.");
-        openPaywall("home.mode-toggle.podcast");
+        setErrorMessage("Podcast Mode is premium. Watch an ad to unlock one session or upgrade.");
+        openPaywall("create.mode-toggle.podcast");
         return;
       }
-
-      setGenerationMode(nextMode);
       setErrorMessage(null);
     },
     [isProUser, openPaywall, podcastUnlockActive]
   );
-
-  const fetchClientConfig = useCallback(async () => {
-    const result = await audioService.getClientConfig();
-    if (result.error) {
-      return;
-    }
-
-    const configMap = new Map<string, unknown>();
-    for (const entry of result.data.config) {
-      configMap.set(entry.key, entry.value);
-    }
-
-    setClientToggles(readClientConfigToggles(configMap));
-  }, []);
 
   const checkLockdownStatus = useCallback(async () => {
     const result = await audioService.getLockdownStatus();
@@ -289,9 +251,8 @@ export default function HomeScreen() {
 
       lastAutoRefreshAtRef.current = nowMs;
       void refreshLibrary();
-      void fetchClientConfig();
       void checkLockdownStatus();
-    }, [checkLockdownStatus, fetchClientConfig, refreshLibrary])
+    }, [checkLockdownStatus, refreshLibrary])
   );
 
   useEffect(() => {
@@ -363,17 +324,6 @@ export default function HomeScreen() {
       clearInterval(interval);
     };
   }, [refreshLibrary]);
-
-  const handleSearchStories = useCallback(() => {
-    router.push({
-      pathname: "/",
-      params: {
-        query: searchFilters.query.trim(),
-        subreddit: normalizeSearchSubreddit(searchFilters.subreddit),
-        sort: searchFilters.sort,
-      }
-    });
-  }, [searchFilters.query, searchFilters.subreddit, searchFilters.sort]);
 
   const handleWatchRewardAdForCharacters = useCallback(async () => {
     if (!profile || rewardLoading) {
@@ -551,7 +501,7 @@ export default function HomeScreen() {
     }
 
     if (generationMode === "podcast" && podcastLocked) {
-      openPaywall("home.generate.podcast-locked");
+      setErrorMessage("Podcast Mode is locked. Watch an ad or upgrade to continue.");
       return;
     }
 
@@ -579,7 +529,6 @@ export default function HomeScreen() {
     generationMode,
     isGenerationLocked,
     lockdownReason,
-    openPaywall,
     podcastGuestVoice,
     podcastHostVoice,
     podcastLocked,
@@ -630,10 +579,10 @@ export default function HomeScreen() {
 
         <View style={styles.createSection}>
           <Text style={styles.createTitle}>Turn Reddit into audio</Text>
-          <View style={styles.modeToggleRow}>
-            {generationModeOptions.map((option) => {
-              const active = generationMode === option.value;
-              return (
+            <View style={styles.modeToggleRow}>
+              {generationModeOptions.map((option) => {
+                const active = generationMode === option.value;
+                return (
                 <Pressable
                   key={option.value}
                   style={[styles.modeToggleButton, active ? styles.modeToggleButtonActive : null]}
@@ -641,7 +590,10 @@ export default function HomeScreen() {
                     handleGenerationModeSelection(option.value);
                   }}
                 >
-                  <Text style={[styles.modeToggleLabel, active ? styles.modeToggleLabelActive : null]}>{option.label}</Text>
+                  <Text style={[styles.modeToggleLabel, active ? styles.modeToggleLabelActive : null]}>
+                    {option.label}
+                    {option.value === "podcast" ? " • Premium" : ""}
+                  </Text>
                 </Pressable>
               );
             })}
@@ -767,7 +719,9 @@ export default function HomeScreen() {
             <View style={styles.metaRow}>
               <Text style={styles.metaChip}>Voice {voicePreference}</Text>
               <Text style={styles.metaChip}>
-                Chars {profile?.quota.remainingChars ?? 0}/{profile?.quota.totalBudgetChars ?? 20000} left
+                {showLifetimeGenerationQuota
+                  ? "3 lifetime generations"
+                  : `Chars ${profile?.quota.remainingChars ?? 0}/${profile?.quota.totalBudgetChars ?? 20000} left`}
               </Text>
             </View>
 
@@ -799,95 +753,6 @@ export default function HomeScreen() {
             </View>
           ) : null}
         </View>
-
-        {clientToggles.storyIntakeSearchEnabled ? (
-          <View style={styles.searchSection}>
-            <SectionHeader title="Search Stories" />
-            <View style={styles.searchControls}>
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Search by story title"
-                placeholderTextColor={palette.textMuted}
-                value={searchFilters.query}
-                onChangeText={(query) => {
-                  setSearchFilters((current) => ({
-                    ...current,
-                    query,
-                  }));
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <TextInput
-                style={styles.searchInput}
-                placeholder="Subreddit (optional, e.g. r/technology)"
-                placeholderTextColor={palette.textMuted}
-                value={searchFilters.subreddit}
-                onChangeText={(subreddit) => {
-                  setSearchFilters((current) => ({
-                    ...current,
-                    subreddit,
-                  }));
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-              />
-              <View style={styles.sortToggleRow}>
-                <Pressable
-                  style={[
-                    styles.sortToggleButton,
-                    searchFilters.sort === "popular" ? styles.sortToggleButtonActive : null,
-                  ]}
-                  onPress={() => {
-                    setSearchFilters((current) => ({
-                      ...current,
-                      sort: "popular",
-                    }));
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sortToggleLabel,
-                      searchFilters.sort === "popular" ? styles.sortToggleLabelActive : null,
-                    ]}
-                  >
-                    Popular
-                  </Text>
-                </Pressable>
-                <Pressable
-                  style={[
-                    styles.sortToggleButton,
-                    searchFilters.sort === "trending" ? styles.sortToggleButtonActive : null,
-                  ]}
-                  onPress={() => {
-                    setSearchFilters((current) => ({
-                      ...current,
-                      sort: "trending",
-                    }));
-                  }}
-                >
-                  <Text
-                    style={[
-                      styles.sortToggleLabel,
-                      searchFilters.sort === "trending" ? styles.sortToggleLabelActive : null,
-                    ]}
-                  >
-                    Trending
-                  </Text>
-                </Pressable>
-              </View>
-            </View>
-
-            <View style={styles.searchActionRow}>
-              <Pressable
-                style={styles.searchStoriesButton}
-                onPress={handleSearchStories}
-              >
-                <Text style={styles.searchStoriesButtonLabel}>Search</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
 
         {currentEpisode ? (
           <View style={styles.nowPlayingCard}>
@@ -923,30 +788,7 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        <SectionHeader title="Recently Saved" />
-        <View style={styles.block}>
-          {libraryLoading ? (
-            <View style={styles.loadingBlock}>
-              <ActivityIndicator size="small" color={palette.accent} />
-              <Text style={styles.blockHint}>Loading library…</Text>
-            </View>
-          ) : recentEpisodes.length === 0 ? (
-            <Text style={styles.blockHint}>No saved stories yet.</Text>
-          ) : (
-            recentEpisodes.slice(0, 6).map((episode) => (
-              <HomeTrackRow
-                key={episode.id}
-                episode={episode}
-                onPlay={() => {
-                  setCurrentEpisode(episode);
-                  router.push("/player");
-                }}
-              />
-            ))
-          )}
-        </View>
-
-        <SectionHeader title="Featured from your library" />
+        <Text style={styles.inlineSectionTitle}>Featured from your library</Text>
         <ScrollView horizontal contentContainerStyle={styles.horizontalList} showsHorizontalScrollIndicator={false}>
           {featuredEpisodes.length === 0 ? (
             <Text style={styles.blockHint}>Generate and save an episode to build this section.</Text>
@@ -976,39 +818,6 @@ export default function HomeScreen() {
         </View>
       )}
     </View>
-  );
-}
-
-interface HomeTrackRowProps {
-  episode: Episode;
-  onPlay: () => void;
-}
-
-function HomeTrackRow({ episode, onPlay }: HomeTrackRowProps) {
-  const [iconUrl, setIconUrl] = useState<string | undefined>(undefined);
-
-  useFocusEffect(
-    useCallback(() => {
-      let isMounted = true;
-      void subredditIconService.getIconUrl(episode.subreddit).then((url) => {
-        if (isMounted) {
-          setIconUrl(url);
-        }
-      });
-      return () => {
-        isMounted = false;
-      };
-    }, [episode.subreddit])
-  );
-
-  return (
-    <TrackRow
-      title={truncateTitle(episode.title)}
-      subtitle={trimSubredditLabel(episode.subreddit)}
-      duration={toDurationLabel(episode.durationSeconds)}
-      imageUrl={iconUrl}
-      onPress={onPlay}
-    />
   );
 }
 
@@ -1359,6 +1168,13 @@ const createStyles = (palette: AppPalette) =>
       lineHeight: 18,
       marginTop: spacing.xs,
     },
+    inlineSectionTitle: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: "800",
+      marginBottom: spacing.xs,
+      marginTop: spacing.md,
+    },
     errorText: {
       color: palette.danger,
       fontSize: 12,
@@ -1395,71 +1211,6 @@ const createStyles = (palette: AppPalette) =>
       fontWeight: "800",
       textAlign: "center",
       textTransform: "uppercase",
-    },
-    searchSection: {
-      backgroundColor: palette.surface,
-      borderRadius: 16,
-      marginBottom: spacing.md,
-      paddingBottom: spacing.sm,
-      paddingTop: spacing.xs,
-    },
-    searchControls: {
-      gap: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.xs,
-    },
-    searchActionRow: {
-      paddingHorizontal: spacing.md,
-      paddingTop: spacing.sm,
-    },
-    searchStoriesButton: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      justifyContent: "center",
-      minHeight: 40,
-      paddingHorizontal: spacing.md,
-    },
-    searchStoriesButtonLabel: {
-      color: "#000000",
-      fontSize: 12,
-      fontWeight: "800",
-      textTransform: "uppercase",
-    },
-    searchInput: {
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 12,
-      borderWidth: 1,
-      color: palette.textPrimary,
-      fontSize: 14,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.sm,
-    },
-    sortToggleRow: {
-      flexDirection: "row",
-      gap: spacing.xs,
-    },
-    sortToggleButton: {
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    sortToggleButtonActive: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.accent,
-    },
-    sortToggleLabel: {
-      color: palette.textSecondary,
-      fontSize: 13,
-      fontWeight: "700",
-      textTransform: "uppercase",
-    },
-    sortToggleLabelActive: {
-      color: palette.textPrimary,
     },
     nowPlayingCard: {
       alignItems: "center",
@@ -1508,13 +1259,6 @@ const createStyles = (palette: AppPalette) =>
       fontWeight: "800",
       textTransform: "uppercase",
     },
-    block: {
-      backgroundColor: palette.surface,
-      borderRadius: 12,
-      marginBottom: spacing.sm,
-      overflow: "hidden",
-      paddingVertical: spacing.xs,
-    },
     blockHint: {
       color: palette.textSecondary,
       fontSize: 14,
@@ -1526,12 +1270,5 @@ const createStyles = (palette: AppPalette) =>
       minHeight: 164,
       paddingHorizontal: spacing.md,
       paddingVertical: spacing.xs,
-    },
-    loadingBlock: {
-      alignItems: "center",
-      flexDirection: "row",
-      gap: spacing.sm,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
     },
   });

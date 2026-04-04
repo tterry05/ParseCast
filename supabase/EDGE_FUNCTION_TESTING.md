@@ -22,6 +22,7 @@ Anonymous-session-only header:
 ## 3) Roles required
 
 - Authenticated user (any valid JWT): `config-client`, `usage-quota`, `search-story`, `submit-story`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `playback-ad-decision`, `playback-ad-event`
+- Authenticated user (any valid JWT): `config-client`, `usage-quota`, `search-story`, `submit-story`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `toggle-episode-like`, `playback-ad-decision`, `playback-ad-event`
 - Admin or owner role (`profiles.role`): all `admin-*` endpoints except kill switch
 - Owner role only: `admin-kill-switch-toggle`
 
@@ -146,6 +147,26 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - Body: none
 - Query params: none
 - What it does: returns currently published weekly hot story picks.
+
+## `toggle-episode-like`
+
+- Request type: `POST`
+- Headers: `Authorization`, `Content-Type`
+- Body:
+
+```json
+{
+  "episodeId": "4d95e17d-4f65-4a6f-b5b4-14fb0e6605ab"
+}
+```
+
+- Optional body field:
+  - `like: true|false` to force state instead of toggling.
+- Query params: none
+- What it does:
+  - Toggles (or sets) the current user's like for an episode.
+  - Recomputes `episodes.like_count` from `episode_likes`.
+  - Returns `{ episodeId, liked, likeCount, changed, updatedAt }`.
 
 ## `playback-ad-decision`
 

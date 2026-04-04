@@ -25,6 +25,7 @@ import type {
   GenerateAudioInternalRequest,
   GenerateAudioSuccessResponse,
   HotStoriesResponse,
+  HotStoriesRequest,
   LockdownStatusResponse,
   PrerollDecisionRequest,
   ProblemDetails,
@@ -34,6 +35,8 @@ import type {
   SubmitStoryRequest,
   SubmitStoryResponse,
   RecordPlayResponse,
+  ToggleEpisodeLikeRequest,
+  ToggleEpisodeLikeResponse,
   UsageQuotaResponse,
   UserProfile,
   VoiceId,
@@ -298,6 +301,43 @@ function parseGrantRewardedGenerationResponse(payload: unknown): GrantRewardedGe
   };
 }
 
+function parseToggleEpisodeLikeResponse(payload: unknown): ToggleEpisodeLikeResponse | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  const episodeIdCandidate = record.episodeId ?? record.episode_id;
+  const likeCountCandidate = record.likeCount ?? record.like_count;
+  const updatedAtCandidate = record.updatedAt ?? record.updated_at;
+
+  if (typeof episodeIdCandidate !== "string" || episodeIdCandidate.trim().length === 0) {
+    return null;
+  }
+
+  if (typeof record.liked !== "boolean" || typeof record.changed !== "boolean") {
+    return null;
+  }
+
+  const likeCount = parseNonNegativeNumber(likeCountCandidate, Number.NaN);
+  if (!Number.isFinite(likeCount)) {
+    return null;
+  }
+
+  const updatedAt = parseOptionalIsoTimestamp(updatedAtCandidate);
+  if (!updatedAt) {
+    return null;
+  }
+
+  return {
+    episodeId: episodeIdCandidate,
+    liked: record.liked,
+    likeCount,
+    changed: record.changed,
+    updatedAt,
+  };
+}
+
 function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["entitlement"] | null {
   if (!payload || typeof payload !== "object") {
     return null;
@@ -515,14 +555,14 @@ export interface IAudioService {
   submitGenerationJob(request: GenerationJobCreateRequest): Promise<ApiResult<GenerationJobCreateResponse>>;
   listGenerationJobs(request?: GenerationJobListRequest): Promise<ApiResult<GenerationJobListResponse>>;
   getUsageQuota(): Promise<ApiResult<UsageQuotaResponse>>;
-  checkEntitlement(requiredCredits: number): Promise<ApiResult<CheckEntitlementResponse>>;
+  checkEntitlement(requiredCredits: number, requestId?: string): Promise<ApiResult<CheckEntitlementResponse>>;
   grantRewardedGeneration(
     adImpressionId: string,
     adNetwork?: string,
     adUnitId?: string,
     placement?: string
   ): Promise<ApiResult<GrantRewardedGenerationResponse>>;
-  recordPlay(episodeId: string): Promise<ApiResult<RecordPlayResponse>>;
+  recordPlay(episodeId: string, requestId?: string): Promise<ApiResult<RecordPlayResponse>>;
   getClientConfig(): Promise<ApiResult<ClientConfigResponse>>;
   invokeAdminConfigUpdate(request: AdminConfigUpdateRequest): Promise<ApiResult<AdminOperationResponse>>;
   runAdminCurationNow(request: { dryRun: boolean }): Promise<ApiResult<AdminCurationRunNowResponse>>;
@@ -531,7 +571,8 @@ export interface IAudioService {
     picks: AdminCurationPickInput[];
   }): Promise<ApiResult<AdminCurationPublishResponse>>;
   getLockdownStatus(): Promise<ApiResult<LockdownStatusResponse>>;
-  getHotStories(): Promise<ApiResult<HotStoriesResponse>>;
+  getHotStories(request?: HotStoriesRequest): Promise<ApiResult<HotStoriesResponse>>;
+  toggleEpisodeLike(request: ToggleEpisodeLikeRequest): Promise<ApiResult<ToggleEpisodeLikeResponse>>;
   searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>>;
   submitStory(request: SubmitStoryRequest): Promise<ApiResult<SubmitStoryResponse>>;
   requestPlaybackAdDecision(request: PrerollDecisionRequest): Promise<ApiResult<PlaybackAdDecisionResponse>>;
@@ -1133,10 +1174,11 @@ export class AudioService implements IAudioService {
     return { data, error: null };
   }
 
-  async checkEntitlement(requiredCredits: number): Promise<ApiResult<CheckEntitlementResponse>> {
+  async checkEntitlement(requiredCredits: number, requestId?: string): Promise<ApiResult<CheckEntitlementResponse>> {
     const { data, error } = await invokeEdgeFunction<CheckEntitlementResponse>("check-entitlement", {
       body: {
         requiredCredits,
+        ...(requestId ? { requestId } : {}),
       },
     });
 
@@ -1225,10 +1267,11 @@ export class AudioService implements IAudioService {
     return { data: normalized, error: null };
   }
 
-  async recordPlay(episodeId: string): Promise<ApiResult<RecordPlayResponse>> {
+  async recordPlay(episodeId: string, requestId?: string): Promise<ApiResult<RecordPlayResponse>> {
     const { data, error } = await invokeEdgeFunction<RecordPlayResponse>("record-play", {
       body: {
         episodeId,
+        ...(requestId ? { requestId } : {}),
       },
     });
 
@@ -1396,8 +1439,12 @@ export class AudioService implements IAudioService {
     return { data, error: null };
   }
 
-  async getHotStories(): Promise<ApiResult<HotStoriesResponse>> {
-    const { data, error } = await invokeEdgeFunction<HotStoriesResponse>("hot-stories-current");
+  async getHotStories(request?: HotStoriesRequest): Promise<ApiResult<HotStoriesResponse>> {
+    const { data, error } = request
+      ? await invokeEdgeFunction<HotStoriesResponse>("hot-stories-current", {
+          body: request,
+        })
+      : await invokeEdgeFunction<HotStoriesResponse>("hot-stories-current");
 
     if (error) {
       return {
@@ -1419,6 +1466,46 @@ export class AudioService implements IAudioService {
     }
 
     return { data, error: null };
+  }
+
+  async toggleEpisodeLike(request: ToggleEpisodeLikeRequest): Promise<ApiResult<ToggleEpisodeLikeResponse>> {
+    const { data, error } = await invokeEdgeFunction<ToggleEpisodeLikeResponse>("toggle-episode-like", {
+      body: request,
+    });
+
+    if (error) {
+      return {
+        data: null,
+        error: await mapFunctionError(error),
+      };
+    }
+
+    if (!data) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Like toggle unavailable",
+          "The like toggle endpoint returned no data.",
+          "urn:parsecast:problems:toggle-like-unavailable"
+        ),
+      };
+    }
+
+    const normalized = parseToggleEpisodeLikeResponse(data);
+    if (!normalized) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Like toggle invalid",
+          "The like toggle endpoint returned an unexpected payload.",
+          "urn:parsecast:problems:toggle-like-invalid-response"
+        ),
+      };
+    }
+
+    return { data: normalized, error: null };
   }
 
   async searchStory(request: SearchStoryRequest): Promise<ApiResult<SearchStoryResponse>> {

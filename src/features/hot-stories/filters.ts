@@ -1,6 +1,6 @@
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 
-export type HotStoriesSortMode = "popular" | "trending" | "newest";
+export type HotStoriesSortMode = "popular" | "most_liked" | "trending" | "newest";
 export type HotStoriesAgeFilter = "all" | "24h" | "3d" | "7d";
 
 export interface HotStoriesFilterState {
@@ -103,6 +103,22 @@ export function filterHotStoryCards(
     if (filters.sort === "trending") {
       if (right.trendScore !== left.trendScore) {
         return right.trendScore - left.trendScore;
+      }
+      if (right.likeCount !== left.likeCount) {
+        return right.likeCount - left.likeCount;
+      }
+      if (right.cacheHitCount !== left.cacheHitCount) {
+        return right.cacheHitCount - left.cacheHitCount;
+      }
+      return left.rank - right.rank;
+    }
+
+    if (filters.sort === "most_liked") {
+      if (right.likeCount !== left.likeCount) {
+        return right.likeCount - left.likeCount;
+      }
+      if (right.playCount !== left.playCount) {
+        return right.playCount - left.playCount;
       }
       if (right.cacheHitCount !== left.cacheHitCount) {
         return right.cacheHitCount - left.cacheHitCount;

@@ -1,6 +1,19 @@
 import { deriveHotStoriesFacetOptions, filterHotStoryCards, type HotStoriesFilterState } from "@/src/features/hot-stories/filters";
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
+import { useHotStoriesFeed } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
+import { audioService, subredditIconService } from "@/src/services";
+import { act, renderHook, waitFor } from "@testing-library/react-native";
+
+jest.mock("@/src/services", () => ({
+  audioService: {
+    getHotStories: jest.fn(),
+    toggleEpisodeLike: jest.fn(),
+  },
+  subredditIconService: {
+    getIconUrl: jest.fn(),
+  },
+}));
 
 function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
   const baseCard: HotStoryCardModel = {
@@ -10,6 +23,9 @@ function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
     subreddit: "r/test",
     reason: "Trending now",
     cacheHitCount: 10,
+    likeCount: 4,
+    playCount: 12,
+    likedByMe: false,
     trendScore: 10,
     ageHours: 2,
     createdAt: "2026-04-02T12:00:00.000Z",
@@ -128,5 +144,143 @@ describe("hot stories filtering helpers", () => {
     expect(shouldSkipHotStoriesAutoRefetch(staleFetchAt, nowMs)).toBe(false);
     expect(shouldSkipHotStoriesAutoRefetch("not-a-date", nowMs)).toBe(false);
     expect(shouldSkipHotStoriesAutoRefetch(null, nowMs)).toBe(false);
+  });
+});
+
+describe("useHotStoriesFeed cache behavior", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useFakeTimers();
+    jest.setSystemTime(new Date("2026-04-02T12:30:00.000Z"));
+    (subredditIconService.getIconUrl as jest.Mock).mockResolvedValue("https://example.com/icon.png");
+    (audioService.toggleEpisodeLike as jest.Mock).mockResolvedValue({
+      data: {
+        episodeId: "ep1",
+        liked: true,
+        likeCount: 10,
+        changed: true,
+        updatedAt: "2026-04-02T12:30:00.000Z",
+      },
+      error: null,
+    });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
+  });
+
+  it("reuses cached feed within 30 minutes", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue({
+      data: {
+        fetchedAt: "2026-04-02T12:30:00.000Z",
+        totalStories: 1,
+        picks: [
+          {
+            rank: 1,
+            title: "Story",
+            subreddit: "r/test",
+            reason: "Trending now",
+            cacheHitCount: 10,
+            likeCount: 4,
+            playCount: 12,
+            likedByMe: false,
+            trendScore: 10,
+            ageHours: 2,
+            createdAt: "2026-04-02T12:00:00.000Z",
+            durationSeconds: 120,
+            voiceId: "Puck",
+            audioMimeType: "audio/wav",
+            redditUrlHash: "abc123",
+            episodeId: "ep1",
+            redditUrl: "https://www.reddit.com/comments/abc123/",
+            sourceAuthor: "alice",
+            sourcePostId: "abc123",
+            audioUrl: "https://example.com/audio.wav",
+            generationMode: "narration",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            generationModel: "model-a",
+            generationPromptVersion: "v1",
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    await act(async () => {
+      await result.current.refetch("manual");
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe("success");
+    });
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.refetch("manual");
+    });
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
+  });
+
+  it("refreshes after cache TTL expires", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue({
+      data: {
+        fetchedAt: "2026-04-02T12:30:00.000Z",
+        totalStories: 1,
+        picks: [
+          {
+            rank: 1,
+            title: "Story",
+            subreddit: "r/test",
+            reason: "Trending now",
+            cacheHitCount: 10,
+            likeCount: 4,
+            playCount: 12,
+            likedByMe: false,
+            trendScore: 10,
+            ageHours: 2,
+            createdAt: "2026-04-02T12:00:00.000Z",
+            durationSeconds: 120,
+            voiceId: "Puck",
+            audioMimeType: "audio/wav",
+            redditUrlHash: "abc123",
+            episodeId: "ep1",
+            redditUrl: "https://www.reddit.com/comments/abc123/",
+            sourceAuthor: "alice",
+            sourcePostId: "abc123",
+            audioUrl: "https://example.com/audio.wav",
+            generationMode: "narration",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            generationModel: "model-a",
+            generationPromptVersion: "v1",
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "trending",
+        window: "7d",
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.status).toBe("success");
+    });
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
+
+    jest.advanceTimersByTime(30 * 60 * 1000 + 1000);
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "trending",
+        window: "7d",
+      });
+    });
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(2);
   });
 });

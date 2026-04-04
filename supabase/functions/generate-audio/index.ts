@@ -67,7 +67,7 @@ interface ValidatedRedditPayload {
   };
 }
 
-type EntitlementSource = "subscription_credit" | "trial" | "credit";
+type EntitlementSource = "subscription_credit" | "trial" | "credit" | "rewarded_ad";
 type EntitlementDenyReason = "no_trial" | "no_credits" | "not_premium" | "device_trial_exhausted";
 type EntitlementProblemReason = "no_trial" | "no_credits" | "not_premium";
 
@@ -104,17 +104,11 @@ interface UsageQuotaSnapshot {
   resetAt: string;
 }
 
-interface UsageQuotaRpcRow {
-  chars_used_today?: number;
-  usedToday?: number;
-  used_today?: number;
-  char_limit?: number;
-  dailyLimit?: number;
-  daily_limit?: number;
+interface UsageQuotaCounterRow {
+  daily_chars_used?: number;
+  daily_char_limit?: number;
   ad_reward_chars?: number;
-  total_budget?: number;
-  remaining?: number;
-  reset_at?: string;
+  last_reset_at?: string;
 }
 
 type CacheProvenance =
@@ -376,55 +370,30 @@ const UPSTREAM_DIAGNOSTIC_HEADERS = [
   "content-type",
 ] as const;
 
-function normalizeUsageQuotaSnapshot(row: UsageQuotaRpcRow | null): UsageQuotaSnapshot | null {
+function normalizeUsageQuotaSnapshot(row: UsageQuotaCounterRow | null): UsageQuotaSnapshot | null {
   if (!row) {
     return null;
   }
 
-  const charsUsedToday =
-    typeof row.chars_used_today === "number"
-      ? row.chars_used_today
-      : typeof row.usedToday === "number"
-          ? row.usedToday
-          : typeof row.used_today === "number"
-            ? row.used_today
-        : null;
-  const baseCharLimit =
-    typeof row.char_limit === "number"
-        ? row.char_limit
-        : typeof row.dailyLimit === "number"
-          ? row.dailyLimit
-          : typeof row.daily_limit === "number"
-            ? row.daily_limit
-        : null;
-  const adRewardChars =
-    typeof row.ad_reward_chars === "number"
-        ? row.ad_reward_chars
-        : 0;
-  const totalBudgetChars =
-    typeof row.total_budget === "number"
-        ? row.total_budget
-        : baseCharLimit !== null
-          ? Math.max(baseCharLimit + adRewardChars, 0)
-          : null;
-  const remainingChars =
-    typeof row.remaining === "number"
-        ? row.remaining
-        : totalBudgetChars !== null && charsUsedToday !== null
-          ? Math.max(totalBudgetChars - charsUsedToday, 0)
-          : null;
-  const resetAt = row.reset_at;
+  const charsUsedToday = typeof row.daily_chars_used === "number" ? Math.max(row.daily_chars_used, 0) : null;
+  const baseCharLimit = typeof row.daily_char_limit === "number" ? Math.max(row.daily_char_limit, 0) : null;
+  const adRewardChars = typeof row.ad_reward_chars === "number" ? Math.max(row.ad_reward_chars, 0) : 0;
+  const resetAtRaw = row.last_reset_at;
 
   if (
     charsUsedToday === null ||
     baseCharLimit === null ||
-    adRewardChars === null ||
-    totalBudgetChars === null ||
-    remainingChars === null ||
-    typeof resetAt !== "string"
+    typeof resetAtRaw !== "string"
   ) {
     return null;
   }
+
+  const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
+  const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
+  const resetAtMs = Date.parse(resetAtRaw);
+  const resetAt = Number.isFinite(resetAtMs)
+    ? new Date(resetAtMs + (24 * 60 * 60 * 1000)).toISOString()
+    : new Date().toISOString();
 
   return {
     charsUsedToday,
@@ -491,7 +460,7 @@ function normalizeEntitlementCheckResponse(payload: unknown): EntitlementCheckRe
 
   if (payload.allowed) {
     const source = payload.source;
-    if (source !== "subscription_credit" && source !== "trial" && source !== "credit") {
+    if (source !== "subscription_credit" && source !== "trial" && source !== "credit" && source !== "rewarded_ad") {
       return null;
     }
 
@@ -758,11 +727,14 @@ async function readUsageQuotaSnapshot(params: {
       return fallback;
     }
 
-    const { data, error } = await params.authContext.serviceClient.rpc<UsageQuotaRpcRow>("get_anonymous_generation_char_quota", {
-      p_device_id: anonymousDeviceId,
-    });
+    const { data, error } = await params.authContext.serviceClient
+      .from("anonymous_usage_counters")
+      .select("daily_chars_used, daily_char_limit, ad_reward_chars, last_reset_at")
+      .eq("device_id", anonymousDeviceId)
+      .limit(1)
+      .maybeSingle<UsageQuotaCounterRow>();
 
-    if (error || !data) {
+    if (error) {
       params.logger.warn("usage-quota-read-failed", {
         durationMs: elapsedMs(quotaLookupStartedAt),
         isAnonymous: true,
@@ -774,7 +746,7 @@ async function readUsageQuotaSnapshot(params: {
       return fallback;
     }
 
-    const normalized = normalizeUsageQuotaSnapshot(data[0] ?? null);
+    const normalized = normalizeUsageQuotaSnapshot(data ?? null);
     if (!normalized) {
       params.logger.warn("usage-quota-read-empty", {
         durationMs: elapsedMs(quotaLookupStartedAt),
@@ -786,11 +758,14 @@ async function readUsageQuotaSnapshot(params: {
     return normalized;
   }
 
-  const { data, error } = await params.authContext.serviceClient.rpc<UsageQuotaRpcRow>("get_generation_char_quota", {
-    p_user_id: params.authContext.userId,
-  });
+  const { data, error } = await params.authContext.serviceClient
+    .from("profiles")
+    .select("daily_chars_used, daily_char_limit, ad_reward_chars, last_reset_at")
+    .eq("id", params.authContext.userId)
+    .limit(1)
+    .maybeSingle<UsageQuotaCounterRow>();
 
-  if (error || !data) {
+  if (error) {
     params.logger.warn("usage-quota-read-failed", {
       durationMs: elapsedMs(quotaLookupStartedAt),
       isAnonymous: false,
@@ -802,7 +777,7 @@ async function readUsageQuotaSnapshot(params: {
     return fallback;
   }
 
-  const normalized = normalizeUsageQuotaSnapshot(data[0] ?? null);
+  const normalized = normalizeUsageQuotaSnapshot(data ?? null);
   if (!normalized) {
     params.logger.warn("usage-quota-read-empty", {
       durationMs: elapsedMs(quotaLookupStartedAt),

@@ -415,6 +415,36 @@ describe("AudioService edge behavior", () => {
     });
   });
 
+  it("forwards request ids when checking generation entitlement", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        allowed: true,
+        source: "subscription_credit",
+        required_credits: 1,
+        subscription_credits: 4,
+        trial_remaining: 0,
+        credit_balance: 0,
+        rewarded_grant_count: 0,
+        is_premium: false,
+        premium_expires_at: null,
+      },
+      error: null,
+    });
+
+    await service.checkEntitlement(1, "entitlement-req-1");
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "check-entitlement",
+      expect.objectContaining({
+        body: expect.objectContaining({
+          requiredCredits: 1,
+          requestId: "entitlement-req-1",
+        }),
+      })
+    );
+  });
+
   it("grants rewarded generation with ad metadata", async () => {
     const service = new AudioService();
     mockSupabase.functions.invoke.mockResolvedValue({
@@ -540,6 +570,146 @@ describe("AudioService edge behavior", () => {
         recordedAt: "2026-01-05T12:00:00.000Z",
       },
       error: null,
+    });
+  });
+
+  it("forwards request ids when recording plays", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        episodeId: "episode-123",
+        playCount: 18,
+        recordedAt: "2026-01-05T12:00:00.000Z",
+      },
+      error: null,
+    });
+
+    await service.recordPlay("episode-123", "record-play-req-1");
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "record-play",
+      expect.objectContaining({
+        body: {
+          episodeId: "episode-123",
+          requestId: "record-play-req-1",
+        },
+      })
+    );
+  });
+
+  it("gets hot stories without passing undefined body payloads", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        fetchedAt: "2026-01-05T12:00:00.000Z",
+        totalStories: 1,
+        picks: [],
+      },
+      error: null,
+    });
+
+    const result = await service.getHotStories();
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith("hot-stories-current", {
+      headers: {},
+    });
+    expect(result).toEqual({
+      data: {
+        fetchedAt: "2026-01-05T12:00:00.000Z",
+        totalStories: 1,
+        picks: [],
+      },
+      error: null,
+    });
+  });
+
+  it("passes body payload when getting hot stories with filters", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        fetchedAt: "2026-01-05T12:00:00.000Z",
+        totalStories: 0,
+        picks: [],
+      },
+      error: null,
+    });
+
+    await service.getHotStories({
+      sort: "most_liked",
+      window: "7d",
+      limit: 20,
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "hot-stories-current",
+      expect.objectContaining({
+        body: {
+          sort: "most_liked",
+          window: "7d",
+          limit: 20,
+        },
+      })
+    );
+  });
+
+  it("toggles episode likes and maps response payload", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        episode_id: "episode-123",
+        liked: true,
+        like_count: 19,
+        changed: true,
+        updated_at: "2026-01-05T12:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const result = await service.toggleEpisodeLike({
+      episodeId: "episode-123",
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "toggle-episode-like",
+      expect.objectContaining({
+        body: {
+          episodeId: "episode-123",
+        },
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        episodeId: "episode-123",
+        liked: true,
+        likeCount: 19,
+        changed: true,
+        updatedAt: "2026-01-05T12:00:00.000Z",
+      },
+      error: null,
+    });
+  });
+
+  it("returns invalid payload problem when toggle like response is malformed", async () => {
+    const service = new AudioService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        episode_id: "episode-123",
+      },
+      error: null,
+    });
+
+    const result = await service.toggleEpisodeLike({
+      episodeId: "episode-123",
+    });
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 500,
+        title: "Like toggle invalid",
+        detail: "The like toggle endpoint returned an unexpected payload.",
+        type: "urn:parsecast:problems:toggle-like-invalid-response",
+      },
     });
   });
 

@@ -4,14 +4,16 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { filterHotStoryCards, useHotStoriesFeed, type HotStoriesFilterState } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { useAudioStore } from "@/src/store";
+import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { Episode } from "@/src/types";
 
 const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
   { value: "popular", label: "Popular" },
+  { value: "most_liked", label: "Most liked" },
   { value: "trending", label: "Trending" },
   { value: "newest", label: "Newest" },
 ];
@@ -51,9 +53,13 @@ export default function HotStoriesScreen() {
   const styles = useMemo(() => createStyles(palette), [palette]);
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const setQueue = useAudioStore((state) => state.setQueue);
+  const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const profile = useUserStore((state) => state.profile);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const searchParams = useLocalSearchParams<{ query?: string; subreddit?: string; sort?: string }>();
+  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
 
-  const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry } = useHotStoriesFeed();
+  const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry, toggleLike } = useHotStoriesFeed();
   const [filters, setFilters] = useState<HotStoriesFilterState>({
     query: searchParams.query ?? "",
     subreddit: searchParams.subreddit ?? "all",
@@ -61,6 +67,9 @@ export default function HotStoriesScreen() {
     age: "all",
     sort: (searchParams.sort as HotStoriesFilterState["sort"]) ?? "popular",
   });
+  const [searchQueryDraft, setSearchQueryDraft] = useState(searchParams.query ?? "");
+  const [searchSubredditDraft, setSearchSubredditDraft] = useState(searchParams.subreddit ?? "");
+  const [isApplyingSearch, setIsApplyingSearch] = useState(false);
   const [filtersExpanded, setFiltersExpanded] = useState(
     Boolean(searchParams.query || searchParams.subreddit || searchParams.sort)
   );
@@ -73,18 +82,26 @@ export default function HotStoriesScreen() {
         subreddit: searchParams.subreddit ?? current.subreddit,
         sort: (searchParams.sort as HotStoriesFilterState["sort"]) ?? current.sort,
       }));
+      setSearchQueryDraft(searchParams.query ?? "");
+      setSearchSubredditDraft(searchParams.subreddit ?? "");
       setFiltersExpanded(true);
     }
   }, [searchParams.query, searchParams.subreddit, searchParams.sort]);
 
   useEffect(() => {
-    void refetch("mount");
+    void refetch("mount", {
+      sort: filters.sort,
+      window: filters.age,
+    });
   }, [refetch]);
 
   useFocusEffect(
     useCallback(() => {
-      void refetch("focus");
-    }, [refetch])
+      void refetch("focus", {
+        sort: filters.sort,
+        window: filters.age,
+      });
+    }, [filters.age, filters.sort, refetch])
   );
 
   const filteredCards = useMemo(() => filterHotStoryCards(cards, filters), [cards, filters]);
@@ -122,6 +139,42 @@ export default function HotStoriesScreen() {
       age: "all",
       sort: "popular",
     });
+    setSearchQueryDraft("");
+    setSearchSubredditDraft("");
+    void refetch("manual", {
+      sort: "popular",
+      window: "all",
+    });
+  }, [refetch]);
+
+  const handleSearchStories = useCallback(async () => {
+    const normalizedQuery = searchQueryDraft.trim();
+    const normalizedSubreddit = searchSubredditDraft.trim();
+    const nextSubreddit = normalizedSubreddit.length > 0 ? normalizedSubreddit : "all";
+
+    setIsApplyingSearch(true);
+    setFilters((current) => ({
+      ...current,
+      query: normalizedQuery,
+      subreddit: nextSubreddit,
+    }));
+
+    try {
+      await refetch("manual", {
+        sort: filters.sort,
+        window: filters.age,
+      });
+    } finally {
+      setIsApplyingSearch(false);
+    }
+  }, [filters.age, filters.sort, refetch, searchQueryDraft, searchSubredditDraft]);
+
+  const handleAccountPress = useCallback(() => {
+    router.push(accountRoute);
+  }, [accountRoute]);
+
+  const handlePodcastModePress = useCallback(() => {
+    router.push("/(modals)/paywall");
   }, []);
 
   const handlePlayPick = useCallback(
@@ -148,6 +201,9 @@ export default function HotStoriesScreen() {
         generationModel: "hot-stories-feed",
         generationPromptVersion: "hot-stories-feed",
         createdAt: pick.createdAt,
+        likeCount: pick.likeCount,
+        playCount: pick.playCount,
+        likedByMe: pick.likedByMe,
       };
 
       // Set the queue from current filtered cards
@@ -169,6 +225,9 @@ export default function HotStoriesScreen() {
         generationModel: "hot-stories-feed",
         generationPromptVersion: "hot-stories-feed",
         createdAt: p.createdAt,
+        likeCount: p.likeCount,
+        playCount: p.playCount,
+        likedByMe: p.likedByMe,
       })).filter(e => e.audioUrl);
       
       setQueue(queueEpisodes);
@@ -194,16 +253,46 @@ export default function HotStoriesScreen() {
         <Text style={ui.heroTitle}>Hot This Week</Text>
       </View>
 
+      {isAnonymous ? (
+        <View style={styles.authCtaCard}>
+          <Text style={styles.authCtaTitle}>Sign in to sync your library and preferences.</Text>
+          <View style={styles.authCtaActions}>
+            <Pressable style={styles.authCtaPrimaryButton} onPress={handleAccountPress}>
+              <Text style={styles.authCtaPrimaryLabel}>Sign In</Text>
+            </Pressable>
+            <Pressable style={styles.authCtaSecondaryButton} onPress={handleAccountPress}>
+              <Text style={styles.authCtaSecondaryLabel}>Create Account</Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {!isAnonymous && !profile?.isPremium ? (
+        <Pressable style={styles.podcastCtaButton} onPress={handlePodcastModePress}>
+          <Text style={styles.podcastCtaLabel}>Podcast Mode</Text>
+        </Pressable>
+      ) : null}
+
       <View style={styles.searchContainer}>
+        <Text style={styles.searchSectionTitle}>Search stories</Text>
         <TextInput
-          value={filters.query}
-          onChangeText={(value) => updateFilter("query", value)}
+          value={searchQueryDraft}
+          onChangeText={setSearchQueryDraft}
           placeholder="Search stories..."
           placeholderTextColor={palette.textMuted}
           autoCapitalize="none"
           autoCorrect={false}
           style={styles.mainSearchInput}
         />
+        <Pressable
+          style={[styles.searchButton, isApplyingSearch ? styles.searchButtonDisabled : null]}
+          onPress={() => {
+            void handleSearchStories();
+          }}
+          disabled={isApplyingSearch}
+        >
+          <Text style={styles.searchButtonText}>{isApplyingSearch ? "Searching…" : "Search"}</Text>
+        </Pressable>
         
         <View style={styles.compactFilterRow}>
           <Pressable
@@ -219,7 +308,13 @@ export default function HotStoriesScreen() {
             {hotStoriesSortOptions.map((option) => (
               <Pressable
                 key={option.value}
-                onPress={() => updateFilter("sort", option.value)}
+                onPress={() => {
+                  updateFilter("sort", option.value);
+                  void refetch("manual", {
+                    sort: option.value,
+                    window: filters.age,
+                  });
+                }}
                 style={[styles.sortChip, filters.sort === option.value ? styles.sortChipActive : null]}
               >
                 <Text style={[styles.sortChipText, filters.sort === option.value ? styles.sortChipTextActive : null]}>
@@ -234,8 +329,8 @@ export default function HotStoriesScreen() {
           <View style={styles.expandedFilters}>
             <Text style={styles.filterLabel}>Subreddit</Text>
             <TextInput
-              value={filters.subreddit === "all" ? "" : filters.subreddit}
-              onChangeText={(value) => updateFilter("subreddit", value || "all")}
+              value={searchSubredditDraft}
+              onChangeText={setSearchSubredditDraft}
               placeholder="Filter by subreddit (e.g. nosleep)"
               placeholderTextColor={palette.textMuted}
               autoCapitalize="none"
@@ -249,7 +344,13 @@ export default function HotStoriesScreen() {
                 {hotStoriesAgeOptions.map((option) => (
                   <Pressable
                     key={option.value}
-                    onPress={() => updateFilter("age", option.value)}
+                    onPress={() => {
+                      updateFilter("age", option.value);
+                      void refetch("manual", {
+                        sort: filters.sort,
+                        window: option.value,
+                      });
+                    }}
                     style={[styles.ageChip, filters.age === option.value ? styles.ageChipActive : null]}
                   >
                     <Text style={[styles.ageChipText, filters.age === option.value ? styles.ageChipTextActive : null]}>
@@ -305,6 +406,23 @@ export default function HotStoriesScreen() {
               <Text style={styles.pickReason} numberOfLines={2}>
                 {pick.reason}
               </Text>
+              <View style={styles.pickEngagementRow}>
+                <Text style={styles.pickEngagementText}>
+                  {pick.likeCount.toLocaleString()} likes • {pick.playCount.toLocaleString()} plays
+                </Text>
+                {pick.episodeId ? (
+                  <Pressable
+                    style={[styles.likeButton, pick.likedByMe ? styles.likeButtonActive : null]}
+                    onPress={() => {
+                      void toggleLike(pick.episodeId ?? "");
+                    }}
+                  >
+                    <Text style={[styles.likeButtonText, pick.likedByMe ? styles.likeButtonTextActive : null]}>
+                      {pick.likedByMe ? "Liked" : "Like"}
+                    </Text>
+                  </Pressable>
+                ) : null}
+              </View>
             </Pressable>
           ))
         : null}
@@ -357,6 +475,72 @@ const createStyles = (palette: AppPalette) =>
       marginBottom: spacing.lg,
       paddingHorizontal: spacing.sm,
     },
+    authCtaCard: {
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 20,
+      borderWidth: 1,
+      marginBottom: spacing.md,
+      padding: spacing.md,
+    },
+    authCtaTitle: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
+      marginBottom: spacing.sm,
+    },
+    authCtaActions: {
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    authCtaPrimaryButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 12,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+    },
+    authCtaPrimaryLabel: {
+      color: "#000000",
+      fontSize: 13,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
+    authCtaSecondaryButton: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      flex: 1,
+      justifyContent: "center",
+      minHeight: 40,
+      paddingHorizontal: spacing.md,
+    },
+    authCtaSecondaryLabel: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    podcastCtaButton: {
+      alignItems: "center",
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+      borderRadius: 14,
+      borderWidth: 1,
+      justifyContent: "center",
+      marginBottom: spacing.md,
+      minHeight: 44,
+      paddingHorizontal: spacing.md,
+    },
+    podcastCtaLabel: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
     searchContainer: {
       backgroundColor: palette.surface,
       borderColor: palette.border,
@@ -364,6 +548,12 @@ const createStyles = (palette: AppPalette) =>
       borderWidth: 1,
       marginBottom: spacing.lg,
       padding: spacing.md,
+    },
+    searchSectionTitle: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontWeight: "800",
+      marginBottom: spacing.sm,
     },
     mainSearchInput: {
       backgroundColor: palette.surfaceElevated,
@@ -375,6 +565,24 @@ const createStyles = (palette: AppPalette) =>
       minHeight: 50,
       paddingHorizontal: spacing.md,
       marginBottom: spacing.md,
+    },
+    searchButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 12,
+      justifyContent: "center",
+      minHeight: 40,
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.md,
+    },
+    searchButtonDisabled: {
+      opacity: 0.7,
+    },
+    searchButtonText: {
+      color: "#000000",
+      fontSize: 13,
+      fontWeight: "800",
+      textTransform: "uppercase",
     },
     compactFilterRow: {
       alignItems: "center",
@@ -537,6 +745,39 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textSecondary,
       fontSize: 16,
       lineHeight: 24,
+    },
+    pickEngagementRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginTop: spacing.sm,
+    },
+    pickEngagementText: {
+      color: palette.textMuted,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    likeButton: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 30,
+      paddingHorizontal: spacing.sm,
+    },
+    likeButtonActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+    },
+    likeButtonText: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    likeButtonTextActive: {
+      color: palette.textPrimary,
     },
     refreshWarningCard: {
       backgroundColor: palette.surface,

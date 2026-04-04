@@ -24,7 +24,7 @@ export interface ProfileRow {
   credit_balance: number;
   is_premium: boolean;
   premium_expires_at: string | null;
-  rewarded_grant_count?: number | null;
+  rewarded_grant_count: number;
   created_at: string;
   updated_at: string;
 }

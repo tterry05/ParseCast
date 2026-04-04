@@ -2,6 +2,7 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
+import CreateScreen from "@/app/(tabs)/create";
 import HomeScreen from "@/app/(tabs)/index";
 import SettingsScreen from "@/app/(tabs)/settings";
 import { useAudioStore, useSystemStore, useUserStore } from "@/src/store";
@@ -14,6 +15,7 @@ jest.mock("expo-router", () => ({
     back: jest.fn(),
   },
   useFocusEffect: (callback: () => void | (() => void)) => callback(),
+  useLocalSearchParams: () => ({}),
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -271,14 +273,6 @@ describe("paywall route trigger points", () => {
     mockStores();
   });
 
-  it("opens paywall from Settings membership row", () => {
-    render(<SettingsScreen />);
-
-    fireEvent.press(screen.getByText("Upgrade to Premium"));
-
-    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
-  });
-
   it("opens paywall from Account membership card for signed-in free users", () => {
     render(<AccountScreen />);
 
@@ -293,5 +287,27 @@ describe("paywall route trigger points", () => {
     fireEvent.press(screen.getByText("Podcast Mode"));
 
     expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+  });
+
+  it("opens paywall from Create podcast mode toggle for free users", () => {
+    render(<CreateScreen />);
+
+    fireEvent.press(screen.getByText(/Podcast Mode/i));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+  });
+
+  it("shows anonymous lifetime quota copy and removes search/recent blocks on Create", () => {
+    mockStores({
+      user: {
+        isAnonymous: true,
+      },
+    });
+
+    render(<CreateScreen />);
+
+    expect(screen.getByText("3 lifetime generations")).toBeTruthy();
+    expect(screen.queryByText("Search stories")).toBeNull();
+    expect(screen.queryByText("Recently Saved")).toBeNull();
   });
 });

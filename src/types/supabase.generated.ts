@@ -528,6 +528,32 @@ export type Database = {
           },
         ]
       }
+      device_trials: {
+        Row: {
+          created_at: string
+          device_id: string
+          user_id: string | null
+        }
+        Insert: {
+          created_at?: string
+          device_id: string
+          user_id?: string | null
+        }
+        Update: {
+          created_at?: string
+          device_id?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "device_trials_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
       downloaded_episodes: {
         Row: {
           downloaded_at: string
@@ -582,11 +608,17 @@ export type Database = {
           content_fingerprint: string | null
           created_at: string
           duration_seconds: number | null
+          generation_mode: string
           generation_model: string
           generation_prompt_version: string
           id: string
+          is_public: boolean
           last_accessed_at: string
           last_cache_hit_at: string | null
+          like_count: number
+          play_count: number
+          podcast_guest_voice_id: string | null
+          podcast_host_voice_id: string | null
           reddit_url: string
           reddit_url_hash: string
           source_author: string | null
@@ -596,6 +628,7 @@ export type Database = {
           storage_tier: string
           subreddit: string
           title: string
+          user_id: string | null
           variant_generation_reason: string | null
           voice_id: string
         }
@@ -607,11 +640,17 @@ export type Database = {
           content_fingerprint?: string | null
           created_at?: string
           duration_seconds?: number | null
+          generation_mode?: string
           generation_model: string
           generation_prompt_version?: string
           id?: string
+          is_public?: boolean
           last_accessed_at?: string
           last_cache_hit_at?: string | null
+          like_count?: number
+          play_count?: number
+          podcast_guest_voice_id?: string | null
+          podcast_host_voice_id?: string | null
           reddit_url: string
           reddit_url_hash: string
           source_author?: string | null
@@ -621,6 +660,7 @@ export type Database = {
           storage_tier?: string
           subreddit: string
           title: string
+          user_id?: string | null
           variant_generation_reason?: string | null
           voice_id?: string
         }
@@ -632,11 +672,17 @@ export type Database = {
           content_fingerprint?: string | null
           created_at?: string
           duration_seconds?: number | null
+          generation_mode?: string
           generation_model?: string
           generation_prompt_version?: string
           id?: string
+          is_public?: boolean
           last_accessed_at?: string
           last_cache_hit_at?: string | null
+          like_count?: number
+          play_count?: number
+          podcast_guest_voice_id?: string | null
+          podcast_host_voice_id?: string | null
           reddit_url?: string
           reddit_url_hash?: string
           source_author?: string | null
@@ -646,10 +692,19 @@ export type Database = {
           storage_tier?: string
           subreddit?: string
           title?: string
+          user_id?: string | null
           variant_generation_reason?: string | null
           voice_id?: string
         }
-        Relationships: []
+        Relationships: [
+          {
+            foreignKeyName: "episodes_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
       }
       generation_character_usage_ledger: {
         Row: {
@@ -718,8 +773,13 @@ export type Database = {
           cache_provenance: string
           cache_result: string
           created_at: string
+          credits_consumed: number
+          episode_id: string | null
+          estimated_cost_usd: number | null
+          generation_type: string | null
           http_status: number
           id: string
+          is_podcast_mode: boolean
           latency_ms: number
           model_used: string | null
           reddit_url_hash: string
@@ -731,8 +791,13 @@ export type Database = {
           cache_provenance?: string
           cache_result: string
           created_at?: string
+          credits_consumed?: number
+          episode_id?: string | null
+          estimated_cost_usd?: number | null
+          generation_type?: string | null
           http_status: number
           id?: string
+          is_podcast_mode?: boolean
           latency_ms: number
           model_used?: string | null
           reddit_url_hash: string
@@ -744,8 +809,13 @@ export type Database = {
           cache_provenance?: string
           cache_result?: string
           created_at?: string
+          credits_consumed?: number
+          episode_id?: string | null
+          estimated_cost_usd?: number | null
+          generation_type?: string | null
           http_status?: number
           id?: string
+          is_podcast_mode?: boolean
           latency_ms?: number
           model_used?: string | null
           reddit_url_hash?: string
@@ -755,7 +825,108 @@ export type Database = {
         }
         Relationships: [
           {
+            foreignKeyName: "generation_events_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "generation_events_user_id_fkey"
+            columns: ["user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      generation_jobs: {
+        Row: {
+          actor_key: string
+          actor_type: string
+          anonymous_device_id: string | null
+          canonical_url: string
+          completed_at: string | null
+          created_at: string
+          episode_id: string | null
+          error_message: string | null
+          generation_mode: string
+          id: string
+          podcast_guest_voice_id: string | null
+          podcast_host_voice_id: string | null
+          reddit_url_hash: string
+          request_id: string
+          requested_voice_id: string
+          retryable: boolean
+          started_at: string | null
+          status: string
+          trigger_source: string
+          updated_at: string
+          user_id: string | null
+        }
+        Insert: {
+          actor_key: string
+          actor_type?: string
+          anonymous_device_id?: string | null
+          canonical_url: string
+          completed_at?: string | null
+          created_at?: string
+          episode_id?: string | null
+          error_message?: string | null
+          generation_mode?: string
+          id?: string
+          podcast_guest_voice_id?: string | null
+          podcast_host_voice_id?: string | null
+          reddit_url_hash: string
+          request_id: string
+          requested_voice_id: string
+          retryable?: boolean
+          started_at?: string | null
+          status?: string
+          trigger_source?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Update: {
+          actor_key?: string
+          actor_type?: string
+          anonymous_device_id?: string | null
+          canonical_url?: string
+          completed_at?: string | null
+          created_at?: string
+          episode_id?: string | null
+          error_message?: string | null
+          generation_mode?: string
+          id?: string
+          podcast_guest_voice_id?: string | null
+          podcast_host_voice_id?: string | null
+          reddit_url_hash?: string
+          request_id?: string
+          requested_voice_id?: string
+          retryable?: boolean
+          started_at?: string | null
+          status?: string
+          trigger_source?: string
+          updated_at?: string
+          user_id?: string | null
+        }
+        Relationships: [
+          {
+            foreignKeyName: "generation_jobs_anonymous_device_id_fkey"
+            columns: ["anonymous_device_id"]
+            isOneToOne: false
+            referencedRelation: "anonymous_usage_counters"
+            referencedColumns: ["device_id"]
+          },
+          {
+            foreignKeyName: "generation_jobs_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "generation_jobs_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
@@ -1012,7 +1183,7 @@ export type Database = {
           anonymous_device_id: string | null
           created_at: string
           elapsed_ms: number | null
-          episode_id: string
+          episode_id: string | null
           event_name: string
           id: string
           reason: string | null
@@ -1026,7 +1197,7 @@ export type Database = {
           anonymous_device_id?: string | null
           created_at?: string
           elapsed_ms?: number | null
-          episode_id: string
+          episode_id?: string | null
           event_name: string
           id?: string
           reason?: string | null
@@ -1040,7 +1211,7 @@ export type Database = {
           anonymous_device_id?: string | null
           created_at?: string
           elapsed_ms?: number | null
-          episode_id?: string
+          episode_id?: string | null
           event_name?: string
           id?: string
           reason?: string | null
@@ -1137,6 +1308,7 @@ export type Database = {
           ad_reward_counter: number
           ads_impression_count: number
           created_at: string
+          credit_balance: number
           daily_char_limit: number
           daily_chars_used: number
           daily_count: number
@@ -1144,14 +1316,18 @@ export type Database = {
           download_quota_bytes: number
           id: string
           interstitial_counter: number
+          is_premium: boolean
           last_reset_at: string
           library_item_count: number
           plan_tier: string
           preferred_audio_quality: string | null
           preferred_playback_speed: number | null
           preferred_voice: string | null
+          premium_expires_at: string | null
           role: string
+          subscription_credits: number
           total_downloads_bytes: number
+          trial_generations_remaining: number
           updated_at: string
         }
         Insert: {
@@ -1159,6 +1335,7 @@ export type Database = {
           ad_reward_counter?: number
           ads_impression_count?: number
           created_at?: string
+          credit_balance?: number
           daily_char_limit?: number
           daily_chars_used?: number
           daily_count?: number
@@ -1166,14 +1343,18 @@ export type Database = {
           download_quota_bytes?: number
           id: string
           interstitial_counter?: number
+          is_premium?: boolean
           last_reset_at?: string
           library_item_count?: number
           plan_tier?: string
           preferred_audio_quality?: string | null
           preferred_playback_speed?: number | null
           preferred_voice?: string | null
+          premium_expires_at?: string | null
           role?: string
+          subscription_credits?: number
           total_downloads_bytes?: number
+          trial_generations_remaining?: number
           updated_at?: string
         }
         Update: {
@@ -1181,6 +1362,7 @@ export type Database = {
           ad_reward_counter?: number
           ads_impression_count?: number
           created_at?: string
+          credit_balance?: number
           daily_char_limit?: number
           daily_chars_used?: number
           daily_count?: number
@@ -1188,14 +1370,18 @@ export type Database = {
           download_quota_bytes?: number
           id?: string
           interstitial_counter?: number
+          is_premium?: boolean
           last_reset_at?: string
           library_item_count?: number
           plan_tier?: string
           preferred_audio_quality?: string | null
           preferred_playback_speed?: number | null
           preferred_voice?: string | null
+          premium_expires_at?: string | null
           role?: string
+          subscription_credits?: number
           total_downloads_bytes?: number
+          trial_generations_remaining?: number
           updated_at?: string
         }
         Relationships: []
@@ -1241,6 +1427,38 @@ export type Database = {
           {
             foreignKeyName: "remote_config_changed_by_fkey"
             columns: ["changed_by"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      rewarded_ad_grants: {
+        Row: {
+          ad_impression_id: string
+          consumed: boolean
+          granted_at: string
+          id: string
+          user_id: string
+        }
+        Insert: {
+          ad_impression_id: string
+          consumed?: boolean
+          granted_at?: string
+          id?: string
+          user_id: string
+        }
+        Update: {
+          ad_impression_id?: string
+          consumed?: boolean
+          granted_at?: string
+          id?: string
+          user_id?: string
+        }
+        Relationships: [
+          {
+            foreignKeyName: "rewarded_ad_grants_user_id_fkey"
+            columns: ["user_id"]
             isOneToOne: false
             referencedRelation: "profiles"
             referencedColumns: ["id"]

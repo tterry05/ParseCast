@@ -36,6 +36,11 @@ interface PlaybackRequestOptions {
 }
 
 type DelayedAdTrigger = "episode_finished" | "player_exit";
+type PlaybackSnapshot = {
+  episodeId: string;
+  positionMillis: number;
+  capturedAt: number;
+};
 
 function loadExpoAudioModule(): LoadedExpoAudioModule {
   try {
@@ -230,6 +235,8 @@ export function usePlayer(): PlayerState {
   const triggerDelayedAdRef = useRef<(episodeId: string, trigger: DelayedAdTrigger) => Promise<void>>(
     async () => undefined
   );
+  const playbackSnapshotRef = useRef<PlaybackSnapshot | null>(null);
+  const suppressNextProgressResetRef = useRef(false);
   const prerollPolicyRef = useRef<PrerollPolicySnapshot>({
     timeoutMs: clampPrerollTimeout(monetization.adPolicy.prerollTimeoutMs),
   });
@@ -310,7 +317,11 @@ export function usePlayer(): PlayerState {
         adPlaybackMessageEpisodeIdRef.current = null;
         clearPlayer(soundRef, soundStatusSubscriptionRef);
         clearPlayerWithoutSubscription(adSoundRef);
-        setProgress({ positionMillis: 0, durationMillis: 0 });
+        if (!suppressNextProgressResetRef.current) {
+          setProgress({ positionMillis: 0, durationMillis: 0 });
+        } else {
+          suppressNextProgressResetRef.current = false;
+        }
         setStatus("idle");
         setPlaybackMessage(null);
         return;
@@ -370,7 +381,24 @@ export function usePlayer(): PlayerState {
         lastListenTickAtRef.current = null;
         adPlaybackMessageEpisodeIdRef.current = null;
         contentPlaybackEventEpisodeIdRef.current = null;
-        setProgress(mapStatus(player.currentStatus));
+        const initialStatus = mapStatus(player.currentStatus);
+        if (playbackSnapshotRef.current?.episodeId === currentEpisode.id) {
+          const currentTimeSeconds = initialStatus.positionMillis / 1000;
+          const durationSeconds = initialStatus.durationMillis > 0 ? initialStatus.durationMillis / 1000 : player.currentStatus.duration;
+          const maxSeekTime = Number.isFinite(durationSeconds) && durationSeconds > 0
+            ? Math.max(0, durationSeconds - 0.05)
+            : currentTimeSeconds;
+          const requestedSeekTime = Math.min(maxSeekTime, Math.max(0, playbackSnapshotRef.current.positionMillis / 1000));
+          if (Math.abs(requestedSeekTime - currentTimeSeconds) > 0.5) {
+            await player.seekTo(requestedSeekTime);
+          }
+          setProgress({
+            positionMillis: Math.round(requestedSeekTime * 1000),
+            durationMillis: initialStatus.durationMillis,
+          });
+        } else {
+          setProgress(initialStatus);
+        }
         setStatus("paused");
         logger.info("episode.load.success", {
           episodeId: currentEpisode.id,
@@ -399,6 +427,7 @@ export function usePlayer(): PlayerState {
         setStatus("error");
         setAudioError(error instanceof Error ? error.message : "Audio load failed.");
       } finally {
+        playbackSnapshotRef.current = null;
         setLoading(false);
       }
     };
@@ -681,6 +710,14 @@ export function usePlayer(): PlayerState {
     }
 
     const player = soundRef.current;
+    const playerStatus = player?.currentStatus;
+    if (playerStatus?.isLoaded) {
+      playbackSnapshotRef.current = {
+        episodeId,
+        positionMillis: Math.round(playerStatus.currentTime * 1000),
+        capturedAt: Date.now(),
+      };
+    }
     if (player?.currentStatus.isLoaded && player.currentStatus.playing) {
       player.pause();
       if (isMountedRef.current) {
@@ -870,6 +907,11 @@ export function usePlayer(): PlayerState {
     const durationSeconds = currentStatus.duration > 0 ? currentStatus.duration : Number.POSITIVE_INFINITY;
     const next = Math.min(durationSeconds, Math.max(0, currentTimeSeconds + millis / 1000));
 
+    suppressNextProgressResetRef.current = true;
+    setProgress({
+      positionMillis: Math.round(next * 1000),
+      durationMillis: Math.round(durationSeconds * 1000),
+    });
     await soundRef.current.seekTo(next);
   }, []);
 

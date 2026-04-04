@@ -261,6 +261,9 @@ export interface HotStoryItem {
   subreddit: string;
   reason: string;
   cacheHitCount: number;
+  likeCount: number;
+  playCount: number;
+  likedByMe: boolean;
   trendScore: number;
   ageHours: number | null;
   createdAt: string;
@@ -284,6 +287,16 @@ export interface HotStoriesResponse {
   fetchedAt: string;
   totalStories: number;
   picks: HotStoryItem[];
+}
+
+export type HotStoriesSort = "popular" | "most_liked" | "trending" | "newest";
+export type HotStoriesWindow = "all" | "24h" | "3d" | "7d" | "30d";
+
+export interface HotStoriesRequest {
+  sort?: HotStoriesSort;
+  window?: HotStoriesWindow;
+  limit?: number;
+  requestId?: string;
 }
 
 export type SearchSortMode = "best" | "hot";
@@ -370,12 +383,26 @@ export interface GrantRewardedGenerationResponse extends EntitlementSnapshot {
 
 export interface RecordPlayRequest {
   episodeId: string;
+  requestId?: string;
 }
 
 export interface RecordPlayResponse {
   episodeId: string;
   playCount: number;
   recordedAt: string;
+}
+
+export interface ToggleEpisodeLikeRequest {
+  episodeId: string;
+  like?: boolean;
+}
+
+export interface ToggleEpisodeLikeResponse {
+  episodeId: string;
+  liked: boolean;
+  likeCount: number;
+  changed: boolean;
+  updatedAt: string;
 }
 
 export interface SubmitStoryRequest {

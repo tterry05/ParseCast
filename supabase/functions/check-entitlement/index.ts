@@ -6,12 +6,14 @@ import { handleCors, json, problem } from "../_shared/http.ts";
 import { createRequestLogger, elapsedMs } from "../_shared/log.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 
-type EntitlementSource = "subscription_credit" | "trial" | "credit";
+type EntitlementSource = "subscription_credit" | "trial" | "credit" | "rewarded_ad";
 type EntitlementDenyReason = "no_trial" | "no_credits" | "not_premium" | "device_trial_exhausted";
 
 interface CheckEntitlementRequest {
   required_credits?: unknown;
   requiredCredits?: unknown;
+  request_id?: unknown;
+  requestId?: unknown;
   device_id?: unknown;
   deviceId?: unknown;
 }
@@ -28,6 +30,15 @@ interface ProfileEntitlementRow {
 interface DeviceTrialRow {
   device_id: string;
   user_id: string | null;
+}
+
+interface RewardedGrantRow {
+  id: string;
+}
+
+interface IdempotencyLedgerRow {
+  allowed: boolean;
+  denial_reason: string | null;
 }
 
 interface EntitlementAllowedResponse {
@@ -57,6 +68,8 @@ type EntitlementResponse = EntitlementAllowedResponse | EntitlementDeniedRespons
 const FUNCTION_NAME = "check-entitlement";
 const MAX_CONCURRENCY_RETRIES = 8;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+const IDEMPOTENCY_ALLOWED_PREFIX = "allowed:";
+const ENTITLEMENT_LEDGER_REDDIT_URL_HASH = "entitlement-check";
 
 function parseRequiredCredits(value: unknown): 1 | 2 | null {
   if (value === 1 || value === 2) {
@@ -73,6 +86,15 @@ function parseRequiredCredits(value: unknown): 1 | 2 | null {
   return null;
 }
 
+function parseRequestId(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim();
+  return normalized.length > 0 ? normalized : null;
+}
+
 function parseDeviceId(value: unknown): string | null {
   if (typeof value !== "string") {
     return null;
@@ -84,6 +106,14 @@ function parseDeviceId(value: unknown): string | null {
   }
 
   return normalized;
+}
+
+function toDenyReasonFromLedger(value: string | null): EntitlementDenyReason | null {
+  if (value === "no_trial" || value === "no_credits" || value === "not_premium" || value === "device_trial_exhausted") {
+    return value;
+  }
+
+  return null;
 }
 
 function isPremiumActive(profile: ProfileEntitlementRow, nowMs: number): boolean {
@@ -231,6 +261,62 @@ async function ensureProfileExists(
   }
 
   return true;
+}
+
+async function consumeRewardedGrant(
+  authContext: AuthContext,
+  requestId: string,
+  request: Request
+): Promise<boolean | Response> {
+  const { data: grant, error: grantError } = await authContext.serviceClient
+    .from("rewarded_ad_grants")
+    .select("id")
+    .eq("user_id", authContext.userId)
+    .eq("consumed", false)
+    .order("granted_at", { ascending: true })
+    .limit(1)
+    .maybeSingle<RewardedGrantRow>();
+
+  if (grantError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:rewarded-grant-query-failed",
+        title: "Rewarded grant query failed",
+        status: 500,
+        detail: grantError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!grant) {
+    return false;
+  }
+
+  const { data: consumedGrant, error: consumeError } = await authContext.serviceClient
+    .from("rewarded_ad_grants")
+    .update({ consumed: true })
+    .eq("id", grant.id)
+    .eq("consumed", false)
+    .select("id")
+    .limit(1)
+    .maybeSingle<RewardedGrantRow>();
+
+  if (consumeError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:rewarded-grant-consume-failed",
+        title: "Rewarded grant consume failed",
+        status: 500,
+        detail: consumeError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  return Boolean(consumedGrant);
 }
 
 async function tryConsumeSubscriptionCredits(
@@ -409,6 +495,190 @@ async function enforceDeviceTrial(
   return insertedTrial ? "allowed" : "retry";
 }
 
+async function readIdempotentLedgerResult(
+  authContext: AuthContext,
+  requiredCredits: 1 | 2,
+  resolvedRequestId: string,
+  requestId: string,
+  request: Request
+): Promise<EntitlementResponse | Response | null> {
+  if (authContext.isAnonymous) {
+    const anonymousDeviceId = parseDeviceId(authContext.anonymousDeviceId);
+    if (!anonymousDeviceId) {
+      return null;
+    }
+
+    const { data, error } = await authContext.serviceClient
+      .from("anonymous_generation_usage_ledger")
+      .select("allowed, denial_reason")
+      .eq("device_id", anonymousDeviceId)
+      .eq("request_id", resolvedRequestId)
+      .limit(1)
+      .maybeSingle<IdempotencyLedgerRow>();
+
+    if (error) {
+      return problem(
+        {
+          type: "urn:parsecast:problems:idempotency-lookup-failed",
+          title: "Idempotency lookup failed",
+          status: 500,
+          detail: error.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    if (!data) {
+      return null;
+    }
+
+    const fallbackProfile = await loadProfile(authContext, requestId, request);
+    if (fallbackProfile instanceof Response) {
+      return fallbackProfile;
+    }
+
+    if (data.allowed) {
+      const source = data.denial_reason?.startsWith(IDEMPOTENCY_ALLOWED_PREFIX)
+        ? data.denial_reason.slice(IDEMPOTENCY_ALLOWED_PREFIX.length)
+        : null;
+      if (source === "subscription_credit" || source === "trial" || source === "credit" || source === "rewarded_ad") {
+        return toAllowedResponse(fallbackProfile, source, requiredCredits);
+      }
+
+      return toAllowedResponse(fallbackProfile, "trial", requiredCredits);
+    }
+
+    const reason = toDenyReasonFromLedger(data.denial_reason) ?? "no_credits";
+    return toDeniedResponse(fallbackProfile, reason, requiredCredits);
+  }
+
+  const { data, error } = await authContext.serviceClient
+    .from("generation_usage_ledger")
+    .select("allowed, denial_reason")
+    .eq("user_id", authContext.userId)
+    .eq("request_id", resolvedRequestId)
+    .limit(1)
+    .maybeSingle<IdempotencyLedgerRow>();
+
+  if (error) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:idempotency-lookup-failed",
+        title: "Idempotency lookup failed",
+        status: 500,
+        detail: error.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!data) {
+    return null;
+  }
+
+  const fallbackProfile = await loadProfile(authContext, requestId, request);
+  if (fallbackProfile instanceof Response) {
+    return fallbackProfile;
+  }
+
+  if (data.allowed) {
+    const source = data.denial_reason?.startsWith(IDEMPOTENCY_ALLOWED_PREFIX)
+      ? data.denial_reason.slice(IDEMPOTENCY_ALLOWED_PREFIX.length)
+      : null;
+    if (source === "subscription_credit" || source === "trial" || source === "credit" || source === "rewarded_ad") {
+      return toAllowedResponse(fallbackProfile, source, requiredCredits);
+    }
+
+    return toAllowedResponse(fallbackProfile, "credit", requiredCredits);
+  }
+
+  const reason = toDenyReasonFromLedger(data.denial_reason) ?? "no_credits";
+  return toDeniedResponse(fallbackProfile, reason, requiredCredits);
+}
+
+async function writeIdempotentLedgerResult(params: {
+  authContext: AuthContext;
+  requestId: string;
+  resolvedRequestId: string;
+  requiredCredits: 1 | 2;
+  result: EntitlementResponse;
+  redditUrlHash: string;
+  request: Request;
+}): Promise<Response | null> {
+  const denialReason = params.result.allowed
+    ? `${IDEMPOTENCY_ALLOWED_PREFIX}${params.result.source}`
+    : params.result.reason;
+
+  if (params.authContext.isAnonymous) {
+    const anonymousDeviceId = parseDeviceId(params.authContext.anonymousDeviceId);
+    if (!anonymousDeviceId) {
+      return null;
+    }
+
+    const { error } = await params.authContext.serviceClient
+      .from("anonymous_generation_usage_ledger")
+      .insert({
+        device_id: anonymousDeviceId,
+        request_id: params.resolvedRequestId,
+        reddit_url_hash: params.redditUrlHash,
+        is_cache_hit: false,
+        counted_as_usage: params.result.allowed,
+        allowed: params.result.allowed,
+        used_today: 0,
+        daily_limit: params.requiredCredits,
+        remaining: 0,
+        denial_reason: denialReason,
+      });
+
+    if (!error || error.code === "23505") {
+      return null;
+    }
+
+    return problem(
+      {
+        type: "urn:parsecast:problems:idempotency-write-failed",
+        title: "Idempotency write failed",
+        status: 500,
+        detail: error.message,
+        instance: `urn:parsecast:req:${params.requestId}`,
+      },
+      params.request
+    );
+  }
+
+  const { error } = await params.authContext.serviceClient
+    .from("generation_usage_ledger")
+    .insert({
+      user_id: params.authContext.userId,
+      request_id: params.resolvedRequestId,
+      reddit_url_hash: params.redditUrlHash,
+      is_cache_hit: false,
+      counted_as_usage: params.result.allowed,
+      allowed: params.result.allowed,
+      used_today: 0,
+      daily_limit: params.requiredCredits,
+      remaining: 0,
+      denial_reason: denialReason,
+    });
+
+  if (!error || error.code === "23505") {
+    return null;
+  }
+
+  return problem(
+    {
+      type: "urn:parsecast:problems:idempotency-write-failed",
+      title: "Idempotency write failed",
+      status: 500,
+      detail: error.message,
+      instance: `urn:parsecast:req:${params.requestId}`,
+    },
+    params.request
+  );
+}
+
 initSentry();
 
 serveWithSentry(FUNCTION_NAME, async (request) => {
@@ -474,7 +744,46 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     );
   }
 
+  const resolvedRequestId = parseRequestId(payload.request_id ?? payload.requestId) ?? requestId;
   const deviceId = parseDeviceId(payload.device_id ?? payload.deviceId ?? authContext.anonymousDeviceId);
+
+  const priorResult = await readIdempotentLedgerResult(
+    authContext,
+    requiredCredits,
+    resolvedRequestId,
+    requestId,
+    request
+  );
+  if (priorResult instanceof Response) {
+    return priorResult;
+  }
+
+  if (priorResult) {
+    logger.info("entitlement-idempotent-replay", {
+      requestId: resolvedRequestId,
+      allowed: priorResult.allowed,
+      source: priorResult.allowed ? priorResult.source : null,
+      reason: priorResult.allowed ? null : priorResult.reason,
+    });
+    return json(priorResult, 200, { "x-parsecast-request-id": requestId }, request);
+  }
+
+  const finalizeResult = async (result: EntitlementResponse): Promise<Response> => {
+    const ledgerWrite = await writeIdempotentLedgerResult({
+      authContext,
+      requestId,
+      resolvedRequestId,
+      requiredCredits,
+      result,
+      redditUrlHash: ENTITLEMENT_LEDGER_REDDIT_URL_HASH,
+      request,
+    });
+    if (ledgerWrite instanceof Response) {
+      return ledgerWrite;
+    }
+
+    return json(result, 200, { "x-parsecast-request-id": requestId }, request);
+  };
 
   for (let attempt = 0; attempt < MAX_CONCURRENCY_RETRIES; attempt += 1) {
     const profileResult = await loadProfile(authContext, requestId, request);
@@ -509,7 +818,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
           attempt,
           durationMs: elapsedMs(startedAt),
         });
-        return json(response, 200, { "x-parsecast-request-id": requestId }, request);
+        return await finalizeResult(response);
       }
 
       logger.info("entitlement-subscription-credit-retry", { attempt });
@@ -519,7 +828,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     if (profile.trial_generations_remaining > 0) {
       if (!deviceId) {
         const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits);
-        return json(denied, 200, { "x-parsecast-request-id": requestId }, request);
+        return await finalizeResult(denied);
       }
 
       const deviceGate = await enforceDeviceTrial(authContext, deviceId, requestId, request);
@@ -535,7 +844,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
           attempt,
           durationMs: elapsedMs(startedAt),
         });
-        return json(denied, 200, { "x-parsecast-request-id": requestId }, request);
+        return await finalizeResult(denied);
       }
 
       if (deviceGate === "retry") {
@@ -560,11 +869,31 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
           attempt,
           durationMs: elapsedMs(startedAt),
         });
-        return json(response, 200, { "x-parsecast-request-id": requestId }, request);
+        return await finalizeResult(response);
       }
 
       logger.info("entitlement-trial-retry", { attempt });
       continue;
+    }
+
+    const rewardedGrantConsumed = await consumeRewardedGrant(authContext, requestId, request);
+    if (rewardedGrantConsumed instanceof Response) {
+      return rewardedGrantConsumed;
+    }
+
+    if (rewardedGrantConsumed) {
+      const refreshedProfile = await loadProfile(authContext, requestId, request);
+      if (refreshedProfile instanceof Response) {
+        return refreshedProfile;
+      }
+      const response = toAllowedResponse(refreshedProfile, "rewarded_ad", requiredCredits);
+      logger.info("entitlement-allowed", {
+        source: "rewarded_ad",
+        requiredCredits,
+        attempt,
+        durationMs: elapsedMs(startedAt),
+      });
+      return await finalizeResult(response);
     }
 
     if (profile.credit_balance >= requiredCredits) {
@@ -585,7 +914,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
           attempt,
           durationMs: elapsedMs(startedAt),
         });
-        return json(response, 200, { "x-parsecast-request-id": requestId }, request);
+        return await finalizeResult(response);
       }
 
       logger.info("entitlement-credit-retry", { attempt });
@@ -594,7 +923,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
 
     if (requiredCredits === 2 && !isPremiumActive(profile, nowMs)) {
       const denied = toDeniedResponse(profile, "not_premium", requiredCredits);
-      return json(denied, 200, { "x-parsecast-request-id": requestId }, request);
+      return await finalizeResult(denied);
     }
 
     const denied = toDeniedResponse(profile, resolveDenyReason(profile, requiredCredits, nowMs), requiredCredits);
@@ -604,7 +933,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       attempt,
       durationMs: elapsedMs(startedAt),
     });
-    return json(denied, 200, { "x-parsecast-request-id": requestId }, request);
+    return await finalizeResult(denied);
   }
 
   const finalProfile = await loadProfile(authContext, requestId, request);
@@ -621,5 +950,5 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     retries: MAX_CONCURRENCY_RETRIES,
     requiredCredits,
   });
-  return json(denied, 200, { "x-parsecast-request-id": requestId }, request);
+  return await finalizeResult(denied);
 });
