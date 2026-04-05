@@ -17,8 +17,10 @@ As a developer, I want a simplified generation pipeline contained in a single ed
 - Remove old, complex generation logic and redundant functions.
 
 ## Acceptance Criteria
-- [ ] Generation is handled by a single, consolidated edge function.
-- [ ] The entire process (Gemini -> TTS -> DB Update) completes reliably.
+- [x] Generation is handled by a single, consolidated edge function.
+- [x] The entire process (Gemini -> TTS -> DB Update) completes reliably.
 
 ## Live Session Logs
-- (Pending)
+- Completed: `generation-jobs` now executes generation by calling the reusable `generate-audio` handler directly in-process (no cross-edge HTTP hop), preserving the queue lifecycle in a single orchestrator path.
+- Completed: Removed redundant `user_library` upsert in `generation-jobs` because `generate-audio` already owns that post-processing step, preventing duplicate writes from flipping successful jobs to failed.
+- Completed: Added regression assertions for the consolidated handler wiring and guarded `generate-audio` runtime registration to `import.meta.main` for safe handler reuse.

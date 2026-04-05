@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -11,7 +11,7 @@ import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
-import type { Episode } from "@/src/types";
+import type { Episode, GenerationJobListItem } from "@/src/types";
 import type { DownloadedEpisode, PlaylistWithItems } from "@/src/types/downloads";
 import type { UserProfile } from "@/src/types/profile";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -34,6 +34,28 @@ function trimSubredditLabel(subreddit: string): string {
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
 }
 
+function pendingStatusLabel(status: GenerationJobListItem["status"]): string {
+  if (status === "in_progress") {
+    return "In progress";
+  }
+
+  return "Pending";
+}
+
+function pendingSourceLabel(canonicalUrl: string): string {
+  try {
+    const parsed = new URL(canonicalUrl);
+    const subredditMatch = parsed.pathname.match(/\/r\/([^/]+)/i);
+    if (subredditMatch?.[1]) {
+      return `r/${subredditMatch[1]}`;
+    }
+
+    return parsed.hostname.replace(/^www\./i, "");
+  } catch {
+    return "Reddit";
+  }
+}
+
 function hasPlaylistEntitlement(profile: UserProfile | null, isAnonymous: boolean): boolean {
   if (!profile || isAnonymous) {
     return false;
@@ -51,6 +73,7 @@ const LIBRARY_ROW_HIT_SLOP = 8;
 const LIBRARY_PLAY_BUTTON_HIT_SLOP = 12;
 const LIBRARY_PLAY_BUTTON_SIZE = 48;
 const LIBRARY_PLAY_ICON_SIZE = 24;
+const LIBRARY_QUEUE_AUTO_REFRESH_MS = 10_000;
 
 function navigateWithLogging(route: LibraryRoute, source: string): void {
   logger.debug("navigation.tap", {
@@ -69,6 +92,7 @@ export default function LibraryScreen() {
   const {
     loading: episodesLoading,
     episodes,
+    pendingGenerations,
     errorMessage: episodesErrorMessage,
     refresh: refreshEpisodes,
     removeEpisode,
@@ -127,6 +151,21 @@ export default function LibraryScreen() {
       void refreshDownloads();
     }, [refreshDownloads, refreshEpisodes, refreshPlaylists])
   );
+  const hasPendingGenerations = pendingGenerations.length > 0;
+
+  useEffect(() => {
+    if (activeTab !== "episodes" || isAnonymous || !hasPendingGenerations) {
+      return;
+    }
+
+    const interval = setInterval(() => {
+      void refreshEpisodes();
+    }, LIBRARY_QUEUE_AUTO_REFRESH_MS);
+
+    return () => {
+      clearInterval(interval);
+    };
+  }, [activeTab, hasPendingGenerations, isAnonymous, refreshEpisodes]);
 
   const emptyTitle = isAnonymous ? "Sign in to use your saved library" : "No saved stories yet";
   const emptySubtitle = isAnonymous
@@ -443,7 +482,7 @@ export default function LibraryScreen() {
       </View>
 
       {activeTab === "episodes" ? (
-        episodesLoading && episodes.length === 0 ? (
+        episodesLoading && episodes.length === 0 && !hasPendingGenerations ? (
           <View style={styles.centerContainer}>
             <ActivityIndicator size="large" color={palette.accent} />
           </View>
@@ -454,21 +493,28 @@ export default function LibraryScreen() {
               paddingBottom: insets.bottom + 146,
               paddingTop: spacing.xs,
             }}
+            ListHeaderComponent={
+              hasPendingGenerations ? (
+                <PendingGenerationQueue jobs={pendingGenerations} styles={styles} />
+              ) : null
+            }
             ListEmptyComponent={
-              <View style={styles.emptyContainer}>
-                <Text style={styles.emptyTitle}>{emptyTitle}</Text>
-                <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
-                {isAnonymous && !readOnlyModeEnabled ? (
-                  <Pressable
-                    style={styles.signInButton}
-                    onPress={() => {
-                      navigateWithLogging(accountRoute, "library.empty-account-cta");
-                    }}
-                  >
-                    <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
-                  </Pressable>
-                ) : null}
-              </View>
+              hasPendingGenerations ? null : (
+                <View style={styles.emptyContainer}>
+                  <Text style={styles.emptyTitle}>{emptyTitle}</Text>
+                  <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
+                  {isAnonymous && !readOnlyModeEnabled ? (
+                    <Pressable
+                      style={styles.signInButton}
+                      onPress={() => {
+                        navigateWithLogging(accountRoute, "library.empty-account-cta");
+                      }}
+                    >
+                      <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
+                    </Pressable>
+                  ) : null}
+                </View>
+              )
             }
             renderItem={({ item }) => (
               <LibraryTrackRow
@@ -828,6 +874,34 @@ function LibraryTrackRow({ episode, isActive, onPlay, onLongPressRemove, onOpenA
   );
 }
 
+interface PendingGenerationQueueProps {
+  jobs: GenerationJobListItem[];
+  styles: ReturnType<typeof createStyles>;
+}
+
+function PendingGenerationQueue({ jobs, styles }: PendingGenerationQueueProps) {
+  return (
+    <View style={styles.pendingQueueContainer}>
+      <Text style={styles.pendingQueueTitle}>Generation queue</Text>
+      <Text style={styles.pendingQueueHint}>Auto-refreshing every 10s while generation completes.</Text>
+      {jobs.map((job) => (
+        <View key={job.id} style={styles.pendingQueueItem}>
+          <View style={styles.pendingQueueItemHeader}>
+            <Text style={styles.pendingQueueStatus}>{pendingStatusLabel(job.status)}</Text>
+            <Text style={styles.pendingQueueMode}>{job.generationMode === "podcast" ? "Podcast" : "Narration"}</Text>
+          </View>
+          <Text style={styles.pendingQueueSource} numberOfLines={1}>
+            {pendingSourceLabel(job.canonicalUrl)}
+          </Text>
+          <Text style={styles.pendingQueueUrl} numberOfLines={2}>
+            {job.canonicalUrl}
+          </Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
 const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
     screen: {
@@ -874,6 +948,58 @@ const createStyles = (palette: AppPalette) =>
     },
     tabButtonTextActive: {
       color: palette.textPrimary,
+    },
+    pendingQueueContainer: {
+      gap: spacing.xs,
+      paddingHorizontal: spacing.md,
+      paddingTop: spacing.xs,
+    },
+    pendingQueueTitle: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      letterSpacing: 0.4,
+      textTransform: "uppercase",
+    },
+    pendingQueueHint: {
+      color: palette.textMuted,
+      fontSize: 12,
+    },
+    pendingQueueItem: {
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      gap: spacing.xxs,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    pendingQueueItemHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    pendingQueueStatus: {
+      color: palette.accent,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    pendingQueueMode: {
+      color: palette.textMuted,
+      fontSize: 12,
+      fontWeight: "600",
+      textTransform: "uppercase",
+    },
+    pendingQueueSource: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
+    },
+    pendingQueueUrl: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      lineHeight: 18,
     },
     centerContainer: {
       alignItems: "center",

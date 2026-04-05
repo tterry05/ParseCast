@@ -5,6 +5,7 @@ import { Alert, type AlertButton } from "react-native";
 import HomeScreen from "@/app/(tabs)/index";
 import LibraryScreen from "@/app/(tabs)/library";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
+import { useHotStoriesFeed, type HotStoryCardModel, type UseHotStoriesFeedResult } from "@/src/features/hot-stories";
 import { audioService } from "@/src/services";
 import { useAppStore, useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
@@ -46,6 +47,7 @@ jest.mock("@/src/features/generation", () => ({
 jest.mock("@/src/features/library", () => ({
   useLibrary: () => ({
     episodes: [],
+    pendingGenerations: [],
     loading: false,
     errorMessage: null,
     refresh: jest.fn(async () => undefined),
@@ -71,6 +73,11 @@ jest.mock("@/src/features/library", () => ({
 
 jest.mock("@/src/features/downloads", () => ({
   useDownloads: jest.fn(),
+}));
+
+jest.mock("@/src/features/hot-stories", () => ({
+  filterHotStoryCards: (cards: readonly unknown[]) => [...cards],
+  useHotStoriesFeed: jest.fn(),
 }));
 
 jest.mock("@/src/services", () => {
@@ -165,6 +172,7 @@ const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioSt
 const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
 const mockUseAppStore = useAppStore as jest.MockedFunction<typeof useAppStore> & { getState: () => AppStore };
 const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
+const mockUseHotStoriesFeed = useHotStoriesFeed as jest.MockedFunction<typeof useHotStoriesFeed>;
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 const originalDev = (globalThis as DevGlobal).__DEV__;
 
@@ -268,12 +276,58 @@ function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsSta
   };
 }
 
+const hotStoryCardFixture: HotStoryCardModel = {
+  key: "1-ep1",
+  rank: 1,
+  title: "Story",
+  subreddit: "r/test",
+  reason: "Trending now",
+  cacheHitCount: 1,
+  likeCount: 4,
+  playCount: 12,
+  likedByMe: false,
+  trendScore: 10,
+  ageHours: 2,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  durationSeconds: 120,
+  voiceId: "Puck",
+  audioMimeType: "audio/wav",
+  redditUrlHash: "abc123",
+  episodeId: "ep1",
+  redditUrl: "https://www.reddit.com/comments/abc123/",
+  sourceAuthor: "alice",
+  sourcePostId: "abc123",
+  iconUrl: "https://example.com/icon.png",
+  audioUrl: "https://example.com/audio.wav",
+  generationMode: "narration",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+};
+
+function createHotStoriesState(overrides?: Partial<UseHotStoriesFeedResult>): UseHotStoriesFeedResult {
+  return {
+    status: "success",
+    feed: null,
+    cards: [hotStoryCardFixture],
+    error: null,
+    errorMessage: null,
+    isFetching: false,
+    hasPicks: true,
+    lastSuccessfulFetchAt: "2026-01-01T00:00:00.000Z",
+    refetch: async () => undefined,
+    retry: async () => undefined,
+    toggleLike: jest.fn(async () => null),
+    ...overrides,
+  };
+}
+
 describe("Auth CTA navigation flows", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setDevFlag(true);
     mockStores();
     mockUseDownloads.mockReturnValue(createDownloadsState());
+    mockUseHotStoriesFeed.mockReturnValue(createHotStoriesState());
   });
 
   afterAll(() => {
@@ -298,48 +352,10 @@ describe("Auth CTA navigation flows", () => {
   });
 
   it("shows sign-in prompt when anon user taps Like and opens account from prompt", async () => {
-    (audioService.getHotStories as jest.Mock).mockResolvedValue({
-      error: null,
-      data: {
-        fetchedAt: "2026-01-01T00:00:00.000Z",
-        totalStories: 1,
-        picks: [
-          {
-            rank: 1,
-            title: "Story",
-            subreddit: "r/test",
-            reason: "Trending now",
-            cacheHitCount: 10,
-            likeCount: 4,
-            playCount: 12,
-            likedByMe: false,
-            trendScore: 10,
-            ageHours: 2,
-            createdAt: "2026-01-01T00:00:00.000Z",
-            durationSeconds: 120,
-            voiceId: "Puck",
-            audioMimeType: "audio/wav",
-            redditUrlHash: "abc123",
-            episodeId: "ep1",
-            redditUrl: "https://www.reddit.com/comments/abc123/",
-            sourceAuthor: "alice",
-            sourcePostId: "abc123",
-            audioUrl: "https://example.com/audio.wav",
-            generationMode: "narration",
-            podcastHostVoiceId: null,
-            podcastGuestVoiceId: null,
-            generationModel: "model-a",
-            generationPromptVersion: "v1",
-          },
-        ],
-      },
-    });
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    const cacheBypassNow = Date.now() + 31 * 60 * 1000;
-    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(cacheBypassNow);
 
     render(<HomeScreen />);
-    fireEvent.press(await screen.findByText(/^\s*Like\s*$/));
+    fireEvent.press(await screen.findByText(/^\s*Sign in to like\s*$/i));
 
     expect(alertSpy).toHaveBeenLastCalledWith(
       "Sign in to like stories",
@@ -357,49 +373,10 @@ describe("Auth CTA navigation flows", () => {
     expect(audioService.toggleEpisodeLike).not.toHaveBeenCalled();
 
     alertSpy.mockRestore();
-    nowSpy.mockRestore();
   });
 
   it("shows sign-in prompt when anon user taps Download and opens account from prompt", async () => {
-    (audioService.getHotStories as jest.Mock).mockResolvedValue({
-      error: null,
-      data: {
-        fetchedAt: "2026-01-01T00:00:00.000Z",
-        totalStories: 1,
-        picks: [
-          {
-            rank: 1,
-            title: "Story",
-            subreddit: "r/test",
-            reason: "Trending now",
-            cacheHitCount: 10,
-            likeCount: 4,
-            playCount: 12,
-            likedByMe: false,
-            trendScore: 10,
-            ageHours: 2,
-            createdAt: "2026-01-01T00:00:00.000Z",
-            durationSeconds: 120,
-            voiceId: "Puck",
-            audioMimeType: "audio/wav",
-            redditUrlHash: "abc123",
-            episodeId: "ep1",
-            redditUrl: "https://www.reddit.com/comments/abc123/",
-            sourceAuthor: "alice",
-            sourcePostId: "abc123",
-            audioUrl: "https://example.com/audio.wav",
-            generationMode: "narration",
-            podcastHostVoiceId: null,
-            podcastGuestVoiceId: null,
-            generationModel: "model-a",
-            generationPromptVersion: "v1",
-          },
-        ],
-      },
-    });
     const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    const cacheBypassNow = Date.now() + 31 * 60 * 1000;
-    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(cacheBypassNow);
 
     render(<HomeScreen />);
     fireEvent.press(await screen.findByText(/^\s*Download\s*$/));
@@ -419,7 +396,6 @@ describe("Auth CTA navigation flows", () => {
     expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/account");
 
     alertSpy.mockRestore();
-    nowSpy.mockRestore();
   });
 
   it("does not render Home Podcast Mode header CTA", () => {

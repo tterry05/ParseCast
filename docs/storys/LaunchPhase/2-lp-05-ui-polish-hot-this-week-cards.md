@@ -5,7 +5,7 @@
 - Epic: UI/UX Polish
 - Priority: 2
 - Story Type: Launch Execution
-- Status: Ready
+- Status: Done
 - Depends On: none
 
 ## User Story
@@ -16,9 +16,9 @@ As a user browsing Hot this week, I want episode cards to be clean and concise, 
 - Ensure the episode card only displays: title, icon, number in list, likes count, plays count, like button, and download button.
 
 ## Acceptance Criteria
-- [ ] Hot this week episode cards do not display the "rising in the feed..." text.
-- [ ] Hot this week episode cards only show the specified elements.
-- [ ] Layout remains visually balanced after removing the text.
+- [x] Hot this week episode cards do not display the "rising in the feed..." text.
+- [x] Hot this week episode cards only show the specified elements.
+- [x] Layout remains visually balanced after removing the text.
 
 ## Live Session Logs
-- (Pending)
+- (Done) Removed reason/subreddit/voice/duration/download-progress text from Hot This Week episode cards so cards now show only icon, rank, title, likes/plays, and like/download controls; added regression coverage in `test/src/app/hot-this-week-card-polish.test.tsx`.

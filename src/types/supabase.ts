@@ -63,7 +63,7 @@ export interface GenerationJobRow {
   podcast_host_voice_id: string | null;
   podcast_guest_voice_id: string | null;
   trigger_source: "home" | "search";
-  status: "queued" | "running" | "succeeded" | "failed";
+  status: "pending" | "in_progress" | "succeeded" | "failed";
   episode_id: string | null;
   error_message: string | null;
   retryable: boolean;

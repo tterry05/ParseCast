@@ -111,13 +111,13 @@ export function useGenerateAudio(): GenerationState {
           mode: result.data.job.generationMode,
           voiceId: result.data.job.requestedVoiceId,
         });
-        logger.info("generation.job.queued", {
+        logger.info("generation.job.pending", {
           requestId: request.requestId ?? null,
           jobId: result.data.job.id,
           mode: result.data.job.generationMode,
         });
         setStatus("idle");
-        setStatusMessage("Queued successfully. We'll notify you when it is ready in Library.");
+        setStatusMessage("Submitted successfully. Track progress in Library.");
         return true;
       } catch (error) {
         logger.error("generation.result.exception", error, {

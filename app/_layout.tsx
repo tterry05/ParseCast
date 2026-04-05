@@ -55,8 +55,8 @@ function RootLayoutNav() {
                   <Stack.Screen
                     name="(modals)/paywall"
                     options={{
-                      title: "Premium",
-                      presentation: "formSheet",
+                      headerShown: false,
+                      presentation: "fullScreenModal",
                     }}
                   />
                   <Stack.Screen

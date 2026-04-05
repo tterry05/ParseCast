@@ -13,6 +13,10 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import {
+  getGenerationTierCount,
+  isPremiumSubscriptionPackage,
+} from "@/src/features/monetization/paywall-package-filter";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ProfileService } from "@/src/services";
 import {
@@ -33,54 +37,6 @@ const PREMIUM_ENTITLEMENT_IDS = ["pro_access", "premium"];
 
 function resolveRevenueCatPlatform(): "ios" | "android" {
   return Platform.OS === "ios" ? "ios" : "android";
-}
-
-function normalizePackageIdentifier(value: string): string {
-  return value.trim().toLowerCase();
-}
-
-function isPremiumPackage(packageItem: RevenueCatOfferingPackage): boolean {
-  const packageId = normalizePackageIdentifier(packageItem.packageIdentifier);
-  const productId = normalizePackageIdentifier(packageItem.productIdentifier);
-  const title = packageItem.revenueCatPackage.product.title.toLowerCase();
-  const description = packageItem.revenueCatPackage.product.description.toLowerCase();
-  const combined = `${packageId} ${productId} ${title} ${description}`;
-
-  if (combined.includes("credit")) {
-    return false;
-  }
-
-  const hasPremiumKeyword =
-    combined.includes("premium") ||
-    combined.includes("pro") ||
-    combined.includes("subscription") ||
-    combined.includes("monthly");
-  if (hasPremiumKeyword) {
-    return true;
-  }
-
-  return true;
-}
-
-function getGenerationTierCount(packageItem: RevenueCatOfferingPackage): number | null {
-  const fields = [
-    packageItem.packageIdentifier,
-    packageItem.productIdentifier,
-    packageItem.revenueCatPackage.product.title,
-    packageItem.revenueCatPackage.product.description,
-  ];
-
-  for (const field of fields) {
-    const lower = field.toLowerCase();
-    if (lower.includes("100")) {
-      return 100;
-    }
-    if (lower.includes("25")) {
-      return 25;
-    }
-  }
-
-  return null;
 }
 
 function isPurchaseCancelled(error: unknown): boolean {
@@ -128,7 +84,7 @@ export default function PaywallModalScreen() {
 
   const packages = offering?.packages ?? [];
   const premiumPackages = useMemo(
-    () => packages.filter((pkg) => isPremiumPackage(pkg)),
+    () => packages.filter((pkg) => isPremiumSubscriptionPackage(pkg)),
     [packages]
   );
   const premiumTierPackages = useMemo(() => {
@@ -208,7 +164,10 @@ export default function PaywallModalScreen() {
       }
       const nextOffering = await revenueCatService.getCurrentOffering();
       setOffering(nextOffering);
-      if (nextOffering.packages.length === 0) {
+      const availablePremiumPackages = nextOffering.packages.filter((pkg) =>
+        isPremiumSubscriptionPackage(pkg)
+      );
+      if (availablePremiumPackages.length === 0) {
         setErrorMessage("No purchase options are currently available. Please try again shortly.");
       }
     } catch (error) {
@@ -273,7 +232,7 @@ export default function PaywallModalScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Premium", presentation: "formSheet" }} />
+      <Stack.Screen options={{ headerShown: false, presentation: "fullScreenModal" }} />
       <ScrollView
         style={ui.screen}
         contentContainerStyle={[

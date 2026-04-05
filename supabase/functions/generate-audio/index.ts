@@ -23,6 +23,7 @@ import {
   resolveGeminiTtsModel,
 } from "../_shared/gemini-models.ts";
 import { formatGeminiHttpFailure } from "../_shared/gemini-http.ts";
+import { z } from "npm:zod@3.24.1";
 
 interface GenerateAudioRequest {
   reddit?: {
@@ -1539,19 +1540,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
 }
 
-function readOptionalString(record: Record<string, unknown>, key: string): string | null {
-  const value = record[key];
+function trimOptionalString(value: string | undefined): string | null {
   if (typeof value !== "string") {
     return null;
   }
 
   const trimmed = value.trim();
   return trimmed.length > 0 ? trimmed : null;
-}
-
-function readOptionalBoolean(record: Record<string, unknown>, key: string): boolean | null {
-  const value = record[key];
-  return typeof value === "boolean" ? value : null;
 }
 
 function normalizeSubredditLabel(raw: string | null): string | null {
@@ -1605,17 +1600,75 @@ function hasInvalidSupportedVoiceInput(value: unknown, parsedVoiceId: SupportedV
   return trimmed.length > 0 && parsedVoiceId === null;
 }
 
-const VALID_MEDIA_TYPES = new Set<ValidatedRedditPayload["mediaHints"]["mediaType"]>([
+const REDDIT_MEDIA_TYPES = [
   "self",
   "image",
   "video",
   "link",
   "gallery",
   "unknown",
-]);
+] as const;
 
-function hasOwn(record: Record<string, unknown>, key: string): boolean {
-  return Object.prototype.hasOwnProperty.call(record, key);
+const redditPayloadSchema = z.object({
+  canonicalUrl: z.string().trim().min(1),
+  title: z.string().trim().min(1),
+  body: z.string().trim().min(1),
+  author: z.string().optional(),
+  subreddit: z.string().optional(),
+  sourcePostId: z.string().optional(),
+  mediaHints: z.object({
+    mediaType: z.enum(REDDIT_MEDIA_TYPES).optional(),
+    hasMedia: z.boolean().optional(),
+    hasImage: z.boolean().optional(),
+    hasVideo: z.boolean().optional(),
+    isNsfw: z.boolean().optional(),
+    domain: z.string().optional(),
+    outboundUrl: z.string().optional(),
+  }).optional(),
+});
+
+function formatRedditPayloadIssue(issue: z.ZodIssue | undefined): string {
+  if (!issue) {
+    return "reddit payload is invalid.";
+  }
+
+  const path = issue.path.join(".");
+  switch (path) {
+    case "":
+      return "reddit payload object is required.";
+    case "canonicalUrl":
+      return "reddit.canonicalUrl is required and must be a non-empty string.";
+    case "title":
+      return "reddit.title is required and must be a non-empty string.";
+    case "body":
+      return "reddit.body is required and must be a non-empty string.";
+    case "author":
+      return "reddit.author must be a string when provided.";
+    case "subreddit":
+      return "reddit.subreddit must be a string when provided.";
+    case "sourcePostId":
+      return "reddit.sourcePostId must be a string when provided.";
+    case "mediaHints":
+      return "reddit.mediaHints must be an object when provided.";
+    case "mediaHints.mediaType":
+      return issue.code === "invalid_type"
+        ? "reddit.mediaHints.mediaType must be a string when provided."
+        : "reddit.mediaHints.mediaType must be one of self, image, video, link, gallery, unknown.";
+    case "mediaHints.hasImage":
+      return "reddit.mediaHints.hasImage must be boolean when provided.";
+    case "mediaHints.hasVideo":
+      return "reddit.mediaHints.hasVideo must be boolean when provided.";
+    case "mediaHints.hasMedia":
+      return "reddit.mediaHints.hasMedia must be boolean when provided.";
+    case "mediaHints.isNsfw":
+      return "reddit.mediaHints.isNsfw must be boolean when provided.";
+    case "mediaHints.domain":
+      return "reddit.mediaHints.domain must be a string when provided.";
+    case "mediaHints.outboundUrl":
+      return "reddit.mediaHints.outboundUrl must be a string when provided.";
+    default:
+      return issue.message || "reddit payload is invalid.";
+  }
 }
 
 function invalidPayload(requestId: string, detail: string): { data: null; response: Response } {
@@ -1636,15 +1689,14 @@ async function validateRedditPayload(
   requestId: string,
   logger: RequestLogger
 ): Promise<{ data: ValidatedRedditPayload | null; response: Response | null }> {
-  if (!isRecord(redditCandidate)) {
-    return invalidPayload(requestId, "reddit payload object is required.");
+  const parsedPayload = redditPayloadSchema.safeParse(redditCandidate);
+  if (!parsedPayload.success) {
+    return invalidPayload(requestId, formatRedditPayloadIssue(parsedPayload.error.issues[0]));
   }
 
-  const canonicalUrlRaw = redditCandidate.canonicalUrl;
-  if (typeof canonicalUrlRaw !== "string" || canonicalUrlRaw.trim().length === 0) {
-    return invalidPayload(requestId, "reddit.canonicalUrl is required and must be a non-empty string.");
-  }
-  const canonicalUrlInput = canonicalUrlRaw.trim();
+  const redditPayload = parsedPayload.data;
+
+  const canonicalUrlInput = redditPayload.canonicalUrl;
 
   let normalizedCanonical: NormalizedRedditUrl;
   try {
@@ -1667,87 +1719,30 @@ async function validateRedditPayload(
     }
   }
 
-  const titleRaw = redditCandidate.title;
-  if (typeof titleRaw !== "string" || titleRaw.trim().length === 0) {
-    return invalidPayload(requestId, "reddit.title is required and must be a non-empty string.");
-  }
-  const title = titleRaw.trim();
-
-  const bodyRaw = redditCandidate.body;
-  if (typeof bodyRaw !== "string" || bodyRaw.trim().length === 0) {
-    return invalidPayload(requestId, "reddit.body is required and must be a non-empty string.");
-  }
-  const body = bodyRaw.trim();
-
-  if (hasOwn(redditCandidate, "author") && typeof redditCandidate.author !== "string") {
-    return invalidPayload(requestId, "reddit.author must be a string when provided.");
-  }
-  const author = readOptionalString(redditCandidate, "author") ?? "unknown";
-
-  if (hasOwn(redditCandidate, "subreddit") && typeof redditCandidate.subreddit !== "string") {
-    return invalidPayload(requestId, "reddit.subreddit must be a string when provided.");
-  }
-  const rawSubreddit = readOptionalString(redditCandidate, "subreddit");
+  const title = redditPayload.title;
+  const body = redditPayload.body;
+  const author = trimOptionalString(redditPayload.author) ?? "unknown";
+  const rawSubreddit = trimOptionalString(redditPayload.subreddit);
   const requestedSubreddit = normalizeSubredditLabel(rawSubreddit);
   if (rawSubreddit && !requestedSubreddit) {
     return invalidPayload(requestId, "reddit.subreddit must match r/{name} with 2-32 alphanumeric or underscore chars.");
   }
 
-  if (hasOwn(redditCandidate, "sourcePostId") && typeof redditCandidate.sourcePostId !== "string") {
-    return invalidPayload(requestId, "reddit.sourcePostId must be a string when provided.");
-  }
-  const rawSourcePostId = readOptionalString(redditCandidate, "sourcePostId");
+  const rawSourcePostId = trimOptionalString(redditPayload.sourcePostId);
   const sourcePostId = normalizeSourcePostId(rawSourcePostId);
   if (rawSourcePostId && !sourcePostId) {
     return invalidPayload(requestId, "reddit.sourcePostId must be a valid Reddit post id (e.g. abc123).");
   }
 
   const resolvedSubreddit = requestedSubreddit ?? normalizedCanonical.subreddit ?? "r/unknown";
-
-  const mediaHintsCandidate = redditCandidate.mediaHints;
-  if (hasOwn(redditCandidate, "mediaHints") && !isRecord(mediaHintsCandidate)) {
-    return invalidPayload(requestId, "reddit.mediaHints must be an object when provided.");
-  }
-  const mediaHintsRecord: Record<string, unknown> = isRecord(mediaHintsCandidate) ? mediaHintsCandidate : {};
-
-  if (hasOwn(mediaHintsRecord, "mediaType") && typeof mediaHintsRecord.mediaType !== "string") {
-    return invalidPayload(requestId, "reddit.mediaHints.mediaType must be a string when provided.");
-  }
-  const mediaTypeCandidate = readOptionalString(mediaHintsRecord, "mediaType");
-  const mediaType =
-    mediaTypeCandidate && VALID_MEDIA_TYPES.has(mediaTypeCandidate as ValidatedRedditPayload["mediaHints"]["mediaType"])
-      ? (mediaTypeCandidate as ValidatedRedditPayload["mediaHints"]["mediaType"])
-      : "unknown";
-  if (mediaTypeCandidate && mediaType === "unknown" && mediaTypeCandidate !== "unknown") {
-    return invalidPayload(requestId, "reddit.mediaHints.mediaType must be one of self, image, video, link, gallery, unknown.");
-  }
-
-  if (hasOwn(mediaHintsRecord, "hasImage") && typeof mediaHintsRecord.hasImage !== "boolean") {
-    return invalidPayload(requestId, "reddit.mediaHints.hasImage must be boolean when provided.");
-  }
-  if (hasOwn(mediaHintsRecord, "hasVideo") && typeof mediaHintsRecord.hasVideo !== "boolean") {
-    return invalidPayload(requestId, "reddit.mediaHints.hasVideo must be boolean when provided.");
-  }
-  if (hasOwn(mediaHintsRecord, "hasMedia") && typeof mediaHintsRecord.hasMedia !== "boolean") {
-    return invalidPayload(requestId, "reddit.mediaHints.hasMedia must be boolean when provided.");
-  }
-  if (hasOwn(mediaHintsRecord, "isNsfw") && typeof mediaHintsRecord.isNsfw !== "boolean") {
-    return invalidPayload(requestId, "reddit.mediaHints.isNsfw must be boolean when provided.");
-  }
-  if (hasOwn(mediaHintsRecord, "domain") && typeof mediaHintsRecord.domain !== "string") {
-    return invalidPayload(requestId, "reddit.mediaHints.domain must be a string when provided.");
-  }
-  if (hasOwn(mediaHintsRecord, "outboundUrl") && typeof mediaHintsRecord.outboundUrl !== "string") {
-    return invalidPayload(requestId, "reddit.mediaHints.outboundUrl must be a string when provided.");
-  }
-
-  const hasImage = readOptionalBoolean(mediaHintsRecord, "hasImage") ?? false;
-  const hasVideo = readOptionalBoolean(mediaHintsRecord, "hasVideo") ?? false;
-  const hasMedia =
-    readOptionalBoolean(mediaHintsRecord, "hasMedia") ?? (hasImage || hasVideo || mediaType !== "unknown");
-  const isNsfw = readOptionalBoolean(mediaHintsRecord, "isNsfw") ?? false;
-  const domain = readOptionalString(mediaHintsRecord, "domain");
-  const outboundUrl = readOptionalString(mediaHintsRecord, "outboundUrl");
+  const mediaHints = redditPayload.mediaHints;
+  const mediaType = mediaHints?.mediaType ?? "unknown";
+  const hasImage = mediaHints?.hasImage ?? false;
+  const hasVideo = mediaHints?.hasVideo ?? false;
+  const hasMedia = mediaHints?.hasMedia ?? (hasImage || hasVideo || mediaType !== "unknown");
+  const isNsfw = mediaHints?.isNsfw ?? false;
+  const domain = trimOptionalString(mediaHints?.domain);
+  const outboundUrl = trimOptionalString(mediaHints?.outboundUrl);
 
   return {
     data: {
@@ -1814,9 +1809,7 @@ async function resolveCanonicalUrl(
   };
 }
 
-initSentry();
-
-serveWithSentry("generate-audio", async (request) => {
+export async function handleGenerateAudioRequest(request: Request): Promise<Response> {
   const requestId = crypto.randomUUID();
   const logger = createRequestLogger(FUNCTION_NAME, requestId);
   const requestStartedAt = performance.now();
@@ -3053,4 +3046,13 @@ serveWithSentry("generate-audio", async (request) => {
   return json(response, 200, {
     "x-parsecast-request-id": requestId,
   });
-});
+}
+
+function registerGenerateAudioHandler(): void {
+  initSentry();
+  serveWithSentry("generate-audio", handleGenerateAudioRequest);
+}
+
+if (import.meta.main) {
+  registerGenerateAudioHandler();
+}

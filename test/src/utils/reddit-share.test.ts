@@ -23,6 +23,24 @@ describe("looksLikeRedditShareToken", () => {
 });
 
 describe("resolveRedditShareUrlToCanonicalPostUrl", () => {
+  it("handles LP-21 sample shortener token and probes /s/ candidate URLs", async () => {
+    const fetchCalls: string[] = [];
+    const fetchImpl: typeof fetch = jest.fn(async (url: URL | RequestInfo) => {
+      const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      fetchCalls.push(href);
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const resolved = await resolveRedditShareUrlToCanonicalPostUrl({
+      postId: "lcVghEfmgc",
+      subreddit: null,
+      fetchImpl,
+    });
+
+    expect(resolved).toBeNull();
+    expect(fetchCalls.some((href) => href.includes("www.reddit.com/s/lcVghEfmgc/"))).toBe(true);
+  });
+
   it("extracts canonical URL from api/info JSON payload", async () => {
     const infoPayload = {
       kind: "Listing",

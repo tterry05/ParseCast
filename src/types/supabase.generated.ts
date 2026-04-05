@@ -906,7 +906,6 @@ export type Database = {
           active_run_id: string | null
           created_at: string
           failure_streak: number
-          fallback_collection_id: string | null
           id: number
           in_progress: boolean
           last_attempted_run_at: string | null
@@ -923,7 +922,6 @@ export type Database = {
           active_run_id?: string | null
           created_at?: string
           failure_streak?: number
-          fallback_collection_id?: string | null
           id?: number
           in_progress?: boolean
           last_attempted_run_at?: string | null
@@ -940,7 +938,6 @@ export type Database = {
           active_run_id?: string | null
           created_at?: string
           failure_streak?: number
-          fallback_collection_id?: string | null
           id?: number
           in_progress?: boolean
           last_attempted_run_at?: string | null
@@ -960,20 +957,6 @@ export type Database = {
             isOneToOne: false
             referencedRelation: "curation_runs"
             referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "hot_story_refresh_state_fallback_collection_id_fkey"
-            columns: ["fallback_collection_id"]
-            isOneToOne: false
-            referencedRelation: "weekly_collections"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "hot_story_refresh_state_fallback_collection_id_fkey"
-            columns: ["fallback_collection_id"]
-            isOneToOne: false
-            referencedRelation: "weekly_hot_stories_current"
-            referencedColumns: ["collection_id"]
           },
         ]
       }
@@ -1258,142 +1241,9 @@ export type Database = {
           },
         ]
       }
-      weekly_collection_picks: {
-        Row: {
-          candidate_id: string | null
-          collection_id: string
-          created_at: string
-          episode_id: string | null
-          rank: number
-          reason: string
-          subreddit: string
-          title: string
-        }
-        Insert: {
-          candidate_id?: string | null
-          collection_id: string
-          created_at?: string
-          episode_id?: string | null
-          rank: number
-          reason: string
-          subreddit: string
-          title: string
-        }
-        Update: {
-          candidate_id?: string | null
-          collection_id?: string
-          created_at?: string
-          episode_id?: string | null
-          rank?: number
-          reason?: string
-          subreddit?: string
-          title?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "weekly_collection_picks_candidate_id_fkey"
-            columns: ["candidate_id"]
-            isOneToOne: false
-            referencedRelation: "curation_candidates"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "weekly_collection_picks_collection_id_fkey"
-            columns: ["collection_id"]
-            isOneToOne: false
-            referencedRelation: "weekly_collections"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "weekly_collection_picks_collection_id_fkey"
-            columns: ["collection_id"]
-            isOneToOne: false
-            referencedRelation: "weekly_hot_stories_current"
-            referencedColumns: ["collection_id"]
-          },
-          {
-            foreignKeyName: "weekly_collection_picks_episode_id_fkey"
-            columns: ["episode_id"]
-            isOneToOne: false
-            referencedRelation: "episodes"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
-      weekly_collections: {
-        Row: {
-          created_at: string
-          created_by: string | null
-          generated_at: string
-          id: string
-          publish_mode: string
-          published_at: string | null
-          source_run_id: string | null
-          status: string
-          updated_at: string
-          week_start_date: string
-        }
-        Insert: {
-          created_at?: string
-          created_by?: string | null
-          generated_at?: string
-          id?: string
-          publish_mode?: string
-          published_at?: string | null
-          source_run_id?: string | null
-          status: string
-          updated_at?: string
-          week_start_date: string
-        }
-        Update: {
-          created_at?: string
-          created_by?: string | null
-          generated_at?: string
-          id?: string
-          publish_mode?: string
-          published_at?: string | null
-          source_run_id?: string | null
-          status?: string
-          updated_at?: string
-          week_start_date?: string
-        }
-        Relationships: [
-          {
-            foreignKeyName: "weekly_collections_created_by_fkey"
-            columns: ["created_by"]
-            isOneToOne: false
-            referencedRelation: "profiles"
-            referencedColumns: ["id"]
-          },
-          {
-            foreignKeyName: "weekly_collections_source_run_id_fkey"
-            columns: ["source_run_id"]
-            isOneToOne: false
-            referencedRelation: "curation_runs"
-            referencedColumns: ["id"]
-          },
-        ]
-      }
     }
     Views: {
-      weekly_hot_stories_current: {
-        Row: {
-          audio_url: string | null
-          collection_id: string | null
-          duration_seconds: number | null
-          generated_at: string | null
-          item_id: string | null
-          published_at: string | null
-          rank: number | null
-          reason: string | null
-          reddit_url: string | null
-          subreddit: string | null
-          title: string | null
-          voice_id: string | null
-          week_start_date: string | null
-        }
-        Relationships: []
-      }
+      [_ in never]: never
     }
     Functions: {
       _configured_generation_char_limit: {
@@ -1423,24 +1273,6 @@ export type Database = {
           total_budget: number
         }[]
       }
-      hot_stories_refresh_run: {
-        Args: {
-          p_dry_run?: boolean
-          p_force?: boolean
-          p_requested_by?: string
-          p_trigger_source?: string
-        }
-        Returns: {
-          last_successful_run_at: string
-          mode: string
-          picks_published: number
-          reason: string
-          run_id: string
-          skipped: boolean
-          status: string
-        }[]
-      }
-      hot_stories_scheduler_tick: { Args: never; Returns: undefined }
       is_admin_user: { Args: never; Returns: boolean }
       is_owner_user: { Args: never; Returns: boolean }
       reserve_anonymous_generation_char_quota: {

@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 
 import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { usePlayer } from "@/src/features/player";
@@ -138,6 +139,15 @@ describe("MiniPlayer", () => {
     fireEvent.press(screen.getByText("Example episode title"));
 
     expect(mockPush).toHaveBeenCalledWith("/player");
+  });
+
+  it("positions the overlay above the tab bar and safe-area inset", () => {
+    render(<MiniPlayer bottomInset={24} />);
+
+    const overlay = screen.getByTestId("mini-player-overlay");
+    const flattenedStyle = StyleSheet.flatten(overlay.props.style) as { bottom?: number };
+
+    expect(flattenedStyle.bottom).toBe(73);
   });
 
   it("renders a pause icon when playback is active", () => {

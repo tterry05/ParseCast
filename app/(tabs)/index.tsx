@@ -10,7 +10,7 @@ import { filterHotStoryCards, useHotStoriesFeed, type HotStoriesFilterState } fr
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
-import type { DownloadProgress, Episode } from "@/src/types";
+import type { Episode } from "@/src/types";
 
 const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
   { value: "popular", label: "Popular" },
@@ -25,42 +25,6 @@ const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: 
   { value: "3d", label: "3 days" },
   { value: "7d", label: "7 days" },
 ];
-
-function formatDurationLabel(seconds: number | null): string {
-  if (!seconds || !Number.isFinite(seconds) || seconds <= 0) {
-    return "Length pending";
-  }
-
-  if (seconds < 60) {
-    return `${Math.max(1, Math.round(seconds))}s`;
-  }
-
-  return `${Math.max(1, Math.round(seconds / 60))}m`;
-}
-
-function normalizeSubreddit(subreddit: string): string {
-  const trimmed = subreddit.trim();
-  if (trimmed.length === 0) {
-    return "r/unknown";
-  }
-  return trimmed.toLowerCase().startsWith("r/") ? trimmed : `r/${trimmed}`;
-}
-
-function formatDownloadProgressLabel(progress: DownloadProgress): string {
-  switch (progress.status) {
-    case "checking":
-      return "Checking plan and quota…";
-    case "downloading":
-      return `Downloading ${Math.max(1, Math.round(progress.progress * 100))}%`;
-    case "saving":
-      return "Saving for offline playback…";
-    case "failed":
-      return progress.errorMessage ?? "Download failed.";
-    case "completed":
-    default:
-      return "Downloaded";
-  }
-}
 
 export default function HotStoriesScreen() {
   const insets = useSafeAreaInsets();
@@ -479,6 +443,13 @@ export default function HotStoriesScreen() {
             const isPickDownloaded = pick.episodeId ? isDownloaded(pick.episodeId) : false;
             const isDownloadInProgress =
               downloadProgress !== undefined && downloadProgress.status !== "failed" && downloadProgress.status !== "completed";
+            const likeButtonLabel = isAnonymous ? "Sign in to like" : pick.likedByMe ? "Liked" : "Like";
+            const likeButtonStateStyle = isAnonymous ? styles.likeButtonAnon : pick.likedByMe ? styles.likeButtonActive : null;
+            const likeButtonTextStateStyle = isAnonymous
+              ? styles.likeButtonTextAnon
+              : pick.likedByMe
+                ? styles.likeButtonTextActive
+                : null;
 
             return (
               <Pressable
@@ -501,15 +472,8 @@ export default function HotStoriesScreen() {
                         {pick.title}
                       </Text>
                     </View>
-                    <Text style={styles.pickMeta} numberOfLines={1} selectable>
-                      {normalizeSubreddit(pick.subreddit)} • {formatDurationLabel(pick.durationSeconds)} •{" "}
-                      {pick.voiceId ?? "Unknown voice"}
-                    </Text>
                   </View>
                 </View>
-                <Text style={styles.pickReason} numberOfLines={2}>
-                  {pick.reason}
-                </Text>
                 <View style={styles.pickEngagementRow}>
                   <Text style={styles.pickEngagementText}>
                     {pick.likeCount.toLocaleString()} likes • {pick.playCount.toLocaleString()} plays
@@ -517,7 +481,7 @@ export default function HotStoriesScreen() {
                   <View style={styles.pickActionsRow}>
                     {pick.episodeId ? (
                       <Pressable
-                        style={[styles.likeButton, pick.likedByMe ? styles.likeButtonActive : null]}
+                        style={[styles.likeButton, likeButtonStateStyle]}
                         onPress={() => {
                           if (!pick.episodeId) {
                             return;
@@ -526,9 +490,7 @@ export default function HotStoriesScreen() {
                           handleLikePress(pick.episodeId);
                         }}
                       >
-                        <Text style={[styles.likeButtonText, pick.likedByMe ? styles.likeButtonTextActive : null]}>
-                          {pick.likedByMe ? "Liked" : "Like"}
-                        </Text>
+                        <Text style={[styles.likeButtonText, likeButtonTextStateStyle]}>{likeButtonLabel}</Text>
                       </Pressable>
                     ) : null}
                     {pick.episodeId && pick.audioUrl ? (
@@ -546,16 +508,6 @@ export default function HotStoriesScreen() {
                     ) : null}
                   </View>
                 </View>
-                {downloadProgress ? (
-                  <Text
-                    style={[
-                      styles.downloadProgressText,
-                      downloadProgress.status === "failed" ? styles.downloadProgressTextError : null,
-                    ]}
-                  >
-                    {formatDownloadProgressLabel(downloadProgress)}
-                  </Text>
-                ) : null}
               </Pressable>
             );
           })
@@ -820,13 +772,12 @@ const createStyles = (palette: AppPalette) =>
     pickHeader: {
       alignItems: "center",
       flexDirection: "row",
-      marginBottom: spacing.sm,
+      marginBottom: spacing.xs,
     },
     pickTitleRow: {
       alignItems: "center",
       flexDirection: "row",
       gap: spacing.xs,
-      marginBottom: spacing.xxs,
     },
     rankBadge: {
       backgroundColor: palette.accentMuted,
@@ -854,20 +805,11 @@ const createStyles = (palette: AppPalette) =>
       fontWeight: "800",
       letterSpacing: -0.2,
     },
-    pickMeta: {
-      color: palette.textSecondary,
-      fontSize: 14,
-    },
-    pickReason: {
-      color: palette.textSecondary,
-      fontSize: 16,
-      lineHeight: 24,
-    },
     pickEngagementRow: {
       alignItems: "center",
       flexDirection: "row",
       justifyContent: "space-between",
-      marginTop: spacing.sm,
+      marginTop: spacing.xs,
     },
     pickActionsRow: {
       alignItems: "center",
@@ -892,11 +834,17 @@ const createStyles = (palette: AppPalette) =>
       backgroundColor: palette.accentMuted,
       borderColor: palette.accent,
     },
+    likeButtonAnon: {
+      borderColor: palette.warning,
+    },
     likeButtonText: {
       color: palette.textSecondary,
       fontSize: 12,
       fontWeight: "700",
       textTransform: "uppercase",
+    },
+    likeButtonTextAnon: {
+      color: palette.warning,
     },
     likeButtonTextActive: {
       color: palette.textPrimary,
@@ -922,14 +870,6 @@ const createStyles = (palette: AppPalette) =>
     },
     downloadButtonTextActive: {
       color: palette.success,
-    },
-    downloadProgressText: {
-      color: palette.textMuted,
-      fontSize: 12,
-      marginTop: spacing.xs,
-    },
-    downloadProgressTextError: {
-      color: palette.danger,
     },
     refreshWarningCard: {
       backgroundColor: palette.surface,

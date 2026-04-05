@@ -5,7 +5,7 @@
 - Epic: Bug Fix
 - Priority: 2
 - Story Type: Launch Execution
-- Status: Ready
+- Status: Done
 - Depends On: none
 
 ## User Story
@@ -16,8 +16,10 @@ As a listener closing the Now Playing screen, I want the bottom navigation bar t
 - Ensure the player overlay remains at the bottom of the screen correctly.
 
 ## Acceptance Criteria
-- [ ] Navigating back from Now Playing correctly restores the bottom navigation bar.
-- [ ] Now playing overlay remains visible at the bottom.
+- [x] Navigating back from Now Playing correctly restores the bottom navigation bar.
+- [x] Now playing overlay remains visible at the bottom.
 
 ## Live Session Logs
-- (Pending)
+- Completed: Player dismiss actions now close modal stacks safely with `dismiss()` and fallback navigation to `/(tabs)` when no history exists.
+- Completed: Mini-player overlay now respects safe-area bottom inset while staying above the tab bar.
+- Completed: Added focused tests for player close fallback behavior and mini-player bottom offset positioning.

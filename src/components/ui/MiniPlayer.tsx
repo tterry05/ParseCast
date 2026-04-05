@@ -16,6 +16,7 @@ interface MiniPlayerProps {
 }
 
 const MINI_PLAYER_PLAY_ICON_SIZE = 20;
+const MINI_PLAYER_TAB_BAR_OFFSET = 49;
 
 export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const router = useRouter();
@@ -64,7 +65,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
         {
           backgroundColor: palette.surfaceElevated,
           borderTopColor: palette.border,
-          bottom: 49,
+          bottom: MINI_PLAYER_TAB_BAR_OFFSET + bottomInset,
         },
       ]}
       onPress={() => router.push("/player")}

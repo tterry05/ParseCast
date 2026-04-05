@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { audioService, subredditIconService } from "@/src/services";
+import { audioService, subredditIconService, supabase } from "@/src/services";
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import { useAppStore } from "@/src/store";
 import type { HotStoriesRequest, HotStoriesResponse, HotStoryItem, ProblemDetails, ToggleEpisodeLikeResponse, VoiceId } from "@/src/types";
@@ -80,6 +80,7 @@ const HOT_STORIES_CACHE_TTL_MS = 30 * 60 * 1000;
 const HOT_STORIES_AUTH_WAIT_BASE_DELAY_MS = 40;
 const HOT_STORIES_AUTH_WAIT_JITTER_MS = 80;
 const HOT_STORIES_AUTH_WAIT_TIMEOUT_MS = 5000;
+const HOT_STORIES_AUTH_RETRY_ATTEMPTS = 1;
 const hotStoriesCache = new Map<string, HotStoriesCacheEntry>();
 
 interface LikeStateSnapshot {
@@ -95,6 +96,28 @@ function delay(ms: number): Promise<void> {
   return new Promise((resolve) => {
     setTimeout(resolve, ms);
   });
+}
+
+function createAuthWaitDelayMs(): number {
+  return HOT_STORIES_AUTH_WAIT_BASE_DELAY_MS + Math.floor(Math.random() * HOT_STORIES_AUTH_WAIT_JITTER_MS);
+}
+
+function hasSessionAccessToken(session: unknown): boolean {
+  if (!session || typeof session !== "object") {
+    return false;
+  }
+
+  const accessToken = (session as { access_token?: unknown }).access_token;
+  return typeof accessToken === "string" && accessToken.trim().length > 0;
+}
+
+function isJwtValidationError(problem: ProblemDetails | null): boolean {
+  if (!problem || problem.status !== 401) {
+    return false;
+  }
+
+  const normalized = `${problem.title} ${problem.detail}`.trim().toLowerCase();
+  return normalized.includes("jwt validation failed") || normalized.includes("missing authorization header");
 }
 
 function normalizeRequest(request?: HotStoriesRequest): {
@@ -303,11 +326,38 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       if (currentBootstrapStatus === "error") {
         return false;
       }
-      const jitterDelayMs = HOT_STORIES_AUTH_WAIT_BASE_DELAY_MS + Math.floor(Math.random() * HOT_STORIES_AUTH_WAIT_JITTER_MS);
-      await delay(jitterDelayMs);
+      await delay(createAuthWaitDelayMs());
     }
 
     return useAppStore.getState().bootstrapStatus === "ready";
+  }, []);
+
+  const waitForAuthSessionReady = useCallback(async (): Promise<boolean> => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < HOT_STORIES_AUTH_WAIT_TIMEOUT_MS) {
+      const currentBootstrapStatus = useAppStore.getState().bootstrapStatus;
+      if (currentBootstrapStatus === "error") {
+        return false;
+      }
+
+      try {
+        const { data } = await supabase.auth.getSession();
+        if (hasSessionAccessToken(data.session)) {
+          return true;
+        }
+      } catch {
+        // Continue polling within timeout to avoid surfacing transient auth state races.
+      }
+
+      await delay(createAuthWaitDelayMs());
+    }
+
+    try {
+      const { data } = await supabase.auth.getSession();
+      return hasSessionAccessToken(data.session);
+    } catch {
+      return false;
+    }
   }, []);
 
   useEffect(() => {
@@ -333,6 +383,12 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       }
       if (isAutoReason && shouldSkipHotStoriesAutoRefetch(state.lastSuccessfulFetchAt, nowMs)) {
         return;
+      }
+      if (isAutoReason) {
+        const authSessionReady = await waitForAuthSessionReady();
+        if (!authSessionReady) {
+          await delay(createAuthWaitDelayMs());
+        }
       }
 
       const cachedEntry = readFreshCacheEntry(resolvedRequest, nowMs);
@@ -368,7 +424,19 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
           }));
         }
 
-        const result = await audioService.getHotStories(resolvedRequest);
+        let result = await audioService.getHotStories(resolvedRequest);
+        if (isAutoReason) {
+          let retryCount = 0;
+          while (retryCount < HOT_STORIES_AUTH_RETRY_ATTEMPTS && isJwtValidationError(result.error)) {
+            retryCount += 1;
+            await delay(createAuthWaitDelayMs());
+            await waitForAuthSessionReady();
+            if (!isMountedRef.current || requestSequence !== requestSequenceRef.current) {
+              return;
+            }
+            result = await audioService.getHotStories(resolvedRequest);
+          }
+        }
         if (!isMountedRef.current || requestSequence !== requestSequenceRef.current) {
           return;
         }
@@ -431,7 +499,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         }
       }
     },
-    [bootstrapStatus, state.lastSuccessfulFetchAt, waitForBootstrapReady]
+    [bootstrapStatus, state.lastSuccessfulFetchAt, waitForAuthSessionReady, waitForBootstrapReady]
   );
 
   const retry = useCallback(async () => {
