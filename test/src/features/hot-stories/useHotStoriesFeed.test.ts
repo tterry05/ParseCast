@@ -2,7 +2,7 @@ import { deriveHotStoriesFacetOptions, filterHotStoryCards, type HotStoriesFilte
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 import { useHotStoriesFeed } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
-import { audioService, subredditIconService } from "@/src/services";
+import { audioService, subredditIconService, supabase } from "@/src/services";
 import { useAppStore } from "@/src/store";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
@@ -13,6 +13,11 @@ jest.mock("@/src/services", () => ({
   },
   subredditIconService: {
     getIconUrl: jest.fn(),
+  },
+  supabase: {
+    auth: {
+      getSession: jest.fn(),
+    },
   },
 }));
 
@@ -113,6 +118,15 @@ function createDeferred<T>() {
       resolvePromise(value);
     },
   };
+}
+
+async function runPendingTimers(iterations = 8): Promise<void> {
+  for (let index = 0; index < iterations; index += 1) {
+    await act(async () => {
+      jest.runOnlyPendingTimers();
+      await Promise.resolve();
+    });
+  }
 }
 
 describe("hot stories filtering helpers", () => {
@@ -218,6 +232,14 @@ describe("useHotStoriesFeed cache behavior", () => {
         likeCount: 10,
         changed: true,
         updatedAt: "2026-04-02T12:30:00.000Z",
+      },
+      error: null,
+    });
+    (supabase.auth.getSession as jest.Mock).mockResolvedValue({
+      data: {
+        session: {
+          access_token: "access-token",
+        },
       },
       error: null,
     });
@@ -417,6 +439,98 @@ describe("useHotStoriesFeed cache behavior", () => {
     });
     expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
     expect(audioService.getHotStories).toHaveBeenCalledWith(request);
+  });
+
+  it("waits for auth session token before auto refetching", async () => {
+    const request = {
+      sort: "most_liked" as const,
+      window: "30d" as const,
+      limit: 13,
+    };
+    (audioService.getHotStories as jest.Mock).mockResolvedValue(makeHotStoriesResponse());
+    (supabase.auth.getSession as jest.Mock)
+      .mockResolvedValueOnce({
+        data: { session: null },
+        error: null,
+      })
+      .mockResolvedValueOnce({
+        data: { session: null },
+        error: null,
+      })
+      .mockResolvedValue({
+        data: {
+          session: {
+            access_token: "access-token",
+          },
+        },
+        error: null,
+      });
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    let refetchPromise: Promise<void> | undefined;
+    act(() => {
+      refetchPromise = result.current.refetch("mount", request);
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(20);
+    });
+    expect(audioService.getHotStories).not.toHaveBeenCalled();
+
+    if (!refetchPromise) {
+      throw new Error("Expected refetch promise to be created.");
+    }
+
+    await runPendingTimers();
+    await act(async () => {
+      await refetchPromise;
+    });
+
+    expect(supabase.auth.getSession).toHaveBeenCalled();
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
+    expect(audioService.getHotStories).toHaveBeenCalledWith(request);
+  });
+
+  it("retries auto refetch once when JWT validation fails on first attempt", async () => {
+    const request = {
+      sort: "newest" as const,
+      window: "3d" as const,
+      limit: 7,
+    };
+    (audioService.getHotStories as jest.Mock)
+      .mockResolvedValueOnce({
+        data: null,
+        error: {
+          type: "urn:parsecast:problems:unauthorized",
+          title: "Unauthorized",
+          status: 401,
+          detail: "JWT validation failed.",
+        },
+      })
+      .mockResolvedValueOnce(makeHotStoriesResponse());
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    let refetchPromise: Promise<void> | undefined;
+    act(() => {
+      refetchPromise = result.current.refetch("mount", request);
+    });
+
+    if (!refetchPromise) {
+      throw new Error("Expected refetch promise to be created.");
+    }
+
+    await runPendingTimers();
+    await act(async () => {
+      await refetchPromise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("success");
+    });
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(2);
+    expect(result.current.errorMessage).toBeNull();
   });
 
   it("optimistically toggles likes before the server response resolves", async () => {

@@ -48,4 +48,21 @@ describe("supabase/functions/generate-audio Gemini safeguards", () => {
     expect(source).toContain("detail: `podcastHostVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`");
     expect(source).toContain("detail: `podcastGuestVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`");
   });
+
+  it("uses zod schemas for reddit payload validation", () => {
+    const source = readGenerateAudioSource();
+
+    expect(source).toContain('import { z } from "npm:zod@3.24.1";');
+    expect(source).toContain("const redditPayloadSchema = z.object({");
+    expect(source).toContain("redditPayloadSchema.safeParse(redditCandidate)");
+  });
+
+  it("exports a reusable handler and only registers runtime server for main module", () => {
+    const source = readGenerateAudioSource();
+
+    expect(source).toContain("export async function handleGenerateAudioRequest(request: Request): Promise<Response>");
+    expect(source).toContain("function registerGenerateAudioHandler(): void {");
+    expect(source).toContain("if (import.meta.main) {");
+    expect(source).toContain("registerGenerateAudioHandler();");
+  });
 });

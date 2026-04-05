@@ -1,5 +1,6 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Alert } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
 import CreateScreen from "@/app/(tabs)/create";
@@ -8,7 +9,25 @@ import SettingsScreen from "@/app/(tabs)/settings";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { useAppStore, useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
+import type { GenerationJobListItem } from "@/src/types";
 import { router } from "expo-router";
+
+interface MockGenerationJobsResponse {
+  error: null;
+  data: {
+    fetchedAt: string;
+    jobs: GenerationJobListItem[];
+  };
+}
+
+const mockListGenerationJobs = jest.fn<Promise<MockGenerationJobsResponse>, [unknown?]>(async () => ({
+  error: null,
+  data: {
+    fetchedAt: "2026-01-01T00:00:00.000Z",
+    jobs: [],
+  },
+}));
+const mockRefreshLibrary = jest.fn(async () => undefined);
 
 jest.mock("expo-router", () => ({
   router: {
@@ -60,13 +79,7 @@ jest.mock("@/src/services", () => ({
         picks: [],
       },
     })),
-    listGenerationJobs: jest.fn(async () => ({
-      error: null,
-      data: {
-        fetchedAt: "2026-01-01T00:00:00.000Z",
-        jobs: [],
-      },
-    })),
+    listGenerationJobs: (request?: unknown) => mockListGenerationJobs(request),
     trackPlaybackAdEvent: jest.fn(async () => ({
       error: null,
       data: {},
@@ -127,9 +140,10 @@ jest.mock("@/src/features/generation", () => ({
 jest.mock("@/src/features/library", () => ({
   useLibrary: () => ({
     episodes: [],
+    pendingGenerations: [],
     loading: false,
     errorMessage: null,
-    refresh: jest.fn(async () => undefined),
+    refresh: () => mockRefreshLibrary(),
     removeEpisode: jest.fn(async () => undefined),
   }),
   useSaveToLibrary: () => ({
@@ -311,11 +325,42 @@ function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsSta
   };
 }
 
+const completedGenerationJob: GenerationJobListItem = {
+  id: "job-completed-1",
+  status: "succeeded",
+  generationMode: "narration",
+  requestedVoiceId: "Puck",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+  canonicalUrl: "https://www.reddit.com/r/test/comments/abc123/story/",
+  redditUrlHash: "abc123",
+  triggerSource: "home",
+  requestId: "req-1",
+  episodeId: "episode-1",
+  errorMessage: null,
+  retryable: false,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: "2026-01-01T00:00:10.000Z",
+  completedAt: "2026-01-01T00:00:20.000Z",
+};
+
 describe("paywall route trigger points", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockListGenerationJobs.mockImplementation(async () => ({
+      error: null,
+      data: {
+        fetchedAt: "2026-01-01T00:00:00.000Z",
+        jobs: [],
+      },
+    }));
+    mockRefreshLibrary.mockImplementation(async () => undefined);
     mockStores();
     mockUseDownloads.mockReturnValue(createDownloadsState());
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it("opens paywall from Account membership card for signed-in free users", () => {
@@ -352,5 +397,45 @@ describe("paywall route trigger points", () => {
     expect(screen.getByText("3 lifetime generations")).toBeTruthy();
     expect(screen.queryByText("Search stories")).toBeNull();
     expect(screen.queryByText("Recently Saved")).toBeNull();
+  });
+
+  it("alerts and refreshes when a newly observed generation completes between polls", async () => {
+    jest.useFakeTimers();
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+
+    mockListGenerationJobs
+      .mockResolvedValueOnce({
+        error: null,
+        data: {
+          fetchedAt: "2026-01-01T00:00:00.000Z",
+          jobs: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        error: null,
+        data: {
+          fetchedAt: "2026-01-01T00:00:10.000Z",
+          jobs: [completedGenerationJob],
+        },
+      });
+
+    render(<CreateScreen />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(mockListGenerationJobs).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    expect(mockListGenerationJobs).toHaveBeenCalledTimes(2);
+    expect(alertSpy).toHaveBeenCalledWith("Episode ready", "Your narration episode is ready in Library.");
+    expect(mockRefreshLibrary).toHaveBeenCalled();
+
+    alertSpy.mockRestore();
   });
 });

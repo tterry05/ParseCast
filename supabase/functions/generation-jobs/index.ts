@@ -7,21 +7,12 @@ import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
 import { looksLikeRedditShareToken, resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { createRequestLogger, elapsedMs, errorToLog, sanitizeUrl } from "../_shared/log.ts";
+import { handleGenerateAudioRequest } from "../generate-audio/index.ts";
+import { z } from "npm:zod@3.24.1";
 
 type GenerationMode = "narration" | "podcast";
-type GenerationJobStatus = "queued" | "running" | "succeeded" | "failed";
+type GenerationJobStatus = "pending" | "in_progress" | "succeeded" | "failed";
 type GenerationJobTriggerSource = "home" | "search";
-
-interface GenerationJobSubmitRequest {
-  mode?: "submit";
-  redditUrl?: string;
-  voiceId?: string;
-  generationMode?: GenerationMode;
-  podcastHostVoiceId?: string | null;
-  podcastGuestVoiceId?: string | null;
-  triggerSource?: GenerationJobTriggerSource;
-  requestId?: string;
-}
 
 interface GenerationJobCreateResponse {
   requestId: string;
@@ -123,6 +114,7 @@ const MAX_LIST_LIMIT = 50;
 const REDDIT_FETCH_TIMEOUT_MS = 10_000;
 const REDDIT_SHARE_RESOLUTION_ERROR_DETAIL =
   "Could not resolve this Reddit share link. Open the post in Reddit, copy the full /comments/... URL, and try again.";
+const GENERATION_JOB_STATUSES = ["pending", "in_progress", "succeeded", "failed"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
@@ -143,23 +135,6 @@ function parseGenerationMode(value: unknown): GenerationMode {
 
 function parseTriggerSource(value: unknown): GenerationJobTriggerSource {
   return value === "search" ? "search" : "home";
-}
-
-function parseStatuses(value: unknown): GenerationJobStatus[] | null {
-  if (!Array.isArray(value)) {
-    return null;
-  }
-
-  const normalized: GenerationJobStatus[] = [];
-  for (const candidate of value) {
-    if (candidate === "queued" || candidate === "running" || candidate === "succeeded" || candidate === "failed") {
-      normalized.push(candidate);
-      continue;
-    }
-    return null;
-  }
-
-  return normalized;
 }
 
 function toGenerationJobCreateResponse(job: GenerationJobRow): GenerationJobCreateResponse {
@@ -210,6 +185,84 @@ function parseListLimit(value: unknown): number {
   }
 
   return Math.min(rounded, MAX_LIST_LIMIT);
+}
+
+const generationJobsRequestSchema = z.object({
+  mode: z.enum(["submit", "list"], {
+    required_error: "mode must be either 'submit' or 'list'.",
+    invalid_type_error: "mode must be either 'submit' or 'list'.",
+  }),
+  statuses: z.array(z.enum(GENERATION_JOB_STATUSES), {
+    invalid_type_error: "statuses must contain only pending, in_progress, succeeded, failed.",
+  }).optional(),
+  limit: z.number().finite().optional(),
+  redditUrl: z.unknown().optional(),
+  voiceId: z.unknown().optional(),
+  generationMode: z.unknown().optional(),
+  podcastHostVoiceId: z.unknown().optional(),
+  podcastGuestVoiceId: z.unknown().optional(),
+  triggerSource: z.unknown().optional(),
+  requestId: z.unknown().optional(),
+}).superRefine((payload, ctx) => {
+  if (payload.mode !== "submit") {
+    return;
+  }
+
+  if (!readOptionalString(payload.redditUrl)) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["redditUrl"],
+      message: "redditUrl is required.",
+    });
+  }
+
+  if (parseGenerationMode(payload.generationMode) !== "podcast") {
+    return;
+  }
+
+  const podcastHostVoiceId = readOptionalString(payload.podcastHostVoiceId);
+  const podcastGuestVoiceId = readOptionalString(payload.podcastGuestVoiceId);
+  if (!podcastHostVoiceId || !podcastGuestVoiceId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["podcastHostVoiceId"],
+      message: "podcastHostVoiceId and podcastGuestVoiceId are required for podcast mode.",
+    });
+    return;
+  }
+
+  if (podcastHostVoiceId === podcastGuestVoiceId) {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["podcastGuestVoiceId"],
+      message: "podcastHostVoiceId and podcastGuestVoiceId must be different.",
+    });
+  }
+});
+
+function formatGenerationJobsRequestIssue(issue: z.ZodIssue | undefined): string {
+  if (!issue) {
+    return "Invalid request.";
+  }
+
+  const [rootPath] = issue.path;
+  if (rootPath === undefined) {
+    return "Request body must be an object.";
+  }
+  if (rootPath === "mode") {
+    return "mode must be either 'submit' or 'list'.";
+  }
+  if (rootPath === "statuses") {
+    return "statuses must contain only pending, in_progress, succeeded, failed.";
+  }
+  if (rootPath === "redditUrl") {
+    return "redditUrl is required.";
+  }
+  if (rootPath === "podcastHostVoiceId" || rootPath === "podcastGuestVoiceId") {
+    return issue.message || "podcastHostVoiceId and podcastGuestVoiceId are required for podcast mode.";
+  }
+
+  return issue.message || "Invalid request.";
 }
 
 function toBoundedErrorMessage(input: string): string {
@@ -514,13 +567,13 @@ async function processGenerationJob(params: {
   const { data: runningJob, error: markRunningError } = await params.authContext.serviceClient
     .from("generation_jobs")
     .update({
-      status: "running",
+      status: "in_progress",
       started_at: startedAtIso,
       error_message: null,
       retryable: true,
     })
     .eq("id", params.job.id)
-    .eq("status", "queued")
+    .eq("status", "pending")
     .select("*")
     .limit(1)
     .maybeSingle<GenerationJobRow>();
@@ -534,7 +587,7 @@ async function processGenerationJob(params: {
   }
 
   if (!runningJob) {
-    logger.info("job-not-queued-anymore", {
+    logger.info("job-not-pending-anymore", {
       jobId: params.job.id,
     });
     return;
@@ -549,7 +602,7 @@ async function processGenerationJob(params: {
     });
 
     const redditPayload = await fetchRedditPayload(runningJob.canonical_url);
-    const generateAudioResponse = await fetch(`${params.authContext.env.supabaseUrl}/functions/v1/generate-audio`, {
+    const internalGenerateAudioRequest = new Request(`${params.authContext.env.supabaseUrl}/functions/v1/generate-audio`, {
       method: "POST",
       headers: {
         "content-type": "application/json",
@@ -569,6 +622,7 @@ async function processGenerationJob(params: {
         requestId: runningJob.request_id,
       }),
     });
+    const generateAudioResponse = await handleGenerateAudioRequest(internalGenerateAudioRequest);
 
     if (!generateAudioResponse.ok) {
       let detail = `Generate-audio failed with HTTP ${generateAudioResponse.status}.`;
@@ -599,28 +653,6 @@ async function processGenerationJob(params: {
         jobId: runningJob.id,
       });
       return;
-    }
-
-    if (runningJob.user_id) {
-      const { error: libraryError } = await params.authContext.serviceClient.from("user_library").upsert({
-        user_id: runningJob.user_id,
-        episode_id: payload.episode.id,
-      });
-
-      if (libraryError) {
-        await updateJobFailed(
-          params.authContext,
-          runningJob.id,
-          `Episode created but could not be added to library: ${libraryError.message}`,
-          false
-        );
-        logger.error("job-processing-library-upsert-failed", {
-          jobId: runningJob.id,
-          episodeId: payload.episode.id,
-          errorMessage: libraryError.message,
-        });
-        return;
-      }
     }
 
     const { error: markSucceededError } = await params.authContext.serviceClient
@@ -724,30 +756,21 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     });
   }
 
-  if (!isRecord(payloadUnknown)) {
+  const parsedRequest = generationJobsRequestSchema.safeParse(payloadUnknown);
+  if (!parsedRequest.success) {
     return problem({
       type: "urn:parsecast:problems:invalid-request",
       title: "Invalid request",
       status: 400,
-      detail: "Request body must be an object.",
+      detail: formatGenerationJobsRequestIssue(parsedRequest.error.issues[0]),
       instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
-  const mode = payloadUnknown.mode;
-  if (mode === "list") {
-    const statuses = parseStatuses(payloadUnknown.statuses);
-    if (payloadUnknown.statuses !== undefined && !statuses) {
-      return problem({
-        type: "urn:parsecast:problems:invalid-request",
-        title: "Invalid request",
-        status: 400,
-        detail: "statuses must contain only queued, running, succeeded, failed.",
-        instance: `urn:parsecast:req:${requestId}`,
-      });
-    }
-
-    const limit = parseListLimit(payloadUnknown.limit);
+  const requestPayload = parsedRequest.data;
+  if (requestPayload.mode === "list") {
+    const statuses = requestPayload.statuses;
+    const limit = parseListLimit(requestPayload.limit);
     let query = authContext.serviceClient
       .from("generation_jobs")
       .select("*")
@@ -781,17 +804,6 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     });
   }
 
-  if (mode !== "submit") {
-    return problem({
-      type: "urn:parsecast:problems:invalid-request",
-      title: "Invalid request",
-      status: 400,
-      detail: "mode must be either 'submit' or 'list'.",
-      instance: `urn:parsecast:req:${requestId}`,
-    });
-  }
-
-  const requestPayload = payloadUnknown as GenerationJobSubmitRequest;
   const redditUrl = readOptionalString(requestPayload.redditUrl);
   if (!redditUrl) {
     return problem({
@@ -810,28 +822,6 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   const podcastGuestVoiceId = readOptionalString(requestPayload.podcastGuestVoiceId);
   const triggerSource = parseTriggerSource(requestPayload.triggerSource);
   const canonicalRequestId = readOptionalString(requestPayload.requestId) ?? requestId;
-
-  if (generationMode === "podcast") {
-    if (!podcastHostVoiceId || !podcastGuestVoiceId) {
-      return problem({
-        type: "urn:parsecast:problems:invalid-request",
-        title: "Invalid request",
-        status: 400,
-        detail: "podcastHostVoiceId and podcastGuestVoiceId are required for podcast mode.",
-        instance: `urn:parsecast:req:${requestId}`,
-      });
-    }
-
-    if (podcastHostVoiceId === podcastGuestVoiceId) {
-      return problem({
-        type: "urn:parsecast:problems:invalid-request",
-        title: "Invalid request",
-        status: 400,
-        detail: "podcastHostVoiceId and podcastGuestVoiceId must be different.",
-        instance: `urn:parsecast:req:${requestId}`,
-      });
-    }
-  }
 
   const requestedVoiceId = generationMode === "podcast" ? podcastHostVoiceId ?? fallbackVoiceId : fallbackVoiceId;
   let canonicalUrlErrorDetail: string | null = null;
@@ -875,7 +865,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   }
 
   if (existingJob) {
-    if (existingJob.status === "queued") {
+    if (existingJob.status === "pending") {
       runInBackground(
         processGenerationJob({
           authContext,
@@ -904,7 +894,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     podcast_host_voice_id: generationMode === "podcast" ? podcastHostVoiceId : null,
     podcast_guest_voice_id: generationMode === "podcast" ? podcastGuestVoiceId : null,
     trigger_source: triggerSource,
-    status: "queued" as const,
+    status: "pending" as const,
     episode_id: null,
     error_message: null,
     retryable: true,

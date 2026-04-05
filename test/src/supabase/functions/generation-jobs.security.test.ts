@@ -22,12 +22,30 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     expect(source).toContain("podcastHostVoiceId and podcastGuestVoiceId must be different.");
   });
 
-  it("hydrates reddit payload from canonical .json and invokes generate-audio", () => {
+  it("uses zod request schemas for submit/list validation", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain('import { z } from "npm:zod@3.24.1";');
+    expect(source).toContain("const generationJobsRequestSchema = z.object({");
+    expect(source).toContain("generationJobsRequestSchema.safeParse(payloadUnknown)");
+  });
+
+  it("tracks queue lifecycle with pending and in_progress statuses", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("const GENERATION_JOB_STATUSES = [\"pending\", \"in_progress\", \"succeeded\", \"failed\"] as const;");
+    expect(source).toContain(".eq(\"status\", \"pending\")");
+    expect(source).toContain("status: \"in_progress\"");
+  });
+
+  it("hydrates reddit payload from canonical .json and routes generation through local handler", () => {
     const source = readGenerationJobsSource();
 
     expect(source).toContain("const redditJsonUrl = `${trimTrailingSlash(canonicalUrl)}.json?raw_json=1`;");
     expect(source).toContain("\"User-Agent\":");
-    expect(source).toContain("`${params.authContext.env.supabaseUrl}/functions/v1/generate-audio`");
+    expect(source).toContain('import { handleGenerateAudioRequest } from "../generate-audio/index.ts";');
+    expect(source).toContain("const internalGenerateAudioRequest = new Request(`${params.authContext.env.supabaseUrl}/functions/v1/generate-audio`");
+    expect(source).toContain("await handleGenerateAudioRequest(internalGenerateAudioRequest);");
     expect(source).toContain("mode: runningJob.generation_mode");
     expect(source).toContain("podcastHostVoiceId: runningJob.podcast_host_voice_id ?? undefined");
     expect(source).toContain("podcastGuestVoiceId: runningJob.podcast_guest_voice_id ?? undefined");

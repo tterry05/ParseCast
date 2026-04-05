@@ -95,16 +95,16 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 ```json
 {
   "mode": "list",
-  "statuses": ["queued", "running", "succeeded", "failed"],
+  "statuses": ["pending", "in_progress", "succeeded", "failed"],
   "limit": 25
 }
 ```
 
 - Query params: none
 - What it does:
-  - `submit`: normalizes Reddit URL, enqueues generation, and immediately returns a queued job payload.
+  - `submit`: normalizes Reddit URL, enqueues generation, and immediately returns a pending job payload.
   - `list`: returns recent jobs for the caller so clients can poll for completion/failure.
-  - Job processing runs asynchronously and calls `generate-audio`; completed jobs include `episodeId`.
+  - Job processing runs asynchronously in `generation-jobs` and executes `generate-audio` logic through a local in-process handler call; completed jobs include `episodeId`.
 
 ## `hot-stories-current`
 

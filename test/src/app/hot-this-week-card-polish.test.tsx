@@ -1,0 +1,203 @@
+import React from "react";
+import { render, screen } from "@testing-library/react-native";
+
+import HomeScreen from "@/app/(tabs)/index";
+import { useDownloads, type DownloadsState } from "@/src/features/downloads";
+import { useHotStoriesFeed } from "@/src/features/hot-stories";
+import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
+import { useAudioStore, useUserStore } from "@/src/store";
+import type { AppStore } from "@/src/store/store.types";
+
+jest.mock("expo-router", () => ({
+  router: {
+    push: jest.fn(),
+  },
+  useFocusEffect: jest.fn(),
+  useLocalSearchParams: () => ({}),
+}));
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
+}));
+
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
+jest.mock("@/src/features/auth", () => ({
+  resolveAccountEntryRoute: () => "/(tabs)/account",
+}));
+
+jest.mock("@/src/features/hot-stories", () => ({
+  useHotStoriesFeed: jest.fn(),
+  filterHotStoryCards: jest.fn((cards: readonly HotStoryCardModel[]) => [...cards]),
+}));
+
+jest.mock("@/src/features/downloads", () => ({
+  useDownloads: jest.fn(),
+}));
+
+jest.mock("@/src/store", () => ({
+  useAudioStore: jest.fn(),
+  useUserStore: jest.fn(),
+}));
+
+const mockUseHotStoriesFeed = useHotStoriesFeed as jest.MockedFunction<typeof useHotStoriesFeed>;
+const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
+const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+
+type UserState = Pick<AppStore, "isAnonymous" | "profile" | "safetyToggles">;
+type AudioState = Pick<AppStore, "setCurrentEpisode" | "setQueue">;
+
+const baseUserState: UserState = {
+  isAnonymous: false,
+  profile: {
+    id: "user-1",
+    role: "user",
+    planTier: "free",
+    dailyCount: 0,
+    dailyLimit: 5,
+    dailyCharsUsed: 0,
+    dailyCharLimit: 20000,
+    adRewardChars: 0,
+    adRewardCounter: 0,
+    lastResetAt: "2026-01-01T00:00:00.000Z",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    trialGenerationsRemaining: 0,
+    subscriptionCredits: 0,
+    creditBalance: 0,
+    isPremium: false,
+    premiumExpiresAt: null,
+    rewardedGrantCount: 0,
+    quota: {
+      charsUsedToday: 0,
+      baseCharLimit: 20000,
+      adRewardChars: 0,
+      totalBudgetChars: 20000,
+      remainingChars: 20000,
+      resetAt: "2026-01-01T00:00:00.000Z",
+    },
+    libraryItemCount: 0,
+    preferredVoice: null,
+    preferredPlaybackSpeed: 1,
+    preferredAudioQuality: "standard",
+  },
+  safetyToggles: {
+    hotStoriesEnabled: true,
+    accountTabEnabled: true,
+    sessionDiagnosticsEnabled: false,
+    bannerMessage: null,
+    bannerType: null,
+    readOnlyModeEnabled: false,
+    adsEnabled: true,
+  },
+};
+
+const baseAudioState: AudioState = {
+  setCurrentEpisode: jest.fn(),
+  setQueue: jest.fn(),
+};
+
+const baseCard: HotStoryCardModel = {
+  key: "1-story",
+  rank: 1,
+  title: "Story title",
+  subreddit: "r/test",
+  reason: "Rising in the feed...",
+  cacheHitCount: 10,
+  likeCount: 321,
+  playCount: 456,
+  likedByMe: false,
+  trendScore: 100,
+  ageHours: 2,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  durationSeconds: 120,
+  voiceId: "Puck",
+  audioMimeType: "audio/wav",
+  redditUrlHash: "hash-1",
+  episodeId: "episode-1",
+  redditUrl: "https://www.reddit.com/r/test/comments/1",
+  sourceAuthor: "alice",
+  sourcePostId: "post-1",
+  iconUrl: "https://example.com/icon.png",
+  audioUrl: "https://example.com/audio.wav",
+  generationMode: "narration",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+};
+
+function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsState {
+  return {
+    downloads: [],
+    downloadByEpisodeId: {},
+    progressByEpisodeId: {},
+    quota: null,
+    loading: false,
+    errorMessage: null,
+    refresh: async () => undefined,
+    isDownloaded: () => false,
+    downloadEpisode: async () => false,
+    removeDownload: async () => false,
+    resolvePlaybackEpisode: (episode) => episode,
+    ...overrides,
+  };
+}
+
+function mockStores(overrides?: { user?: Partial<UserState>; audio?: Partial<AudioState> }): void {
+  const userState = {
+    ...baseUserState,
+    ...overrides?.user,
+  };
+  const audioState = {
+    ...baseAudioState,
+    ...overrides?.audio,
+  };
+
+  mockUseUserStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
+  );
+  mockUseAudioStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(audioState as unknown as AppStore)) as typeof useAudioStore
+  );
+}
+
+describe("Hot This Week card polish", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockStores();
+    mockUseDownloads.mockReturnValue(createDownloadsState());
+    mockUseHotStoriesFeed.mockReturnValue({
+      status: "success",
+      feed: null,
+      cards: [baseCard],
+      error: null,
+      errorMessage: null,
+      isFetching: false,
+      hasPicks: true,
+      lastSuccessfulFetchAt: "2026-01-01T00:00:00.000Z",
+      refetch: async () => undefined,
+      retry: async () => undefined,
+      toggleLike: async () => null,
+    });
+  });
+
+  it("hides repetitive reason/meta text while preserving required card elements", () => {
+    render(<HomeScreen />);
+
+    expect(screen.getByText("#1")).toBeTruthy();
+    expect(screen.getByText("Story title")).toBeTruthy();
+    expect(screen.getByText("321 likes • 456 plays")).toBeTruthy();
+    expect(screen.getByText(/^\s*Like\s*$/)).toBeTruthy();
+    expect(screen.getByText(/^\s*Download\s*$/)).toBeTruthy();
+    expect(screen.queryByText(/rising in the feed/i)).toBeNull();
+    expect(screen.queryByText(/r\/test/i)).toBeNull();
+    expect(screen.queryByText(/\bpuck\b/i)).toBeNull();
+  });
+});

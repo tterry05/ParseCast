@@ -9,7 +9,11 @@ import { router } from "expo-router";
 
 jest.mock("expo-router", () => ({
   router: {
+    canDismiss: jest.fn(),
+    dismiss: jest.fn(),
+    canGoBack: jest.fn(),
     back: jest.fn(),
+    replace: jest.fn(),
   },
 }));
 
@@ -56,7 +60,11 @@ jest.mock("@/src/services", () => ({
 
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUsePlayer = usePlayer as jest.MockedFunction<typeof usePlayer>;
+const mockRouterCanDismiss = router.canDismiss as jest.MockedFunction<typeof router.canDismiss>;
+const mockRouterDismiss = router.dismiss as jest.MockedFunction<typeof router.dismiss>;
+const mockRouterCanGoBack = router.canGoBack as jest.MockedFunction<typeof router.canGoBack>;
 const mockRouterBack = router.back as jest.MockedFunction<typeof router.back>;
+const mockRouterReplace = router.replace as jest.MockedFunction<typeof router.replace>;
 
 type PlayerAudioState = Pick<AppStore, "currentEpisode" | "progress" | "errorMessage">;
 
@@ -83,6 +91,8 @@ function mockAudioState(overrides: Partial<PlayerAudioState>): void {
 describe("Player error recovery behavior", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRouterCanDismiss.mockReturnValue(true);
+    mockRouterCanGoBack.mockReturnValue(true);
 
     mockAudioState({});
     mockUsePlayer.mockReturnValue({
@@ -111,7 +121,7 @@ describe("Player error recovery behavior", () => {
     expect(screen.getByText("Go Back")).toBeTruthy();
   });
 
-  it("calls router.back when Go Back is pressed", () => {
+  it("dismisses the player modal when Go Back is pressed", () => {
     mockAudioState({
       errorMessage: "Playback failed",
     });
@@ -120,14 +130,40 @@ describe("Player error recovery behavior", () => {
 
     fireEvent.press(screen.getByText("Go Back"));
 
-    expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    expect(mockRouterDismiss).toHaveBeenCalledTimes(1);
+    expect(mockRouterBack).not.toHaveBeenCalled();
   });
 
-  it("calls router.back when close is pressed", () => {
+  it("dismisses the player modal when close is pressed", () => {
+    render(<PlayerScreen />);
+
+    fireEvent.press(screen.getByText("chevron-down"));
+
+    expect(mockRouterDismiss).toHaveBeenCalledTimes(1);
+    expect(mockRouterBack).not.toHaveBeenCalled();
+  });
+
+  it("uses router.back when modal dismiss is unavailable", () => {
+    mockRouterCanDismiss.mockReturnValue(false);
+    mockRouterCanGoBack.mockReturnValue(true);
+
     render(<PlayerScreen />);
 
     fireEvent.press(screen.getByText("chevron-down"));
 
     expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    expect(mockRouterReplace).not.toHaveBeenCalled();
+  });
+
+  it("falls back to replacing tabs route when no history exists", () => {
+    mockRouterCanDismiss.mockReturnValue(false);
+    mockRouterCanGoBack.mockReturnValue(false);
+
+    render(<PlayerScreen />);
+
+    fireEvent.press(screen.getByText("chevron-down"));
+
+    expect(mockRouterReplace).toHaveBeenCalledWith("/(tabs)");
+    expect(mockRouterBack).not.toHaveBeenCalled();
   });
 });

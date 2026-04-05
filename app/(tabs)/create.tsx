@@ -143,6 +143,7 @@ export default function HomeScreen() {
   const lastAutoRefreshAtRef = useRef<number | null>(null);
   const pendingNotificationsRef = useRef<Map<string, JobNotificationTracker>>(new Map());
   const latestJobsPollRef = useRef<string | null>(null);
+  const hasHydratedJobTrackerRef = useRef(false);
   const lastPaywallProblemRef = useRef<string | null>(null);
 
   const voicePreference = useUserStore((state) => state.voicePreference);
@@ -259,7 +260,7 @@ export default function HomeScreen() {
       const requestToken = `jobs-${Date.now()}`;
       latestJobsPollRef.current = requestToken;
       const result = await audioService.listGenerationJobs({
-        statuses: ["queued", "running", "succeeded", "failed"],
+        statuses: ["pending", "in_progress", "succeeded", "failed"],
         limit: 25,
       });
 
@@ -268,12 +269,17 @@ export default function HomeScreen() {
       }
 
       const jobs = result.data.jobs;
+      const isInitialJobHydration = !hasHydratedJobTrackerRef.current;
+      const seenJobIds = new Set<string>();
       for (const job of jobs) {
+        seenJobIds.add(job.id);
         const tracker = pendingNotificationsRef.current.get(job.id);
         if (!tracker) {
+          const suppressTerminalAlert =
+            isInitialJobHydration && (job.status === "succeeded" || job.status === "failed");
           pendingNotificationsRef.current.set(job.id, {
             status: job.status,
-            shownForStatus: job.status === "succeeded" || job.status === "failed",
+            shownForStatus: suppressTerminalAlert,
           });
           continue;
         }
@@ -286,6 +292,14 @@ export default function HomeScreen() {
         tracker.shownForStatus = false;
         pendingNotificationsRef.current.set(job.id, tracker);
       }
+
+      for (const trackedJobId of pendingNotificationsRef.current.keys()) {
+        if (!seenJobIds.has(trackedJobId)) {
+          pendingNotificationsRef.current.delete(trackedJobId);
+        }
+      }
+
+      hasHydratedJobTrackerRef.current = true;
 
       for (const job of jobs) {
         const tracker = pendingNotificationsRef.current.get(job.id);

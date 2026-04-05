@@ -1134,7 +1134,7 @@ export class AudioService implements IAudioService {
   }
 
   async listGenerationJobs(request?: GenerationJobListRequest): Promise<ApiResult<GenerationJobListResponse>> {
-    const statuses = request?.statuses ?? ["queued", "running", "succeeded", "failed"];
+    const statuses = request?.statuses ?? ["pending", "in_progress", "succeeded", "failed"];
     const limit = request?.limit ?? 20;
     const { data, error } = await invokeEdgeFunction<GenerationJobListResponse>("generation-jobs", {
       body: {

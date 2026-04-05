@@ -733,7 +733,7 @@ describe("AudioService edge behavior", () => {
         accepted: true,
         job: {
           id: "job-1",
-          status: "queued",
+          status: "pending",
           generationMode: "podcast",
           requestedVoiceId: "Puck",
           podcastHostVoiceId: "Puck",
@@ -774,7 +774,7 @@ describe("AudioService edge behavior", () => {
         accepted: true,
         job: {
           id: "job-1",
-          status: "queued",
+          status: "pending",
           generationMode: "podcast",
           requestedVoiceId: "Puck",
           podcastHostVoiceId: "Puck",
@@ -794,7 +794,7 @@ describe("AudioService edge behavior", () => {
         jobs: [
           {
             id: "job-1",
-            status: "running",
+            status: "in_progress",
             generationMode: "narration",
             requestedVoiceId: "Puck",
             podcastHostVoiceId: null,
@@ -816,7 +816,7 @@ describe("AudioService edge behavior", () => {
     });
 
     const result = await service.listGenerationJobs({
-      statuses: ["running", "queued"],
+      statuses: ["in_progress", "pending"],
       limit: 25,
     });
 
@@ -825,7 +825,7 @@ describe("AudioService edge behavior", () => {
       expect.objectContaining({
         body: {
           mode: "list",
-          statuses: ["running", "queued"],
+          statuses: ["in_progress", "pending"],
           limit: 25,
         },
       })
@@ -836,7 +836,7 @@ describe("AudioService edge behavior", () => {
         jobs: [
           {
             id: "job-1",
-            status: "running",
+            status: "in_progress",
             generationMode: "narration",
             requestedVoiceId: "Puck",
             podcastHostVoiceId: null,

@@ -14,6 +14,7 @@ import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme
 const SCREEN_WIDTH = Dimensions.get("window").width;
 const BACK_BUTTON_HIT_SLOP = 12;
 const PLAY_BUTTON_HIT_SLOP = 14;
+const PLAYER_FALLBACK_ROUTE = "/(tabs)";
 
 function toSubredditLabel(subreddit: string | undefined): string {
   if (!subreddit) {
@@ -88,7 +89,17 @@ export default function PlayerScreen() {
   };
 
   const handleDismissPlayer = () => {
-    router.back();
+    if (router.canDismiss()) {
+      router.dismiss();
+      return;
+    }
+
+    if (router.canGoBack()) {
+      router.back();
+      return;
+    }
+
+    router.replace(PLAYER_FALLBACK_ROUTE);
   };
 
   return (
@@ -129,7 +140,7 @@ export default function PlayerScreen() {
               <Pressable
                 accessibilityRole="button"
                 style={styles.errorRecoveryButton}
-                onPress={() => router.back()}
+                onPress={handleDismissPlayer}
               >
                 <Text style={styles.errorRecoveryButtonText}>Go Back</Text>
               </Pressable>

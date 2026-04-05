@@ -52,7 +52,7 @@ export interface GenerateAudioSuccessResponse {
   };
 }
 
-export type GenerationJobStatus = "queued" | "running" | "succeeded" | "failed";
+export type GenerationJobStatus = "pending" | "in_progress" | "succeeded" | "failed";
 export type GenerationJobTriggerSource = "home" | "search";
 
 export interface GenerationJobCreateRequest {

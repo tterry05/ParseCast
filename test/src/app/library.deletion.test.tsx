@@ -7,7 +7,7 @@ import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { useLibrary, usePlaylists } from "@/src/features/library";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
-import type { Episode } from "@/src/types";
+import type { Episode, GenerationJobListItem } from "@/src/types";
 
 jest.mock("expo-router", () => ({
   router: {
@@ -152,6 +152,25 @@ const sampleDownloadedEpisode: DownloadsState["downloads"][number] = {
   episode: sampleEpisode,
 };
 
+const samplePendingGeneration: GenerationJobListItem = {
+  id: "job-1",
+  status: "in_progress",
+  generationMode: "narration",
+  requestedVoiceId: "Puck",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+  canonicalUrl: "https://www.reddit.com/r/test/comments/pending123/story/",
+  redditUrlHash: "pending123",
+  triggerSource: "home",
+  requestId: "req-pending",
+  episodeId: null,
+  errorMessage: null,
+  retryable: true,
+  createdAt: "2026-01-05T00:00:00.000Z",
+  startedAt: "2026-01-05T00:00:10.000Z",
+  completedAt: null,
+};
+
 function mockStores(overrides?: {
   user?: Partial<LibraryUserState>;
   audio?: Partial<LibraryAudioState>;
@@ -209,6 +228,7 @@ describe("Library deletion affordance", () => {
     mockUseDownloads.mockReturnValue(createDownloadsState());
     mockUseLibrary.mockReturnValue({
       episodes: [sampleEpisode],
+      pendingGenerations: [],
       loading: false,
       errorMessage: null,
       refresh: jest.fn(async () => undefined),
@@ -287,5 +307,49 @@ describe("Library deletion affordance", () => {
         audioUrl: sampleDownloadedEpisode.localFileUri,
       })
     );
+  });
+
+  it("shows pending generation jobs above saved episodes", () => {
+    mockUseLibrary.mockReturnValue({
+      episodes: [],
+      pendingGenerations: [samplePendingGeneration],
+      loading: false,
+      errorMessage: null,
+      refresh: jest.fn(async () => undefined),
+      removeEpisode: mockRemoveEpisode,
+    });
+
+    render(<LibraryScreen />);
+
+    expect(screen.getByText("Generation queue")).toBeTruthy();
+    expect(screen.getByText("In progress")).toBeTruthy();
+    expect(screen.getByText("r/test")).toBeTruthy();
+    expect(screen.queryByText("No saved stories yet")).toBeNull();
+  });
+
+  it("auto-refreshes episodes while pending generations are active", async () => {
+    jest.useFakeTimers();
+    const refreshEpisodes = jest.fn(async () => undefined);
+    mockUseLibrary.mockReturnValue({
+      episodes: [],
+      pendingGenerations: [samplePendingGeneration],
+      loading: false,
+      errorMessage: null,
+      refresh: refreshEpisodes,
+      removeEpisode: mockRemoveEpisode,
+    });
+
+    render(<LibraryScreen />);
+
+    expect(screen.getByText("Auto-refreshing every 10s while generation completes.")).toBeTruthy();
+    expect(refreshEpisodes).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    expect(refreshEpisodes).toHaveBeenCalledTimes(2);
+    jest.useRealTimers();
   });
 });

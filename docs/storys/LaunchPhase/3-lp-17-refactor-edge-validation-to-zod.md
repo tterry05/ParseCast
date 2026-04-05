@@ -16,7 +16,11 @@ As a developer, I want to replace manual validation logic in edge functions with
 - Replace manual `validateRedditPayload` and similar logic with `Zod` schemas.
 
 ## Acceptance Criteria
-- [ ] `Zod` is used for payload validation in critical edge functions.
+- [x] `Zod` is used for payload validation in critical edge functions.
 
 ## Live Session Logs
-- (Pending)
+- Implemented `Zod` validation in `supabase/functions/generate-audio/index.ts` for Reddit payload parsing (`redditPayloadSchema`) with deterministic issue-to-problem-detail mapping.
+- Implemented `Zod` validation in `supabase/functions/generation-jobs/index.ts` for request mode/status checks and podcast dual-voice submit requirements.
+- Updated regression coverage in:
+  - `test/src/supabase/functions/generate-audio.security.test.ts`
+  - `test/src/supabase/functions/generation-jobs.security.test.ts`

@@ -828,55 +828,7 @@ exception
 end;
 $$;
 
-create or replace function public.hot_stories_scheduler_tick()
-returns void
-language plpgsql
-security definer
-set search_path = public
-as $$
-begin
-  perform public.hot_stories_refresh_run('scheduler', false, null, false);
-end;
-$$;
-
 revoke all on function public.hot_stories_refresh_run(text, boolean, uuid, boolean) from public, anon, authenticated;
-revoke all on function public.hot_stories_scheduler_tick() from public, anon, authenticated;
 
 grant execute on function public.hot_stories_refresh_run(text, boolean, uuid, boolean) to service_role;
-grant execute on function public.hot_stories_scheduler_tick() to service_role;
-
-do $$
-begin
-  begin
-    create extension if not exists pg_cron;
-  exception
-    when insufficient_privilege then
-      null;
-    when undefined_file then
-      null;
-  end;
-
-  if exists (select 1 from pg_extension where extname = 'pg_cron') then
-    begin
-      perform cron.schedule(
-        'parsecast-hot-stories-hourly',
-        '7 * * * *',
-        'select public.hot_stories_scheduler_tick();'
-      );
-    exception
-      when unique_violation then
-        perform cron.unschedule((select jobid from cron.job where jobname = 'parsecast-hot-stories-hourly' limit 1));
-        perform cron.schedule(
-          'parsecast-hot-stories-hourly',
-          '7 * * * *',
-          'select public.hot_stories_scheduler_tick();'
-        );
-      when undefined_table then
-        null;
-      when undefined_function then
-        null;
-    end;
-  end if;
-end
-$$;
 
