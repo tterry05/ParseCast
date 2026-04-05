@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-d-personalization-and-voice\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Personalization and Voice
 
 - Stage: Stage 2 - Could Have
@@ -15,3 +21,4 @@
 | 8 | U39 | Editable personal taste profile | [8-u39-editable-personal-taste-profile.md](./8-u39-editable-personal-taste-profile.md) |
 | 9 | G23 | Voice clone import marketplace (future, policy-gated) | [9-g23-voice-clone-import-marketplace-future-policy-gated.md](./9-g23-voice-clone-import-marketplace-future-policy-gated.md) |
 | 10 | G44 | Accessibility voice command shortcuts | [10-g44-accessibility-voice-command-shortcuts.md](./10-g44-accessibility-voice-command-shortcuts.md) |
+

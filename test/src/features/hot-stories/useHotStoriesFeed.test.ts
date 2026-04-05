@@ -3,6 +3,7 @@ import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch }
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 import { useHotStoriesFeed } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 import { audioService, subredditIconService } from "@/src/services";
+import { useAppStore } from "@/src/store";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
 jest.mock("@/src/services", () => ({
@@ -57,6 +58,62 @@ const defaultFilters: HotStoriesFilterState = {
   age: "all",
   sort: "popular",
 };
+
+function makeHotStoriesResponse(overrides?: { likedByMe?: boolean; likeCount?: number }) {
+  return {
+    data: {
+      fetchedAt: "2026-04-02T12:30:00.000Z",
+      totalStories: 1,
+      picks: [
+        {
+          rank: 1,
+          title: "Story",
+          subreddit: "r/test",
+          reason: "Trending now",
+          cacheHitCount: 10,
+          likeCount: overrides?.likeCount ?? 4,
+          playCount: 12,
+          likedByMe: overrides?.likedByMe ?? false,
+          trendScore: 10,
+          ageHours: 2,
+          createdAt: "2026-04-02T12:00:00.000Z",
+          durationSeconds: 120,
+          voiceId: "Puck",
+          audioMimeType: "audio/wav",
+          redditUrlHash: "abc123",
+          episodeId: "ep1",
+          redditUrl: "https://www.reddit.com/comments/abc123/",
+          sourceAuthor: "alice",
+          sourcePostId: "abc123",
+          audioUrl: "https://example.com/audio.wav",
+          generationMode: "narration",
+          podcastHostVoiceId: null,
+          podcastGuestVoiceId: null,
+          generationModel: "model-a",
+          generationPromptVersion: "v1",
+        },
+      ],
+    },
+    error: null,
+  };
+}
+
+function createDeferred<T>() {
+  let resolvePromise: ((value: T) => void) | null = null;
+  const promise = new Promise<T>((resolve) => {
+    resolvePromise = resolve;
+  });
+
+  return {
+    promise,
+    resolve: (value: T) => {
+      if (!resolvePromise) {
+        throw new Error("Deferred promise was not initialized.");
+      }
+      resolvePromise(value);
+    },
+  };
+}
 
 describe("hot stories filtering helpers", () => {
   const cards: HotStoryCardModel[] = [
@@ -152,6 +209,7 @@ describe("useHotStoriesFeed cache behavior", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-04-02T12:30:00.000Z"));
+    useAppStore.getState().setBootstrapStatus("ready");
     (subredditIconService.getIconUrl as jest.Mock).mockResolvedValue("https://example.com/icon.png");
     (audioService.toggleEpisodeLike as jest.Mock).mockResolvedValue({
       data: {
@@ -282,5 +340,206 @@ describe("useHotStoriesFeed cache behavior", () => {
       });
     });
     expect(audioService.getHotStories).toHaveBeenCalledTimes(2);
+  });
+
+  it("waits for bootstrap readiness before auto refetching", async () => {
+    useAppStore.getState().setBootstrapStatus("loading");
+    (audioService.getHotStories as jest.Mock).mockResolvedValue({
+      data: {
+        fetchedAt: "2026-04-02T12:30:00.000Z",
+        totalStories: 1,
+        picks: [
+          {
+            rank: 1,
+            title: "Story",
+            subreddit: "r/test",
+            reason: "Trending now",
+            cacheHitCount: 10,
+            likeCount: 4,
+            playCount: 12,
+            likedByMe: false,
+            trendScore: 10,
+            ageHours: 2,
+            createdAt: "2026-04-02T12:00:00.000Z",
+            durationSeconds: 120,
+            voiceId: "Puck",
+            audioMimeType: "audio/wav",
+            redditUrlHash: "abc123",
+            episodeId: "ep1",
+            redditUrl: "https://www.reddit.com/comments/abc123/",
+            sourceAuthor: "alice",
+            sourcePostId: "abc123",
+            audioUrl: "https://example.com/audio.wav",
+            generationMode: "narration",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            generationModel: "model-a",
+            generationPromptVersion: "v1",
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+    const request = {
+      sort: "newest" as const,
+      window: "24h" as const,
+      limit: 5,
+    };
+
+    let refetchPromise: Promise<void> | undefined;
+    act(() => {
+      refetchPromise = result.current.refetch("mount", request);
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(250);
+    });
+
+    expect(audioService.getHotStories).not.toHaveBeenCalled();
+
+    act(() => {
+      useAppStore.getState().setBootstrapStatus("ready");
+    });
+
+    if (!refetchPromise) {
+      throw new Error("Expected refetch promise to be created.");
+    }
+
+    await act(async () => {
+      jest.advanceTimersByTime(500);
+      await refetchPromise;
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("success");
+    });
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
+    expect(audioService.getHotStories).toHaveBeenCalledWith(request);
+  });
+
+  it("optimistically toggles likes before the server response resolves", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue(makeHotStoriesResponse());
+
+    const toggleDeferred = createDeferred<{
+      data: {
+        episodeId: string;
+        liked: boolean;
+        likeCount: number;
+        changed: boolean;
+        updatedAt: string;
+      };
+      error: null;
+    }>();
+    (audioService.toggleEpisodeLike as jest.Mock).mockImplementation(
+      () => toggleDeferred.promise
+    );
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "trending",
+        window: "7d",
+        limit: 9,
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.cards[0]?.likedByMe).toBe(false);
+    });
+
+    let togglePromise: Promise<unknown> | null = null;
+    act(() => {
+      togglePromise = result.current.toggleLike("ep1");
+    });
+
+    await waitFor(() => {
+      expect(result.current.cards[0]?.likedByMe).toBe(true);
+      expect(result.current.cards[0]?.likeCount).toBe(5);
+    });
+
+    if (!togglePromise) {
+      throw new Error("Expected toggle promise to be created.");
+    }
+
+    await act(async () => {
+      toggleDeferred.resolve({
+        data: {
+          episodeId: "ep1",
+          liked: true,
+          likeCount: 8,
+          changed: true,
+          updatedAt: "2026-04-02T12:31:00.000Z",
+        },
+        error: null,
+      });
+      await togglePromise;
+    });
+
+    expect(result.current.cards[0]?.likedByMe).toBe(true);
+    expect(result.current.cards[0]?.likeCount).toBe(8);
+    expect(audioService.toggleEpisodeLike).toHaveBeenCalledTimes(1);
+  });
+
+  it("rolls back optimistic likes when the mutation fails", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue(makeHotStoriesResponse());
+
+    const toggleDeferred = createDeferred<{
+      data: null;
+      error: {
+        type: string;
+        title: string;
+        status: number;
+        detail: string;
+      };
+    }>();
+    (audioService.toggleEpisodeLike as jest.Mock).mockImplementation(
+      () => toggleDeferred.promise
+    );
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "newest",
+        window: "24h",
+        limit: 11,
+      });
+    });
+    await waitFor(() => {
+      expect(result.current.cards[0]?.likedByMe).toBe(false);
+      expect(result.current.cards[0]?.likeCount).toBe(4);
+    });
+
+    let togglePromise: Promise<unknown> | null = null;
+    act(() => {
+      togglePromise = result.current.toggleLike("ep1");
+    });
+
+    await waitFor(() => {
+      expect(result.current.cards[0]?.likedByMe).toBe(true);
+      expect(result.current.cards[0]?.likeCount).toBe(5);
+    });
+
+    if (!togglePromise) {
+      throw new Error("Expected toggle promise to be created.");
+    }
+
+    await act(async () => {
+      toggleDeferred.resolve({
+        data: null,
+        error: {
+          type: "about:blank",
+          title: "Like failed",
+          status: 500,
+          detail: "Unable to save like right now.",
+        },
+      });
+      await togglePromise;
+    });
+
+    expect(result.current.cards[0]?.likedByMe).toBe(false);
+    expect(result.current.cards[0]?.likeCount).toBe(4);
+    expect(result.current.errorMessage).toBe("Unable to save like right now.");
+    expect(audioService.toggleEpisodeLike).toHaveBeenCalledTimes(1);
   });
 });

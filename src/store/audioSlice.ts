@@ -4,15 +4,17 @@ import type { Episode } from "@/src/types/episode";
 import type { AppStore, AudioSlice } from "@/src/store/store.types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
-const defaultProgress = {
-  positionMillis: 0,
-  durationMillis: 0,
-};
+function createDefaultProgress() {
+  return {
+    positionMillis: 0,
+    durationMillis: 0,
+  };
+}
 
 const defaultAudioState = {
   status: "idle" as const,
   currentEpisode: null,
-  progress: defaultProgress,
+  progress: createDefaultProgress(),
   isBackgroundEnabled: true,
   errorMessage: null,
   playbackSpeed: 1.0,
@@ -33,6 +35,14 @@ function toAudioUrlHost(audioUrl: string | undefined): string | null {
   }
 }
 
+function isSameEpisode(previousEpisode: Episode | null, nextEpisode: Episode | null): boolean {
+  if (!previousEpisode || !nextEpisode) {
+    return previousEpisode === nextEpisode;
+  }
+
+  return previousEpisode.id === nextEpisode.id && previousEpisode.audioUrl === nextEpisode.audioUrl;
+}
+
 export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set, get) => ({
   ...defaultAudioState,
   setStatus: (status) => {
@@ -50,6 +60,13 @@ export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set
   },
   setCurrentEpisode: (currentEpisode) => {
     set((state) => {
+      if (isSameEpisode(state.currentEpisode, currentEpisode)) {
+        logger.debug("audio.current-episode.unchanged", {
+          episodeId: currentEpisode?.id ?? null,
+        });
+        return state;
+      }
+
       logger.debug("audio.current-episode.updated", {
         previousEpisodeId: state.currentEpisode?.id ?? null,
         nextEpisodeId: currentEpisode?.id ?? null,
@@ -59,7 +76,13 @@ export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set
         audioUrlHost: toAudioUrlHost(currentEpisode?.audioUrl),
       });
 
-      return { currentEpisode };
+      const nextProgress =
+        state.currentEpisode?.id !== currentEpisode?.id ? createDefaultProgress() : state.progress;
+
+      return {
+        currentEpisode,
+        progress: nextProgress,
+      };
     });
   },
   setProgress: (progress) => {
@@ -120,6 +143,10 @@ export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set
   },
   resetAudioState: () => {
     logger.debug("audio.state.reset");
-    set(defaultAudioState);
+    set({
+      ...defaultAudioState,
+      progress: createDefaultProgress(),
+      queue: [],
+    });
   },
 });

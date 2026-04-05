@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-c-library-and-organization\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Library and Organization
 
 - Stage: Stage 2 - Could Have
@@ -13,3 +19,4 @@
 | 9 | G24 | "Listen later" inbox from share extension | [9-g24-listen-later-inbox-from-share-extension.md](./9-g24-listen-later-inbox-from-share-extension.md) |
 | 9 | G26 | Smart duplicate merge in user library across variants | [9-g26-smart-duplicate-merge-in-user-library-across-variants.md](./9-g26-smart-duplicate-merge-in-user-library-across-variants.md) |
 | 9 | G27 | Library auto-tagging by topic and sentiment | [9-g27-library-auto-tagging-by-topic-and-sentiment.md](./9-g27-library-auto-tagging-by-topic-and-sentiment.md) |
+

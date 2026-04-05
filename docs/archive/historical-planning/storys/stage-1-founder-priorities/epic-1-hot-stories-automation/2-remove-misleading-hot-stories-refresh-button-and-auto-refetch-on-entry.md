@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-1-founder-priorities\epic-1-hot-stories-automation\2-remove-misleading-hot-stories-refresh-button-and-auto-refetch-on-entry.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # GR-10: Remove misleading Hot Stories refresh button and auto-refetch on entry
 
 ## Metadata
@@ -74,3 +80,4 @@ This story is implementation-ready and should ship without unresolved product qu
 - Required code, configs, and docs are updated in the implementation PR.
 - QA checklist is complete with evidence in PR.
 - Rollout and rollback strategy are documented if feature flag is being enabled.
+

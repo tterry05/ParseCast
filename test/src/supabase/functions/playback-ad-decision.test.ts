@@ -17,6 +17,25 @@ interface PlaybackAdEventRow {
 interface ProfileRow {
   is_premium: boolean;
   premium_expires_at: string | null;
+  created_at: string | null;
+}
+
+interface AnonymousUsageCounterRow {
+  created_at: string;
+}
+
+interface UpsertResult {
+  error: { message: string } | null;
+}
+
+interface TableClientMock<Row> {
+  select: jest.MockedFunction<(columns: string) => SelectBuilder<Row>>;
+  upsert?: jest.MockedFunction<
+    (
+      values: Record<string, unknown>,
+      options: { onConflict: string; ignoreDuplicates: boolean }
+    ) => Promise<UpsertResult>
+  >;
 }
 
 interface SelectBuilder<Row> {
@@ -28,7 +47,7 @@ interface SelectBuilder<Row> {
 }
 
 interface ServiceClientMock {
-  from: jest.MockedFunction<(table: string) => { select: jest.MockedFunction<(columns: string) => SelectBuilder<unknown>> }>;
+  from: jest.MockedFunction<(table: string) => TableClientMock<unknown>>;
 }
 
 interface AuthContextMock {
@@ -44,10 +63,11 @@ const mockRequireAnonymousDeviceId = jest.fn<(authContext: AuthContextMock) => s
 const mockGetConfigValue = jest.fn<(serviceClient: unknown, key: string, fallback: unknown) => Promise<unknown>>();
 
 let capturedHandler: PlaybackAdDecisionHandler | null = null;
+const ONE_HOUR_MS = 60 * 60 * 1000;
 
 function createServiceClient(): ServiceClientMock {
   return {
-    from: createMockFunction<(table: string) => { select: jest.MockedFunction<(columns: string) => SelectBuilder<unknown>> }>(),
+    from: createMockFunction<(table: string) => TableClientMock<unknown>>(),
   };
 }
 
@@ -79,6 +99,45 @@ function createEventSelectBuilder(result: QueryResult<PlaybackAdEventRow>): Sele
     error: null,
   });
   return builder;
+}
+
+function createAnonymousUsageCounterSelectBuilder(result: {
+  data: AnonymousUsageCounterRow | null;
+  error: { message: string } | null;
+}): SelectBuilder<AnonymousUsageCounterRow> {
+  const builder = {} as SelectBuilder<AnonymousUsageCounterRow>;
+  builder.eq = createMockFunction<(column: string, value: unknown) => SelectBuilder<AnonymousUsageCounterRow>>()
+    .mockImplementation(() => builder);
+  builder.gte = createMockFunction<(column: string, value: unknown) => SelectBuilder<AnonymousUsageCounterRow>>()
+    .mockImplementation(() => builder);
+  builder.order = createMockFunction<
+    (column: string, options: { ascending: boolean }) => SelectBuilder<AnonymousUsageCounterRow>
+  >().mockImplementation(() => builder);
+  builder.limit = createMockFunction<
+    (count: number) => Promise<QueryResult<AnonymousUsageCounterRow>> | SelectBuilder<AnonymousUsageCounterRow>
+  >().mockImplementation(() => builder);
+  builder.maybeSingle = createMockFunction<
+    () => Promise<{ data: AnonymousUsageCounterRow | null; error: { message: string } | null }>
+  >().mockResolvedValue(result);
+  return builder;
+}
+
+function createUpsertMock(
+  result: UpsertResult = {
+    error: null,
+  }
+): jest.MockedFunction<
+  (
+    values: Record<string, unknown>,
+    options: { onConflict: string; ignoreDuplicates: boolean }
+  ) => Promise<UpsertResult>
+> {
+  return createMockFunction<
+    (
+      values: Record<string, unknown>,
+      options: { onConflict: string; ignoreDuplicates: boolean }
+    ) => Promise<UpsertResult>
+  >().mockResolvedValue(result);
 }
 
 function loadHandler(): PlaybackAdDecisionHandler {
@@ -218,6 +277,7 @@ describe("supabase/functions/playback-ad-decision", () => {
       data: {
         is_premium: true,
         premium_expires_at: new Date(Date.now() + 86400000).toISOString(),
+        created_at: new Date(Date.now() - 86400000).toISOString(),
       },
       error: null,
     });
@@ -253,6 +313,161 @@ describe("supabase/functions/playback-ad-decision", () => {
     );
   });
 
+  it("returns 200 with shouldPlayPreroll false during the initial device grace period", async () => {
+    jest.useFakeTimers();
+    try {
+      const now = new Date("2026-01-10T12:00:00.000Z");
+      jest.setSystemTime(now);
+
+      const serviceClient = createServiceClient();
+      const anonymousDeviceId = "a2d2d2d2-1111-4444-8888-aaaaaaaaaaaa";
+      const usageSelectBuilder = createAnonymousUsageCounterSelectBuilder({
+        data: {
+          created_at: new Date(now.getTime() - (6 * ONE_HOUR_MS)).toISOString(),
+        },
+        error: null,
+      });
+      const usageUpsertMock = createUpsertMock();
+
+      serviceClient.from.mockImplementation((table) => {
+        if (table === "anonymous_usage_counters") {
+          return {
+            select: createSelectMock(usageSelectBuilder as SelectBuilder<unknown>),
+            upsert: usageUpsertMock,
+          };
+        }
+
+        return {
+          select: createSelectMock(
+            createEventSelectBuilder({
+              data: [],
+              error: null,
+            }) as SelectBuilder<unknown>
+          ),
+        };
+      });
+
+      mockRequireAuthContext.mockResolvedValueOnce({
+        serviceClient,
+        userId: "anon-user-1",
+        isAnonymous: true,
+        requestId: "req-1",
+        anonymousDeviceId,
+      });
+      mockRequireAnonymousDeviceId.mockReturnValueOnce(anonymousDeviceId);
+
+      mockGetConfigValue.mockImplementation(async (_client, key, fallback) => {
+        if (key === "preroll_enabled") return true;
+        return fallback;
+      });
+
+      const handler = loadHandler();
+      const response = await handler(createRequest("POST", { episodeId: "ep-1" }));
+      const body = (await response.json()) as Record<string, unknown>;
+
+      expect(response.status).toBe(200);
+      expect(body).toEqual(
+        expect.objectContaining({
+          shouldPlayPreroll: false,
+          reason: "initial_grace_period",
+          ad: null,
+        })
+      );
+      expect(usageUpsertMock).toHaveBeenCalledWith(
+        expect.objectContaining({
+          device_id: anonymousDeviceId,
+        }),
+        expect.objectContaining({
+          onConflict: "device_id",
+          ignoreDuplicates: true,
+        })
+      );
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
+  it("returns 200 with shouldPlayPreroll false during signup bonus grace after initial grace", async () => {
+    jest.useFakeTimers();
+    try {
+      const now = new Date("2026-01-10T12:00:00.000Z");
+      jest.setSystemTime(now);
+
+      const serviceClient = createServiceClient();
+      const anonymousDeviceId = "b3e3e3e3-2222-4444-8888-bbbbbbbbbbbb";
+      const profileCreatedAt = new Date(now.getTime() - (29 * ONE_HOUR_MS)).toISOString();
+      const deviceFirstSeenAt = new Date(now.getTime() - (30 * ONE_HOUR_MS)).toISOString();
+      const profileSelectBuilder = createProfileSelectBuilder({
+        data: {
+          is_premium: false,
+          premium_expires_at: null,
+          created_at: profileCreatedAt,
+        },
+        error: null,
+      });
+      const usageSelectBuilder = createAnonymousUsageCounterSelectBuilder({
+        data: {
+          created_at: deviceFirstSeenAt,
+        },
+        error: null,
+      });
+      const usageUpsertMock = createUpsertMock();
+
+      serviceClient.from.mockImplementation((table) => {
+        if (table === "profiles") {
+          return {
+            select: createSelectMock(profileSelectBuilder as SelectBuilder<unknown>),
+          };
+        }
+
+        if (table === "anonymous_usage_counters") {
+          return {
+            select: createSelectMock(usageSelectBuilder as SelectBuilder<unknown>),
+            upsert: usageUpsertMock,
+          };
+        }
+
+        return {
+          select: createSelectMock(
+            createEventSelectBuilder({
+              data: [],
+              error: null,
+            }) as SelectBuilder<unknown>
+          ),
+        };
+      });
+
+      mockRequireAuthContext.mockResolvedValueOnce({
+        serviceClient,
+        userId: "user-1",
+        isAnonymous: false,
+        requestId: "req-1",
+        anonymousDeviceId,
+      });
+
+      mockGetConfigValue.mockImplementation(async (_client, key, fallback) => {
+        if (key === "preroll_enabled") return true;
+        return fallback;
+      });
+
+      const handler = loadHandler();
+      const response = await handler(createRequest("POST", { episodeId: "ep-1" }));
+      const body = (await response.json()) as Record<string, unknown>;
+
+      expect(response.status).toBe(200);
+      expect(body).toEqual(
+        expect.objectContaining({
+          shouldPlayPreroll: false,
+          reason: "signup_grace_period",
+          ad: null,
+        })
+      );
+      expect(usageUpsertMock).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("returns 200 with shouldPlayPreroll false when daily cap is reached", async () => {
     const serviceClient = createServiceClient();
     const eventSelectBuilder = createEventSelectBuilder({
@@ -261,7 +476,7 @@ describe("supabase/functions/playback-ad-decision", () => {
     });
 
     const profileSelectBuilder = createProfileSelectBuilder({
-      data: { is_premium: false, premium_expires_at: null },
+      data: { is_premium: false, premium_expires_at: null, created_at: new Date(Date.now() - 172800000).toISOString() },
       error: null,
     });
 
@@ -307,7 +522,7 @@ describe("supabase/functions/playback-ad-decision", () => {
     });
 
     const profileSelectBuilder = createProfileSelectBuilder({
-      data: { is_premium: false, premium_expires_at: null },
+      data: { is_premium: false, premium_expires_at: null, created_at: new Date(Date.now() - 172800000).toISOString() },
       error: null,
     });
 
@@ -355,6 +570,93 @@ describe("supabase/functions/playback-ad-decision", () => {
     );
   });
 
+  it("returns 200 with shouldPlayPreroll true when initial and signup grace windows are expired", async () => {
+    jest.useFakeTimers();
+    try {
+      const now = new Date("2026-01-10T12:00:00.000Z");
+      jest.setSystemTime(now);
+
+      const serviceClient = createServiceClient();
+      const anonymousDeviceId = "c4f4f4f4-3333-4444-8888-cccccccccccc";
+      const profileCreatedAt = new Date(now.getTime() - (54 * ONE_HOUR_MS)).toISOString();
+      const deviceFirstSeenAt = new Date(now.getTime() - (55 * ONE_HOUR_MS)).toISOString();
+      const eventSelectBuilder = createEventSelectBuilder({
+        data: [],
+        error: null,
+      });
+      const profileSelectBuilder = createProfileSelectBuilder({
+        data: { is_premium: false, premium_expires_at: null, created_at: profileCreatedAt },
+        error: null,
+      });
+      const usageSelectBuilder = createAnonymousUsageCounterSelectBuilder({
+        data: {
+          created_at: deviceFirstSeenAt,
+        },
+        error: null,
+      });
+      const usageUpsertMock = createUpsertMock();
+
+      serviceClient.from.mockImplementation((table) => {
+        if (table === "playback_ad_events") {
+          return { select: createSelectMock(eventSelectBuilder as SelectBuilder<unknown>) };
+        }
+
+        if (table === "profiles") {
+          return { select: createSelectMock(profileSelectBuilder as SelectBuilder<unknown>) };
+        }
+
+        if (table === "anonymous_usage_counters") {
+          return {
+            select: createSelectMock(usageSelectBuilder as SelectBuilder<unknown>),
+            upsert: usageUpsertMock,
+          };
+        }
+
+        return { select: createSelectMock(profileSelectBuilder as SelectBuilder<unknown>) };
+      });
+
+      mockRequireAuthContext.mockResolvedValueOnce({
+        serviceClient,
+        userId: "user-1",
+        isAnonymous: false,
+        requestId: "req-1",
+        anonymousDeviceId,
+      });
+
+      mockGetConfigValue.mockImplementation(async (_client, key, fallback) => {
+        if (key === "preroll_enabled") return true;
+        if (key === "preroll_house_ad_audio_url") return "https://example.com/ad.mp3";
+        if (key === "preroll_house_ad_id") return "house-ad-1";
+        if (key === "preroll_house_ad_audio_mime_type") return "audio/mpeg";
+        if (key === "preroll_house_ad_duration_seconds") return 15;
+        if (key === "preroll_house_ad_provider") return "house";
+        return fallback;
+      });
+
+      const handler = loadHandler();
+      const response = await handler(createRequest("POST", { episodeId: "ep-1" }));
+      const body = (await response.json()) as Record<string, unknown>;
+
+      expect(response.status).toBe(200);
+      expect(body).toEqual(
+        expect.objectContaining({
+          shouldPlayPreroll: true,
+          reason: "eligible",
+          ad: expect.objectContaining({
+            adId: "house-ad-1",
+            audioUrl: "https://example.com/ad.mp3",
+            audioMimeType: "audio/mpeg",
+            durationSeconds: 15,
+            provider: "house",
+          }),
+        })
+      );
+      expect(usageUpsertMock).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
+
   it("returns 200 with shouldPlayPreroll false when ad creative is unavailable", async () => {
     const serviceClient = createServiceClient();
     const eventSelectBuilder = createEventSelectBuilder({
@@ -363,7 +665,7 @@ describe("supabase/functions/playback-ad-decision", () => {
     });
 
     const profileSelectBuilder = createProfileSelectBuilder({
-      data: { is_premium: false, premium_expires_at: null },
+      data: { is_premium: false, premium_expires_at: null, created_at: new Date(Date.now() - 172800000).toISOString() },
       error: null,
     });
 

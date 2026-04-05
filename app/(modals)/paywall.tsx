@@ -30,7 +30,6 @@ const profileService = new ProfileService();
 const TERMS_ROUTE: Href = "/terms-and-conditions";
 const PRIVACY_ROUTE: Href = "/privacy-policy";
 const PREMIUM_ENTITLEMENT_IDS = ["pro_access", "premium"];
-const CREDIT_PACK_IDENTIFIERS = ["postcast_credits_5", "postcast_credits_10"];
 
 function resolveRevenueCatPlatform(): "ios" | "android" {
   return Platform.OS === "ios" ? "ios" : "android";
@@ -60,26 +59,7 @@ function isPremiumPackage(packageItem: RevenueCatOfferingPackage): boolean {
     return true;
   }
 
-  return !isCredits5Package(packageItem.packageIdentifier) && !isCredits10Package(packageItem.packageIdentifier);
-}
-
-function isCredits5Package(identifier: string): boolean {
-  const normalized = normalizePackageIdentifier(identifier);
-  return normalized === "postcast_credits_5" || normalized.endsWith("_credits_5") || normalized.endsWith(".credits.5");
-}
-
-function isCredits10Package(identifier: string): boolean {
-  const normalized = normalizePackageIdentifier(identifier);
-  return normalized === "postcast_credits_10" || normalized.endsWith("_credits_10") || normalized.endsWith(".credits.10");
-}
-
-function isCreditPackage(identifier: string): boolean {
-  const normalized = normalizePackageIdentifier(identifier);
-  if (isCredits5Package(normalized) || isCredits10Package(normalized)) {
-    return true;
-  }
-
-  return CREDIT_PACK_IDENTIFIERS.some((target) => normalized === target || normalized.includes("credit"));
+  return true;
 }
 
 function getGenerationTierCount(packageItem: RevenueCatOfferingPackage): number | null {
@@ -163,26 +143,6 @@ export default function PaywallModalScreen() {
     return withTier;
   }, [premiumPackages]);
   const primaryPremiumPackage = premiumTierPackages[0]?.pkg ?? premiumPackages[0] ?? null;
-
-  const credits5Package = useMemo(
-    () => packages.find((pkg) => isCredits5Package(pkg.packageIdentifier)) ?? null,
-    [packages]
-  );
-  const credits10Package = useMemo(
-    () => packages.find((pkg) => isCredits10Package(pkg.packageIdentifier)) ?? null,
-    [packages]
-  );
-  const additionalCreditPackages = useMemo(
-    () =>
-      packages.filter((pkg) => {
-        if (!isCreditPackage(pkg.packageIdentifier)) {
-          return false;
-        }
-
-        return pkg.packageIdentifier !== credits5Package?.packageIdentifier && pkg.packageIdentifier !== credits10Package?.packageIdentifier;
-      }),
-    [credits10Package?.packageIdentifier, credits5Package?.packageIdentifier, packages]
-  );
 
   const premiumTierSummary = useMemo(() => {
     const lines = premiumTierPackages.map(({ pkg, tierCount }) => ({
@@ -380,46 +340,6 @@ export default function PaywallModalScreen() {
             )}
           </Pressable>
 
-          <Text style={styles.creditSectionLabel}>Or buy a credit pack:</Text>
-          <View style={styles.creditRow}>
-            <Pressable
-              style={[ui.secondaryButton, styles.creditButton, !credits5Package || purchasePackageId !== null ? styles.disabledCta : null]}
-              disabled={!credits5Package || purchasePackageId !== null || restoringPurchases}
-              onPress={() => {
-                void handlePurchase(credits5Package);
-              }}
-            >
-              <Text style={ui.secondaryButtonText}>
-                {credits5Package ? `5 episodes — ${credits5Package.localizedPrice}` : "5-pack unavailable"}
-              </Text>
-            </Pressable>
-            <Pressable
-              style={[ui.secondaryButton, styles.creditButton, !credits10Package || purchasePackageId !== null ? styles.disabledCta : null]}
-              disabled={!credits10Package || purchasePackageId !== null || restoringPurchases}
-              onPress={() => {
-                void handlePurchase(credits10Package);
-              }}
-            >
-              <Text style={ui.secondaryButtonText}>
-                {credits10Package ? `10 episodes — ${credits10Package.localizedPrice}` : "10-pack unavailable"}
-              </Text>
-            </Pressable>
-          </View>
-          {additionalCreditPackages.map((pkg) => (
-            <Pressable
-              key={pkg.packageIdentifier}
-              style={[ui.secondaryButton, styles.extraCreditButton, purchasePackageId !== null ? styles.disabledCta : null]}
-              disabled={purchasePackageId !== null || restoringPurchases}
-              onPress={() => {
-                void handlePurchase(pkg);
-              }}
-            >
-              <Text style={ui.secondaryButtonText}>
-                {pkg.packageIdentifier} — {pkg.localizedPrice}
-              </Text>
-            </Pressable>
-          ))}
-
           <View style={styles.footerRow}>
             <Pressable
               accessibilityRole="button"
@@ -514,26 +434,6 @@ const createStyles = (palette: AppPalette) =>
     },
     disabledCta: {
       opacity: 0.65,
-    },
-    creditSectionLabel: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      marginTop: spacing.md,
-    },
-    creditRow: {
-      columnGap: spacing.sm,
-      flexDirection: "row",
-      marginTop: spacing.xs,
-    },
-    creditButton: {
-      flex: 1,
-      marginTop: 0,
-      minHeight: 44,
-      paddingHorizontal: spacing.xs,
-    },
-    extraCreditButton: {
-      marginTop: spacing.xs,
-      minHeight: 42,
     },
     footerRow: {
       alignItems: "center",

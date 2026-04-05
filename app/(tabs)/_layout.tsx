@@ -37,7 +37,6 @@ export default function TabLayout() {
             },
           }}
           disableTransparentOnScrollEdge
-          minimizeBehavior="onScrollDown"
           blurEffect={colorScheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
           tintColor={palette.tabBarBorder}
           hidden={keyboardVisible}

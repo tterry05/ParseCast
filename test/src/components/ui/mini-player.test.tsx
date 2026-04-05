@@ -1,0 +1,156 @@
+import React from "react";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+
+import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
+import { usePlayer } from "@/src/features/player";
+import type { PlayerState } from "@/src/features/player";
+import { useColorScheme, useKeyboardVisible } from "@/src/hooks";
+import { subredditIconService } from "@/src/services";
+import { useAudioStore } from "@/src/store";
+import type { AppStore } from "@/src/store";
+import type { Episode } from "@/src/types/episode";
+
+const mockPush = jest.fn();
+const mockTogglePlayback = jest.fn<Promise<void>, []>(() => Promise.resolve());
+
+jest.mock("expo-router", () => ({
+  useRouter: () => ({
+    push: mockPush,
+  }),
+}));
+
+jest.mock("@expo/vector-icons", () => {
+  const React = require("react");
+  const { Text } = require("react-native");
+
+  return {
+    Ionicons: ({ name }: { name: string }) => <Text>{name}</Text>,
+  };
+});
+
+jest.mock("@/src/features/player", () => ({
+  usePlayer: jest.fn(),
+}));
+
+jest.mock("@/src/hooks", () => ({
+  useColorScheme: jest.fn(),
+  useKeyboardVisible: jest.fn(),
+}));
+
+jest.mock("@/src/services", () => ({
+  subredditIconService: {
+    getIconUrl: jest.fn(),
+  },
+}));
+
+jest.mock("@/src/store", () => ({
+  useAudioStore: jest.fn(),
+}));
+
+const mockUsePlayer = usePlayer as jest.MockedFunction<typeof usePlayer>;
+const mockUseColorScheme = useColorScheme as jest.MockedFunction<typeof useColorScheme>;
+const mockUseKeyboardVisible = useKeyboardVisible as jest.MockedFunction<typeof useKeyboardVisible>;
+const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockGetIconUrl = subredditIconService.getIconUrl as jest.MockedFunction<typeof subredditIconService.getIconUrl>;
+const mockSeekBy = jest.fn<Promise<void>, [number]>(() => Promise.resolve());
+const mockSetPlaybackSpeed = jest.fn<void, [number]>();
+const mockSkipNext = jest.fn<void, []>();
+const mockSkipPrevious = jest.fn<void, []>();
+const mockHandlePlayerExit = jest.fn<Promise<void>, []>(() => Promise.resolve());
+
+const mockEpisode: Episode = {
+  id: "episode-1",
+  redditUrl: "https://reddit.com/r/AskReddit/comments/abc123/example-post",
+  redditUrlHash: "abc123hash",
+  subreddit: "AskReddit",
+  title: "Example episode title",
+  sourcePostId: "abc123",
+  sourceAuthor: "user123",
+  audioUrl: "https://example.com/audio.mp3",
+  audioMimeType: "audio/mpeg",
+  durationSeconds: 120,
+  voiceId: "Puck",
+  generationMode: "narration",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+  generationModel: "gemini-2.5-flash",
+  generationPromptVersion: "v1",
+  createdAt: "2026-04-01T00:00:00.000Z",
+};
+
+function mockAudioState(currentEpisode: Episode | null = mockEpisode): void {
+  const state = {
+    currentEpisode,
+    progress: {
+      positionMillis: 30_000,
+      durationMillis: 120_000,
+    },
+  } as unknown as AppStore;
+
+  mockUseAudioStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(state)) as typeof useAudioStore
+  );
+}
+
+function createMockPlayerState(overrides: Partial<PlayerState> = {}): PlayerState {
+  return {
+    isReady: true,
+    isPlaying: false,
+    loading: false,
+    playbackMessage: null,
+    playbackSpeed: 1,
+    togglePlayback: mockTogglePlayback,
+    seekBy: mockSeekBy,
+    setPlaybackSpeed: mockSetPlaybackSpeed,
+    skipNext: mockSkipNext,
+    skipPrevious: mockSkipPrevious,
+    handlePlayerExit: mockHandlePlayerExit,
+    ...overrides,
+  };
+}
+
+describe("MiniPlayer", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockUseColorScheme.mockReturnValue("light");
+    mockUseKeyboardVisible.mockReturnValue(false);
+    mockUsePlayer.mockReturnValue(createMockPlayerState());
+    mockGetIconUrl.mockImplementation(() => new Promise<string>(() => {}));
+    mockAudioState();
+  });
+
+  it("toggles playback from the play icon without opening the full player", () => {
+    render(<MiniPlayer bottomInset={0} />);
+
+    const stopPropagation = jest.fn();
+    fireEvent(screen.getByTestId("mini-player-play-toggle"), "press", {
+      stopPropagation,
+    });
+
+    expect(stopPropagation).toHaveBeenCalledTimes(1);
+    expect(mockTogglePlayback).toHaveBeenCalledTimes(1);
+    expect(mockPush).not.toHaveBeenCalled();
+  });
+
+  it("opens the full player when the mini-player title area is pressed", () => {
+    render(<MiniPlayer bottomInset={0} />);
+
+    fireEvent.press(screen.getByText("Example episode title"));
+
+    expect(mockPush).toHaveBeenCalledWith("/player");
+  });
+
+  it("renders a pause icon when playback is active", () => {
+    mockUsePlayer.mockReturnValue(createMockPlayerState({ isPlaying: true }));
+
+    render(<MiniPlayer bottomInset={0} />);
+
+    expect(screen.getByText("pause")).toBeTruthy();
+  });
+
+  it("renders a play icon when playback is inactive", () => {
+    render(<MiniPlayer bottomInset={0} />);
+
+    expect(screen.getByText("play")).toBeTruthy();
+  });
+});

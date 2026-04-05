@@ -58,6 +58,8 @@ function mockUserStore(accountTabEnabled: boolean, hotStoriesEnabled = true): vo
       sessionDiagnosticsEnabled: false,
       bannerMessage: null,
       bannerType: null,
+      readOnlyModeEnabled: false,
+      adsEnabled: true,
     },
   };
 

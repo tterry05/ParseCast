@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-b-discovery-and-curation\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Discovery and Curation
 
 - Stage: Stage 2 - Could Have
@@ -31,3 +37,4 @@
 | 9 | U45 | Quote highlights from comments | [9-u45-quote-highlights-from-comments.md](./9-u45-quote-highlights-from-comments.md) |
 | 10 | G37 | Trust badge on stories with high extraction confidence | [10-g37-trust-badge-on-stories-with-high-extraction-confidence.md](./10-g37-trust-badge-on-stories-with-high-extraction-confidence.md) |
 | 10 | G38 | Source quality score shown before generation | [10-g38-source-quality-score-shown-before-generation.md](./10-g38-source-quality-score-shown-before-generation.md) |
+

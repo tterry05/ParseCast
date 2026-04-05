@@ -9,6 +9,7 @@ import { SafeAreaProvider, useSafeAreaInsets } from "react-native-safe-area-cont
 
 import { AppBanner } from "@/src/components/ui/AppBanner";
 import { BootstrapGate } from "@/src/features/bootstrap/components/BootstrapGate";
+import { PlayerProvider } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ensureReactNativeVersionCompat } from "@/src/utils/react-native-version-compat";
 
@@ -37,43 +38,46 @@ function RootLayoutNav() {
     <SafeAreaProvider>
       <ThemeProvider value={colorScheme === "dark" ? DarkTheme : DefaultTheme}>
         <BootstrapGate>
-          <View style={{ flex: 1 }}>
-            <AppBanner topInset={insets.top} />
+          <PlayerProvider>
             <View style={{ flex: 1 }}>
-              <Stack>
-                <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-                <Stack.Screen
-                  name="player"
-                  options={{
-                    headerShown: false,
-                    presentation: "modal",
-                  }}
-                />
-                <Stack.Screen
-                  name="(modals)/paywall"
-                  options={{
-                    title: "Premium",
-                    presentation: "formSheet",
-                  }}
-                />
-                <Stack.Screen
-                  name="privacy-policy"
-                  options={{
-                    title: "Privacy Policy",
-                    presentation: "modal",
-                  }}
-                />
-                <Stack.Screen
-                  name="terms-and-conditions"
-                  options={{
-                    title: "Terms & Conditions",
-                    presentation: "modal",
-                  }}
-                />
-                <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
-              </Stack>
+              <AppBanner topInset={insets.top} />
+              <View style={{ flex: 1 }}>
+                <Stack>
+                  <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+                  <Stack.Screen
+                    name="player"
+                    options={{
+                      headerShown: false,
+                      presentation: "modal",
+                      animation: "slide_from_bottom",
+                    }}
+                  />
+                  <Stack.Screen
+                    name="(modals)/paywall"
+                    options={{
+                      title: "Premium",
+                      presentation: "formSheet",
+                    }}
+                  />
+                  <Stack.Screen
+                    name="privacy-policy"
+                    options={{
+                      title: "Privacy Policy",
+                      presentation: "modal",
+                    }}
+                  />
+                  <Stack.Screen
+                    name="terms-and-conditions"
+                    options={{
+                      title: "Terms & Conditions",
+                      presentation: "modal",
+                    }}
+                  />
+                  <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
+                </Stack>
+              </View>
             </View>
-          </View>
+          </PlayerProvider>
           <StatusBar style={colorScheme === "dark" ? "light" : "dark"} />
         </BootstrapGate>
       </ThemeProvider>

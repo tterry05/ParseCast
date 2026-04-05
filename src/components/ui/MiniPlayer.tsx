@@ -2,7 +2,9 @@ import React from "react";
 import { View, Text, StyleSheet, Pressable, Image } from "react-native";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
+import { Ionicons } from "@expo/vector-icons";
 
+import { usePlayer } from "@/src/features/player";
 import { useColorScheme, useKeyboardVisible } from "@/src/hooks";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
@@ -13,6 +15,8 @@ interface MiniPlayerProps {
   bottomInset: number;
 }
 
+const MINI_PLAYER_PLAY_ICON_SIZE = 20;
+
 export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
@@ -20,8 +24,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const keyboardVisible = useKeyboardVisible();
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
-  const status = useAudioStore((state) => state.status);
-  const isPlaying = status === "playing";
+  const { isPlaying, togglePlayback } = usePlayer();
   const [iconUrl, setIconUrl] = useState<string | null>(null);
 
   useEffect(() => {
@@ -55,6 +58,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
 
   return (
     <Pressable
+      testID="mini-player-overlay"
       style={[
         styles.container,
         {
@@ -82,14 +86,23 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
         </View>
 
         <Pressable
+          testID="mini-player-play-toggle"
           style={styles.playButton}
           onPress={(event) => {
             event.stopPropagation();
-            router.push("/player");
+            void togglePlayback();
           }}
+          accessibilityRole="button"
+          accessibilityLabel={isPlaying ? "Pause playback" : "Play playback"}
           hitSlop={8}
         >
-          <Text style={[styles.playIcon, { color: palette.textPrimary }]}>{isPlaying ? "⏸" : "▶"}</Text>
+          <Ionicons
+            testID="mini-player-play-icon"
+            name={isPlaying ? "pause" : "play"}
+            size={MINI_PLAYER_PLAY_ICON_SIZE}
+            color={palette.textPrimary}
+            style={!isPlaying ? styles.playIconOffset : undefined}
+          />
         </Pressable>
       </View>
     </Pressable>
@@ -144,7 +157,7 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     width: 36,
   },
-  playIcon: {
-    fontSize: 20,
+  playIconOffset: {
+    marginLeft: 2,
   },
 });

@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-e-trust-safety-and-privacy\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Trust, Safety, and Privacy
 
 - Stage: Stage 2 - Could Have
@@ -17,3 +23,4 @@
 | 10 | G41 | Moderation explainability panel ("why blocked/hidden") | [10-g41-moderation-explainability-panel-why-blocked-hidden.md](./10-g41-moderation-explainability-panel-why-blocked-hidden.md) |
 | 10 | G42 | Crisis-mode kill switch for problematic subreddits | [10-g42-crisis-mode-kill-switch-for-problematic-subreddits.md](./10-g42-crisis-mode-kill-switch-for-problematic-subreddits.md) |
 | 10 | G43 | Regional compliance presets (age gates, ad policy flags) | [10-g43-regional-compliance-presets-age-gates-ad-policy-flags.md](./10-g43-regional-compliance-presets-age-gates-ad-policy-flags.md) |
+

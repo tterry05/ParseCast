@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-e-trust-safety-and-privacy\10-g42-crisis-mode-kill-switch-for-problematic-subreddits.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # G42: Crisis-mode kill switch for problematic subreddits
 
 ## Metadata
@@ -78,3 +84,4 @@ This story is implementation-ready and should ship without unresolved product qu
 - Required code, configs, and docs are updated in the implementation PR.
 - QA checklist is complete with evidence in PR.
 - Rollout and rollback strategy are documented if feature flag is being enabled.
+

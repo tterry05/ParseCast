@@ -1,5 +1,6 @@
 import React from "react";
 import { View, Text, StyleSheet, Pressable, Image } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
 import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -10,11 +11,29 @@ interface TrackRowProps {
   imageUrl?: string | undefined;
   duration?: string;
   onPress: () => void;
+  onLongPress?: () => void;
   isActive?: boolean;
   onPressMore?: () => void;
+  rowHitSlop?: number;
+  playButtonHitSlop?: number;
+  playButtonSize?: number;
+  playIconSize?: number;
 }
 
-export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActive, onPressMore }: TrackRowProps) {
+export function TrackRow({
+  title,
+  subtitle,
+  imageUrl,
+  duration,
+  onPress,
+  onLongPress,
+  isActive,
+  onPressMore,
+  rowHitSlop = 8,
+  playButtonHitSlop = 10,
+  playButtonSize = 44,
+  playIconSize = 22,
+}: TrackRowProps) {
   const theme = useColorScheme();
   const palette = colors[theme];
   const imageSource = imageUrl ? { uri: imageUrl } : require("@/assets/images/icon.png");
@@ -26,7 +45,9 @@ export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActiv
         isActive && { backgroundColor: palette.surfaceElevated }
       ]}
       onPress={onPress}
+      onLongPress={onLongPress}
       android_ripple={{ color: palette.surfaceElevated }}
+      hitSlop={rowHitSlop}
     >
       <Image 
         source={imageSource} 
@@ -53,6 +74,24 @@ export function TrackRow({ title, subtitle, imageUrl, duration, onPress, isActiv
           {duration}
         </Text>
       )}
+
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`Play ${title}`}
+        style={[
+          styles.playButton,
+          {
+            width: playButtonSize,
+            height: playButtonSize,
+            borderRadius: playButtonSize / 2,
+            backgroundColor: palette.surfaceElevated,
+          },
+        ]}
+        onPress={onPress}
+        hitSlop={playButtonHitSlop}
+      >
+        <Ionicons name="play" size={playIconSize} color={isActive ? palette.accent : palette.textPrimary} style={styles.playIcon} />
+      </Pressable>
       
       {onPressMore ? (
         <Pressable style={styles.moreButton} onPress={onPressMore} hitSlop={8}>
@@ -69,7 +108,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     paddingVertical: spacing.sm,
     paddingHorizontal: spacing.md,
-    height: 72,
+    minHeight: 80,
   },
   artwork: {
     width: 48,
@@ -92,7 +131,15 @@ const styles = StyleSheet.create({
   },
   duration: {
     fontSize: 12,
-    marginRight: spacing.sm,
+    marginRight: spacing.xs,
+  },
+  playButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    marginRight: spacing.xs,
+  },
+  playIcon: {
+    marginLeft: 2,
   },
   moreButton: {
     padding: spacing.xs,

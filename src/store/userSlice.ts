@@ -2,6 +2,7 @@ import type { StateCreator } from "zustand";
 
 import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
+import type { VoiceId } from "@/src/types";
 
 const defaultMonetizationState = {
   planTier: "free" as const,
@@ -38,7 +39,7 @@ const defaultUserState = {
   profile: null,
   bootstrapStatus: "idle" as const,
   bootstrapError: null,
-  voicePreference: "Puck",
+  voicePreference: "Puck" as VoiceId,
   monetization: defaultMonetizationState,
   safetyToggles: {
     hotStoriesEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.hotStoriesEnabled,
@@ -46,6 +47,8 @@ const defaultUserState = {
     sessionDiagnosticsEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.sessionDiagnosticsEnabled,
     bannerMessage: DEFAULT_CLIENT_CONFIG_TOGGLES.bannerMessage,
     bannerType: DEFAULT_CLIENT_CONFIG_TOGGLES.bannerType,
+    readOnlyModeEnabled: DEFAULT_CLIENT_CONFIG_TOGGLES.readOnlyModeEnabled,
+    adsEnabled: DEFAULT_CLIENT_CONFIG_TOGGLES.adsEnabled,
   },
   authDiagnostics: {
     refresh: {

@@ -347,12 +347,16 @@ interface GeminiGenerateContentResponse {
 const FUNCTION_NAME = "generate-audio";
 const PROMPT_VERSION = "v2";
 const PODCAST_PROMPT_VERSION = "v3-podcast";
-const DEFAULT_VOICE = "Puck";
+const SUPPORTED_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
+type SupportedVoiceId = (typeof SUPPORTED_VOICE_IDS)[number];
+const SUPPORTED_VOICE_ID_SET = new Set<string>(SUPPORTED_VOICE_IDS);
+const SUPPORTED_VOICE_ID_LIST = SUPPORTED_VOICE_IDS.join(", ");
+const DEFAULT_VOICE: SupportedVoiceId = "Puck";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
 const RESPONSE_PREVIEW_LIMIT = 800;
 const DEFAULT_PCM_SAMPLE_RATE = 24000;
 
-const VOICE_ID_TO_GEMINI_VOICE: Record<string, string> = {
+const VOICE_ID_TO_GEMINI_VOICE: Record<SupportedVoiceId, string> = {
   Puck: "puck",
   Kore: "kore",
   Iapetus: "iapetus",
@@ -364,9 +368,21 @@ const VOICE_ID_TO_GEMINI_VOICE: Record<string, string> = {
   Zephyr: "zephyr",
 };
 
+function normalizeVoiceId(value: string | null | undefined): SupportedVoiceId | null {
+  if (!value) {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  return SUPPORTED_VOICE_ID_SET.has(trimmed) ? (trimmed as SupportedVoiceId) : null;
+}
+
 function mapVoiceIdToGeminiVoice(id: string | null | undefined): string {
-  if (!id) return "puck";
-  return VOICE_ID_TO_GEMINI_VOICE[id] ?? String(id).toLowerCase();
+  return VOICE_ID_TO_GEMINI_VOICE[normalizeVoiceId(id) ?? DEFAULT_VOICE];
 }
 const DEFAULT_PCM_CHANNEL_COUNT = 1;
 const WAV_HEADER_BYTE_LENGTH = 44;
@@ -1568,13 +1584,25 @@ function parseGenerationMode(value: unknown): "narration" | "podcast" {
   return value === "podcast" ? "podcast" : "narration";
 }
 
-function parseOptionalVoiceId(value: unknown): string | null {
+function parseOptionalVoiceId(value: unknown): SupportedVoiceId | null {
   if (typeof value !== "string") {
     return null;
   }
 
+  return normalizeVoiceId(value);
+}
+
+function hasInvalidSupportedVoiceInput(value: unknown, parsedVoiceId: SupportedVoiceId | null): boolean {
+  if (value === undefined || value === null) {
+    return false;
+  }
+
+  if (typeof value !== "string") {
+    return true;
+  }
+
   const trimmed = value.trim();
-  return trimmed.length > 0 ? trimmed : null;
+  return trimmed.length > 0 && parsedVoiceId === null;
 }
 
 const VALID_MEDIA_TYPES = new Set<ValidatedRedditPayload["mediaHints"]["mediaType"]>([
@@ -1845,10 +1873,41 @@ serveWithSentry("generate-audio", async (request) => {
     });
   }
 
-  const { voiceId, requestId: clientRequestId } = payload;
+  const { voiceId: requestedVoiceInput, requestId: clientRequestId } = payload;
   const generationMode = parseGenerationMode(payload.mode);
+  const requestedVoiceIdFromPayload = parseOptionalVoiceId(requestedVoiceInput);
   const podcastHostVoiceId = parseOptionalVoiceId(payload.podcastHostVoiceId);
   const podcastGuestVoiceId = parseOptionalVoiceId(payload.podcastGuestVoiceId);
+
+  if (hasInvalidSupportedVoiceInput(requestedVoiceInput, requestedVoiceIdFromPayload)) {
+    return problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail: `voiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
+  if (hasInvalidSupportedVoiceInput(payload.podcastHostVoiceId, podcastHostVoiceId)) {
+    return problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail: `podcastHostVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
+  if (hasInvalidSupportedVoiceInput(payload.podcastGuestVoiceId, podcastGuestVoiceId)) {
+    return problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail: `podcastGuestVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
 
   if (generationMode === "podcast") {
     if (!podcastHostVoiceId || !podcastGuestVoiceId) {
@@ -1937,7 +1996,9 @@ serveWithSentry("generate-audio", async (request) => {
     "requested_voice_variant_generation_enabled",
     false
   );
-  const defaultVoice = await getConfigValue<string>(authContext.serviceClient, "default_voice_id", DEFAULT_VOICE);
+  const configuredDefaultVoice = await getConfigValue<string>(authContext.serviceClient, "default_voice_id", DEFAULT_VOICE);
+  const normalizedDefaultVoice = normalizeVoiceId(configuredDefaultVoice);
+  const defaultVoice = normalizedDefaultVoice ?? DEFAULT_VOICE;
   const voiceGenerationAllowedOnCacheHit = await getConfigValue<boolean>(
     authContext.serviceClient,
     "voice_generation_allowed_on_cache_hit",
@@ -2003,12 +2064,33 @@ serveWithSentry("generate-audio", async (request) => {
       resolvedGeminiTextModel: geminiTextModel,
     });
   }
+  if (!normalizedDefaultVoice) {
+    logger.warn("request-default-voice-invalid", {
+      configuredDefaultVoice,
+      fallbackVoice: DEFAULT_VOICE,
+      supportedVoices: SUPPORTED_VOICE_IDS,
+    });
+  }
   const generationModelId = `${geminiTextModel}+${geminiTtsModel}`;
-  const premiumVoiceAllowlist = await getConfigValue<string[]>(
+  const configuredPremiumVoiceAllowlist = await getConfigValue<string[]>(
     authContext.serviceClient,
     "premium_voice_allowlist",
     ["Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]
   );
+  const premiumVoiceAllowlist = Array.from(
+    new Set(
+      configuredPremiumVoiceAllowlist
+        .map((voice) => normalizeVoiceId(voice))
+        .filter((voice): voice is SupportedVoiceId => voice !== null)
+    )
+  );
+  if (premiumVoiceAllowlist.length !== configuredPremiumVoiceAllowlist.length) {
+    logger.warn("request-premium-voice-allowlist-sanitized", {
+      configuredPremiumVoiceAllowlist,
+      sanitizedPremiumVoiceAllowlist: premiumVoiceAllowlist,
+      supportedVoices: SUPPORTED_VOICE_IDS,
+    });
+  }
   const maxVoiceVariantsPerStory = normalizePositiveInteger(
     await getConfigValue<number>(authContext.serviceClient, "max_voice_variants_per_story", 1),
     1
@@ -2041,7 +2123,7 @@ serveWithSentry("generate-audio", async (request) => {
     2147483647
   );
 
-  const requestedVoiceId = voiceId?.trim().length ? voiceId.trim() : defaultVoice;
+  const requestedVoiceId = requestedVoiceIdFromPayload ?? defaultVoice;
   logger.info("request-config-resolved", {
     cacheMode,
     storageProbeEnabled,

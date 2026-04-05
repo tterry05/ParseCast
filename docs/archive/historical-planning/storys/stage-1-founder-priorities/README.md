@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-1-founder-priorities\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Stage 1 - Founder Priorities
 
 This stage includes all founder-direct requests and is the highest implementation priority.
@@ -21,3 +27,4 @@ This stage includes all founder-direct requests and is the highest implementatio
 | 4 | GR-12 | Search and Query Controls | Allow useful search volume without heavy product throttling | [Open](./epic-6-search-and-query-controls/4-allow-useful-search-volume-without-heavy-product-throttling.md) |
 
 Verified complete: GR-01, GR-02, GR-03, GR-05, GR-06, GR-07, GR-08, GR-10, GR-11. Partial or not started: GR-04, GR-09, GR-12.
+

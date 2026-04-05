@@ -5,7 +5,8 @@ import AccountScreen from "@/app/(tabs)/account";
 import CreateScreen from "@/app/(tabs)/create";
 import HomeScreen from "@/app/(tabs)/index";
 import SettingsScreen from "@/app/(tabs)/settings";
-import { useAudioStore, useSystemStore, useUserStore } from "@/src/store";
+import { useDownloads, type DownloadsState } from "@/src/features/downloads";
+import { useAppStore, useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import { router } from "expo-router";
 
@@ -14,7 +15,7 @@ jest.mock("expo-router", () => ({
     push: jest.fn(),
     back: jest.fn(),
   },
-  useFocusEffect: (callback: () => void | (() => void)) => callback(),
+  useFocusEffect: jest.fn(),
   useLocalSearchParams: () => ({}),
 }));
 
@@ -32,6 +33,7 @@ jest.mock("@/src/hooks/useColorScheme", () => ({
 }));
 
 jest.mock("@/src/store", () => ({
+  useAppStore: jest.fn(),
   useAudioStore: jest.fn(),
   useSystemStore: jest.fn(),
   useUserStore: jest.fn(),
@@ -137,6 +139,10 @@ jest.mock("@/src/features/library", () => ({
   }),
 }));
 
+jest.mock("@/src/features/downloads", () => ({
+  useDownloads: jest.fn(),
+}));
+
 jest.mock("@/src/components/ui/MiniPlayer", () => ({
   MiniPlayer: () => null,
 }));
@@ -172,6 +178,8 @@ type SystemState = Pick<AppStore, "isGenerationLocked" | "lockdownReason" | "set
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
+const mockUseAppStore = useAppStore as jest.MockedFunction<typeof useAppStore> & { getState: () => AppStore };
+const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 
 const baseUserState: UserState = {
@@ -215,6 +223,8 @@ const baseUserState: UserState = {
     sessionDiagnosticsEnabled: false,
     bannerMessage: null,
     bannerType: null,
+    readOnlyModeEnabled: false,
+    adsEnabled: true,
   },
   setProfile: jest.fn(),
   setUserSession: jest.fn(),
@@ -236,10 +246,17 @@ const baseSystemState: SystemState = {
   setGenerationLockdown: jest.fn(),
 };
 
+const baseBootstrapState: Pick<AppStore, "bootstrapStatus" | "bootstrapError" | "setBootstrapStatus"> = {
+  bootstrapStatus: "ready",
+  bootstrapError: null,
+  setBootstrapStatus: jest.fn(),
+};
+
 function mockStores(overrides?: {
   user?: Partial<UserState>;
   audio?: Partial<AudioState>;
   system?: Partial<SystemState>;
+  bootstrap?: Partial<Pick<AppStore, "bootstrapStatus" | "bootstrapError" | "setBootstrapStatus">>;
 }): void {
   const userState: UserState = {
     ...baseUserState,
@@ -253,6 +270,16 @@ function mockStores(overrides?: {
     ...baseSystemState,
     ...overrides?.system,
   };
+  const bootstrapState: Pick<AppStore, "bootstrapStatus" | "bootstrapError" | "setBootstrapStatus"> = {
+    ...baseBootstrapState,
+    ...overrides?.bootstrap,
+  };
+  const appState = {
+    ...userState,
+    ...audioState,
+    ...systemState,
+    ...bootstrapState,
+  } as unknown as AppStore;
 
   mockUseUserStore.mockImplementation(
     ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
@@ -263,12 +290,32 @@ function mockStores(overrides?: {
   mockUseSystemStore.mockImplementation(
     ((selector: (store: AppStore) => unknown) => selector(systemState as unknown as AppStore)) as typeof useSystemStore
   );
+  mockUseAppStore.mockImplementation(((selector: (store: AppStore) => unknown) => selector(appState)) as typeof useAppStore);
+  mockUseAppStore.getState = () => appState;
+}
+
+function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsState {
+  return {
+    downloads: [],
+    downloadByEpisodeId: {},
+    progressByEpisodeId: {},
+    quota: null,
+    loading: false,
+    errorMessage: null,
+    refresh: async () => undefined,
+    isDownloaded: () => false,
+    downloadEpisode: async () => false,
+    removeDownload: async () => false,
+    resolvePlaybackEpisode: (episode) => episode,
+    ...overrides,
+  };
 }
 
 describe("paywall route trigger points", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStores();
+    mockUseDownloads.mockReturnValue(createDownloadsState());
   });
 
   it("opens paywall from Account membership card for signed-in free users", () => {
@@ -279,12 +326,10 @@ describe("paywall route trigger points", () => {
     expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
   });
 
-  it("opens paywall from Home podcast mode toggle for free users", () => {
+  it("does not show Home podcast mode toggle in Hot This Week header", () => {
     render(<HomeScreen />);
 
-    fireEvent.press(screen.getByText("Podcast Mode"));
-
-    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+    expect(screen.queryByText("Podcast Mode")).toBeNull();
   });
 
   it("opens paywall from Create podcast mode toggle for free users", () => {

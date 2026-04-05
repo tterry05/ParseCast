@@ -26,10 +26,19 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     const source = readGenerationJobsSource();
 
     expect(source).toContain("const redditJsonUrl = `${trimTrailingSlash(canonicalUrl)}.json?raw_json=1`;");
-    expect(source).toContain("user-agent\": \"ParseCastEdge/1.0 (+https://www.parsecast.app)\"");
+    expect(source).toContain("\"User-Agent\":");
     expect(source).toContain("`${params.authContext.env.supabaseUrl}/functions/v1/generate-audio`");
     expect(source).toContain("mode: runningJob.generation_mode");
     expect(source).toContain("podcastHostVoiceId: runningJob.podcast_host_voice_id ?? undefined");
     expect(source).toContain("podcastGuestVoiceId: runningJob.podcast_guest_voice_id ?? undefined");
+  });
+
+  it("rejects unresolved reddit share links with actionable submit-time detail", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("const REDDIT_SHARE_RESOLUTION_ERROR_DETAIL =");
+    expect(source).toContain("normalized.isShareLink || looksLikeRedditShareToken(normalized.postId)");
+    expect(source).toContain("throw new Error(REDDIT_SHARE_RESOLUTION_ERROR_DETAIL);");
+    expect(source).toContain('detail: canonicalUrlErrorDetail ?? "Reddit URL could not be normalized.",');
   });
 });

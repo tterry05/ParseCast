@@ -6,6 +6,7 @@ import type { CaptchaGateState } from "@/src/features/bootstrap/hooks/useCaptcha
 import { useCaptchaGate } from "@/src/features/bootstrap/hooks/useCaptchaGate";
 import type { BootstrapState } from "@/src/features/bootstrap/hooks/useBootstrap";
 import { useBootstrap } from "@/src/features/bootstrap/hooks/useBootstrap";
+import type { SafetyTogglesState } from "@/src/store/store.types";
 
 jest.mock("@/src/features/bootstrap/hooks/useBootstrap", () => ({
   useBootstrap: jest.fn(),
@@ -22,7 +23,7 @@ jest.mock("@/src/features/bootstrap/components/BootstrapCaptchaGate", () => ({
 jest.mock("@/src/store", () => ({
   useUserStore: (
     selector: (state: {
-      safetyToggles: { hotStoriesEnabled: boolean; sessionDiagnosticsEnabled: boolean };
+      safetyToggles: SafetyTogglesState;
       authDiagnostics: {
         authGuidance: string | null;
         lastSignOutReason: string | null;
@@ -33,7 +34,12 @@ jest.mock("@/src/store", () => ({
     selector({
       safetyToggles: {
         hotStoriesEnabled: true,
+        accountTabEnabled: true,
         sessionDiagnosticsEnabled: false,
+        bannerMessage: null,
+        bannerType: null,
+        readOnlyModeEnabled: false,
+        adsEnabled: true,
       },
       authDiagnostics: {
         authGuidance: null,

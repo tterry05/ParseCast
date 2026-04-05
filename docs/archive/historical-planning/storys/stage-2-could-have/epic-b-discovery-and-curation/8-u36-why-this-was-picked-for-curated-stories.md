@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-b-discovery-and-curation\8-u36-why-this-was-picked-for-curated-stories.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # U36: "Why this was picked" for curated stories
 
 ## Metadata
@@ -78,3 +84,4 @@ This story is implementation-ready and should ship without unresolved product qu
 - Required code, configs, and docs are updated in the implementation PR.
 - QA checklist is complete with evidence in PR.
 - Rollout and rollback strategy are documented if feature flag is being enabled.
+

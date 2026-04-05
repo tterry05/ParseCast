@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 
 import { audioService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
+import type { PlaybackStatus } from "@/src/types/audio";
 import type { PlaybackAdEventRequest, PrerollAdCreative } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
@@ -15,9 +16,11 @@ const DEFAULT_PREROLL_TIMEOUT_MS = 2500;
 const MAX_PREROLL_TIMEOUT_MS = 15000;
 const AD_PLAYBACK_TIMEOUT_BUFFER_MS = 3000;
 const AD_PLAYBACK_MAX_TIMEOUT_MS = 45000;
-const RECORD_PLAY_MIN_LISTEN_MS = 5000;
 const EXIT_AD_MIN_LISTEN_MS = 60000;
 const MAX_EFFECTIVE_LISTEN_TICK_MS = 5000;
+const SEEK_PROGRESS_CONFIRMATION_TOLERANCE_MS = 2000;
+const QUEUED_PLAYBACK_WATCHDOG_MS = 6000;
+const MAX_QUEUED_PLAYBACK_RELOAD_ATTEMPTS = 2;
 
 const logger = createClientLogger("player-hook");
 
@@ -41,6 +44,8 @@ type PlaybackSnapshot = {
   positionMillis: number;
   capturedAt: number;
 };
+
+let sharedPlaybackSnapshot: PlaybackSnapshot | null = null;
 
 function loadExpoAudioModule(): LoadedExpoAudioModule {
   try {
@@ -84,7 +89,10 @@ function sanitizeAudioUrlForLog(audioUrl: string): { host: string | null; pathPr
   }
 }
 
-function mapStatus(status: AudioStatus): { positionMillis: number; durationMillis: number } {
+function mapStatus(
+  status: AudioStatus,
+  fallbackDurationMillis = 0
+): { positionMillis: number; durationMillis: number } {
   if (!status.isLoaded) {
     return {
       positionMillis: 0,
@@ -92,10 +100,23 @@ function mapStatus(status: AudioStatus): { positionMillis: number; durationMilli
     };
   }
 
+  const mappedDurationMillis = Math.round(status.duration * 1000);
   return {
     positionMillis: Math.round(status.currentTime * 1000),
-    durationMillis: Math.round(status.duration * 1000),
+    durationMillis: mappedDurationMillis > 0 ? mappedDurationMillis : Math.max(0, fallbackDurationMillis),
   };
+}
+
+function mapAudioStatusToPlaybackStatus(status: AudioStatus): PlaybackStatus {
+  if (!status.isLoaded || status.isBuffering) {
+    return "loading";
+  }
+
+  if (status.playing) {
+    return "playing";
+  }
+
+  return "paused";
 }
 
 function getUtcDayKey(now = new Date()): string {
@@ -203,16 +224,19 @@ export interface PlayerState {
 
 export function usePlayer(): PlayerState {
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
+  const progress = useAudioStore((state) => state.progress);
   const playbackStatus = useAudioStore((state) => state.status);
   const playbackSpeed = useAudioStore((state) => state.playbackSpeed);
+  const queue = useAudioStore((state) => state.queue);
   const setStatus = useAudioStore((state) => state.setStatus);
   const setProgress = useAudioStore((state) => state.setProgress);
   const setAudioError = useAudioStore((state) => state.setAudioError);
   const setPlaybackSpeed = useAudioStore((state) => state.setPlaybackSpeed);
-  const skipNext = useAudioStore((state) => state.skipNext);
-  const skipPrevious = useAudioStore((state) => state.skipPrevious);
+  const skipNextInStore = useAudioStore((state) => state.skipNext);
+  const skipPreviousInStore = useAudioStore((state) => state.skipPrevious);
 
   const monetization = useUserStore((state) => state.monetization);
+  const adsEnabled = useUserStore((state) => state.safetyToggles.adsEnabled);
   const recordPrerollAttempt = useUserStore((state) => state.recordPrerollAttempt);
   const markPrerollServed = useUserStore((state) => state.markPrerollServed);
   const syncPrerollDay = useUserStore((state) => state.syncPrerollDay);
@@ -225,6 +249,7 @@ export function usePlayer(): PlayerState {
   const pendingPlayIntentEpisodeIdRef = useRef<string | null>(null);
   const currentEpisodeRef = useRef(currentEpisode);
   const monetizationRef = useRef(monetization);
+  const adsEnabledRef = useRef(adsEnabled);
   const isMountedRef = useRef(true);
   const adHandledEpisodeIdsRef = useRef<Set<string>>(new Set());
   const recordPlayHandledEpisodeIdsRef = useRef<Set<string>>(new Set());
@@ -235,23 +260,64 @@ export function usePlayer(): PlayerState {
   const triggerDelayedAdRef = useRef<(episodeId: string, trigger: DelayedAdTrigger) => Promise<void>>(
     async () => undefined
   );
-  const playbackSnapshotRef = useRef<PlaybackSnapshot | null>(null);
   const suppressNextProgressResetRef = useRef(false);
+  const pendingSeekPositionMillisRef = useRef<number | null>(null);
+  const progressRef = useRef(progress);
+  const queuedPlaybackWatchdogTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const queuedPlaybackReloadAttemptsRef = useRef(0);
+  const queuedPlaybackAutostartInFlightRef = useRef(false);
   const prerollPolicyRef = useRef<PrerollPolicySnapshot>({
     timeoutMs: clampPrerollTimeout(monetization.adPolicy.prerollTimeoutMs),
   });
 
+  const [episodeLoadAttempt, setEpisodeLoadAttempt] = useState(0);
   const [loading, setLoading] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null);
+  const [pendingPlayIntentEpisodeId, setPendingPlayIntentEpisodeId] = useState<string | null>(null);
   const adPlaybackMessageEpisodeIdRef = useRef<string | null>(null);
+
+  const clearQueuedPlaybackWatchdog = useCallback(() => {
+    if (queuedPlaybackWatchdogTimeoutRef.current) {
+      clearTimeout(queuedPlaybackWatchdogTimeoutRef.current);
+      queuedPlaybackWatchdogTimeoutRef.current = null;
+    }
+  }, []);
+
+  const setPendingPlayIntent = useCallback(
+    (episodeId: string | null) => {
+      const previousEpisodeId = pendingPlayIntentEpisodeIdRef.current;
+      pendingPlayIntentEpisodeIdRef.current = episodeId;
+      setPendingPlayIntentEpisodeId(episodeId);
+
+      if (episodeId === null) {
+        clearQueuedPlaybackWatchdog();
+        queuedPlaybackReloadAttemptsRef.current = 0;
+        queuedPlaybackAutostartInFlightRef.current = false;
+        return;
+      }
+
+      if (previousEpisodeId !== episodeId) {
+        queuedPlaybackReloadAttemptsRef.current = 0;
+      }
+    },
+    [clearQueuedPlaybackWatchdog]
+  );
 
   useEffect(() => {
     currentEpisodeRef.current = currentEpisode;
   }, [currentEpisode]);
 
   useEffect(() => {
+    progressRef.current = progress;
+  }, [progress]);
+
+  useEffect(() => {
     monetizationRef.current = monetization;
   }, [monetization]);
+
+  useEffect(() => {
+    adsEnabledRef.current = adsEnabled;
+  }, [adsEnabled]);
 
   useEffect(() => {
     prerollPolicyRef.current = {
@@ -311,10 +377,12 @@ export function usePlayer(): PlayerState {
           hadEpisode: Boolean(currentEpisode),
           pendingPlayIntentEpisodeId: pendingPlayIntentEpisodeIdRef.current,
         });
-        pendingPlayIntentEpisodeIdRef.current = null;
+        setPendingPlayIntent(null);
         lastListenEpisodeIdRef.current = null;
         lastListenTickAtRef.current = null;
         adPlaybackMessageEpisodeIdRef.current = null;
+        pendingSeekPositionMillisRef.current = null;
+        sharedPlaybackSnapshot = null;
         clearPlayer(soundRef, soundStatusSubscriptionRef);
         clearPlayerWithoutSubscription(adSoundRef);
         if (!suppressNextProgressResetRef.current) {
@@ -336,7 +404,7 @@ export function usePlayer(): PlayerState {
           pendingEpisodeId: pendingPlayIntentEpisodeIdRef.current,
           currentEpisodeId: currentEpisode.id,
         });
-        pendingPlayIntentEpisodeIdRef.current = null;
+        setPendingPlayIntent(null);
       }
       logger.info("episode.load.start", {
         episodeId: currentEpisode.id,
@@ -348,7 +416,11 @@ export function usePlayer(): PlayerState {
       setLoading(true);
       setStatus("loading");
       setAudioError(null);
-      setPlaybackMessage(null);
+      if (pendingPlayIntentEpisodeIdRef.current !== currentEpisode.id) {
+        setPlaybackMessage(null);
+      }
+      pendingSeekPositionMillisRef.current = null;
+      suppressNextProgressResetRef.current = false;
 
       try {
         const loaded = loadExpoAudioModule();
@@ -361,14 +433,44 @@ export function usePlayer(): PlayerState {
 
         const player = loaded.module.createAudioPlayer({ uri: currentEpisode.audioUrl }, { updateInterval: 250 });
         const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
-          setProgress(mapStatus(status));
+          const nextProgress = mapStatus(status, progressRef.current.durationMillis);
+          const pendingSeekPositionMillis = pendingSeekPositionMillisRef.current;
+          if (pendingSeekPositionMillis !== null) {
+            if (!status.isLoaded) {
+              return;
+            }
+
+            const isSeekPositionConfirmed =
+              nextProgress.durationMillis > 0 &&
+              Math.abs(nextProgress.positionMillis - pendingSeekPositionMillis) <=
+                SEEK_PROGRESS_CONFIRMATION_TOLERANCE_MS;
+            if (!isSeekPositionConfirmed) {
+              return;
+            }
+
+            pendingSeekPositionMillisRef.current = null;
+            suppressNextProgressResetRef.current = false;
+          }
+
+          setProgress(nextProgress);
+          setStatus(mapAudioStatusToPlaybackStatus(status));
+          if (
+            pendingPlayIntentEpisodeIdRef.current === currentEpisode.id &&
+            status.isLoaded &&
+            !status.playing &&
+            !status.didJustFinish
+          ) {
+            void playCurrentEpisode({
+              requestId: createPrerollRequestId(currentEpisode.id),
+              source: "queued",
+            });
+          }
           if (status.didJustFinish) {
             accumulateEffectiveListeningRef.current(Date.now());
             void triggerDelayedAdRef.current(currentEpisode.id, "episode_finished");
             logger.info("episode.playback.finished", {
               episodeId: currentEpisode.id,
             });
-            setStatus("paused");
           }
         });
 
@@ -382,13 +484,16 @@ export function usePlayer(): PlayerState {
         adPlaybackMessageEpisodeIdRef.current = null;
         contentPlaybackEventEpisodeIdRef.current = null;
         const initialStatus = mapStatus(player.currentStatus);
-        if (playbackSnapshotRef.current?.episodeId === currentEpisode.id) {
+        if (sharedPlaybackSnapshot?.episodeId === currentEpisode.id) {
           const currentTimeSeconds = initialStatus.positionMillis / 1000;
           const durationSeconds = initialStatus.durationMillis > 0 ? initialStatus.durationMillis / 1000 : player.currentStatus.duration;
           const maxSeekTime = Number.isFinite(durationSeconds) && durationSeconds > 0
             ? Math.max(0, durationSeconds - 0.05)
             : currentTimeSeconds;
-          const requestedSeekTime = Math.min(maxSeekTime, Math.max(0, playbackSnapshotRef.current.positionMillis / 1000));
+          const requestedSeekTime = Math.min(
+            maxSeekTime,
+            Math.max(0, sharedPlaybackSnapshot.positionMillis / 1000)
+          );
           if (Math.abs(requestedSeekTime - currentTimeSeconds) > 0.5) {
             await player.seekTo(requestedSeekTime);
           }
@@ -399,7 +504,7 @@ export function usePlayer(): PlayerState {
         } else {
           setProgress(initialStatus);
         }
-        setStatus("paused");
+        setStatus(mapAudioStatusToPlaybackStatus(player.currentStatus));
         logger.info("episode.load.success", {
           episodeId: currentEpisode.id,
           isLoaded: player.currentStatus.isLoaded,
@@ -407,13 +512,9 @@ export function usePlayer(): PlayerState {
           duration: player.currentStatus.isLoaded ? Math.round(player.currentStatus.duration * 1000) : 0,
           willAutoPlay: pendingPlayIntentEpisodeIdRef.current === currentEpisode.id,
         });
+        sharedPlaybackSnapshot = null;
 
         if (pendingPlayIntentEpisodeIdRef.current === currentEpisode.id) {
-          pendingPlayIntentEpisodeIdRef.current = null;
-          logger.info("playback.toggle.queued-handled", {
-            episodeId: currentEpisode.id,
-            source: "queued",
-          });
           void playCurrentEpisode({
             requestId: createPrerollRequestId(currentEpisode.id),
             source: "queued",
@@ -423,11 +524,10 @@ export function usePlayer(): PlayerState {
         logger.error("episode.load.failed", error, {
           episodeId: currentEpisode.id,
         });
-        pendingPlayIntentEpisodeIdRef.current = null;
+        setPendingPlayIntent(null);
         setStatus("error");
         setAudioError(error instanceof Error ? error.message : "Audio load failed.");
       } finally {
-        playbackSnapshotRef.current = null;
         setLoading(false);
       }
     };
@@ -435,10 +535,19 @@ export function usePlayer(): PlayerState {
     void load();
 
     return () => {
+      const activeEpisodeId = currentEpisodeRef.current?.id;
+      const activeStatus = soundRef.current?.currentStatus;
+      if (activeEpisodeId && activeStatus?.isLoaded) {
+        sharedPlaybackSnapshot = {
+          episodeId: activeEpisodeId,
+          positionMillis: Math.round(activeStatus.currentTime * 1000),
+          capturedAt: Date.now(),
+        };
+      }
       clearPlayer(soundRef, soundStatusSubscriptionRef);
       clearPlayerWithoutSubscription(adSoundRef);
     };
-  }, [currentEpisode, setAudioError, setProgress, setStatus]);
+  }, [currentEpisode?.id, currentEpisode?.audioUrl, episodeLoadAttempt, setAudioError, setProgress, setStatus]);
 
   useEffect(() => {
     if (soundRef.current) {
@@ -482,8 +591,9 @@ export function usePlayer(): PlayerState {
   const triggerDelayedAd = useCallback(
     async (episodeId: string, trigger: DelayedAdTrigger): Promise<void> => {
       const currentMonetization = monetizationRef.current;
+      const areAdsEnabled = adsEnabledRef.current;
       const hasActivePro =
-        currentMonetization.planTier === "pro" || currentMonetization.entitlements.proAccess === "active";
+        !areAdsEnabled || currentMonetization.planTier === "pro" || currentMonetization.entitlements.proAccess === "active";
       if (hasActivePro) {
         return;
       }
@@ -604,28 +714,28 @@ export function usePlayer(): PlayerState {
     triggerDelayedAdRef.current = triggerDelayedAd;
   }, [triggerDelayedAd]);
 
-  const maybeRecordPlay = useCallback((episodeId: string, listenedMs: number): void => {
-    if (listenedMs < RECORD_PLAY_MIN_LISTEN_MS) {
-      return;
-    }
-
+  const maybeRecordPlay = useCallback((episodeId: string): void => {
     if (recordPlayHandledEpisodeIdsRef.current.has(episodeId)) {
       return;
     }
 
     recordPlayHandledEpisodeIdsRef.current.add(episodeId);
+    logger.info("playback.record-play.requested", {
+      episodeId,
+    });
     void audioService.recordPlay(episodeId).then((result) => {
       if (result.error) {
         logger.warn("playback.record-play.failed", {
           episodeId,
           reason: result.error.detail ?? result.error.title,
         });
+        recordPlayHandledEpisodeIdsRef.current.delete(episodeId);
         return;
       }
 
       logger.info("playback.record-play.recorded", {
         episodeId,
-        listenedMs,
+        playCount: result.data?.playCount ?? null,
       });
     });
   }, []);
@@ -659,7 +769,7 @@ export function usePlayer(): PlayerState {
 
       const nextListenMs = (effectiveListenMsByEpisodeRef.current.get(episodeId) ?? 0) + Math.min(deltaMs, MAX_EFFECTIVE_LISTEN_TICK_MS);
       effectiveListenMsByEpisodeRef.current.set(episodeId, nextListenMs);
-      maybeRecordPlay(episodeId, nextListenMs);
+      maybeRecordPlay(episodeId);
       return nextListenMs;
     },
     [maybeRecordPlay]
@@ -712,7 +822,7 @@ export function usePlayer(): PlayerState {
     const player = soundRef.current;
     const playerStatus = player?.currentStatus;
     if (playerStatus?.isLoaded) {
-      playbackSnapshotRef.current = {
+      sharedPlaybackSnapshot = {
         episodeId,
         positionMillis: Math.round(playerStatus.currentTime * 1000),
         capturedAt: Date.now(),
@@ -731,9 +841,10 @@ export function usePlayer(): PlayerState {
   useEffect(() => {
     return () => {
       isMountedRef.current = false;
+      clearQueuedPlaybackWatchdog();
       void handlePlayerExit();
     };
-  }, [handlePlayerExit]);
+  }, [clearQueuedPlaybackWatchdog, handlePlayerExit]);
 
   const startContentPlayback = useCallback(
     async (requestId: string): Promise<void> => {
@@ -764,6 +875,7 @@ export function usePlayer(): PlayerState {
 
       soundRef.current.play();
       setStatus("playing");
+      maybeRecordPlay(currentEpisode.id);
       logger.info("playback.content.playing", {
         requestId,
         episodeId: currentEpisode.id,
@@ -778,7 +890,7 @@ export function usePlayer(): PlayerState {
         });
       }
     },
-    [currentEpisode, emitPlaybackAdEvent, setStatus]
+    [currentEpisode, emitPlaybackAdEvent, maybeRecordPlay, setStatus]
   );
 
   const playCurrentEpisode = useCallback(
@@ -803,7 +915,7 @@ export function usePlayer(): PlayerState {
       });
 
       if (!player || !isLoaded) {
-        pendingPlayIntentEpisodeIdRef.current = currentEpisode.id;
+        setPendingPlayIntent(currentEpisode.id);
         logger.info("playback.toggle.queued", {
           requestId,
           source,
@@ -815,9 +927,13 @@ export function usePlayer(): PlayerState {
         return;
       }
 
+      if (source === "queued") {
+        setPendingPlayIntent(null);
+      }
+
       setLoading(true);
       try {
-        if (playbackStatus === "playing") {
+        if (source === "toggle" && playbackStatus === "playing") {
           logger.info("playback.transition.pause", {
             requestId,
             source,
@@ -849,8 +965,86 @@ export function usePlayer(): PlayerState {
         setLoading(false);
       }
     },
-    [currentEpisode, playbackStatus, setAudioError, setStatus, startContentPlayback]
+    [currentEpisode, playbackStatus, setAudioError, setPendingPlayIntent, setStatus, startContentPlayback]
   );
+
+  useEffect(() => {
+    if (!pendingPlayIntentEpisodeId) {
+      clearQueuedPlaybackWatchdog();
+      return;
+    }
+
+    clearQueuedPlaybackWatchdog();
+    queuedPlaybackWatchdogTimeoutRef.current = setTimeout(() => {
+      queuedPlaybackWatchdogTimeoutRef.current = null;
+
+      if (pendingPlayIntentEpisodeIdRef.current !== pendingPlayIntentEpisodeId) {
+        return;
+      }
+
+      const activeEpisode = currentEpisodeRef.current;
+      if (!activeEpisode || activeEpisode.id !== pendingPlayIntentEpisodeId) {
+        setPendingPlayIntent(null);
+        return;
+      }
+
+      const player = soundRef.current;
+      if (player?.currentStatus.isLoaded) {
+        if (queuedPlaybackAutostartInFlightRef.current) {
+          return;
+        }
+
+        queuedPlaybackAutostartInFlightRef.current = true;
+        void playCurrentEpisode({
+          requestId: createPrerollRequestId(activeEpisode.id),
+          source: "queued",
+        }).finally(() => {
+          queuedPlaybackAutostartInFlightRef.current = false;
+        });
+        return;
+      }
+
+      const nextReloadAttempt = queuedPlaybackReloadAttemptsRef.current + 1;
+      queuedPlaybackReloadAttemptsRef.current = nextReloadAttempt;
+
+      if (nextReloadAttempt > MAX_QUEUED_PLAYBACK_RELOAD_ATTEMPTS) {
+        logger.warn("playback.loading.retry-exhausted", {
+          episodeId: activeEpisode.id,
+          attempts: nextReloadAttempt,
+          watchdogMs: QUEUED_PLAYBACK_WATCHDOG_MS,
+        });
+        setPendingPlayIntent(null);
+        if (isMountedRef.current) {
+          setPlaybackMessage(null);
+          setStatus("error");
+          setAudioError("Audio load timed out. Tap play to retry.");
+        }
+        return;
+      }
+
+      logger.warn("playback.loading.retrying", {
+        episodeId: activeEpisode.id,
+        attempt: nextReloadAttempt,
+        maxAttempts: MAX_QUEUED_PLAYBACK_RELOAD_ATTEMPTS,
+      });
+      if (isMountedRef.current) {
+        setPlaybackMessage("Audio is taking longer than expected. Retrying...");
+      }
+      setEpisodeLoadAttempt((previousAttempt) => previousAttempt + 1);
+    }, QUEUED_PLAYBACK_WATCHDOG_MS);
+
+    return () => {
+      clearQueuedPlaybackWatchdog();
+    };
+  }, [
+    clearQueuedPlaybackWatchdog,
+    episodeLoadAttempt,
+    pendingPlayIntentEpisodeId,
+    playCurrentEpisode,
+    setAudioError,
+    setPendingPlayIntent,
+    setStatus,
+  ]);
 
   const togglePlayback = useCallback(async () => {
     if (!currentEpisode) {
@@ -873,7 +1067,7 @@ export function usePlayer(): PlayerState {
 
     if (!player || !isLoaded) {
       const wasQueued = pendingPlayIntentEpisodeIdRef.current === currentEpisode.id;
-      pendingPlayIntentEpisodeIdRef.current = wasQueued ? null : currentEpisode.id;
+      setPendingPlayIntent(wasQueued ? null : currentEpisode.id);
       logger.info(wasQueued ? "playback.toggle.queued-cancelled" : "playback.toggle.queued", {
         episodeId: currentEpisode.id,
         hasPlayer: Boolean(player),
@@ -891,7 +1085,49 @@ export function usePlayer(): PlayerState {
       requestId: createPrerollRequestId(currentEpisode.id),
       source: "toggle",
     });
-  }, [currentEpisode, loading, playCurrentEpisode, playbackStatus, setAudioError, setStatus]);
+  }, [currentEpisode, loading, playCurrentEpisode, playbackStatus, setAudioError, setPendingPlayIntent, setStatus]);
+
+  const skipToAdjacentEpisode = useCallback(
+    (direction: "next" | "previous"): void => {
+      if (!currentEpisode || queue.length === 0) {
+        return;
+      }
+
+      const currentIndex = queue.findIndex((episode) => episode.id === currentEpisode.id);
+      if (currentIndex === -1) {
+        return;
+      }
+
+      const targetIndex =
+        direction === "next"
+          ? (currentIndex + 1) % queue.length
+          : (currentIndex - 1 + queue.length) % queue.length;
+      const targetEpisode = queue[targetIndex];
+      if (!targetEpisode) {
+        return;
+      }
+
+      if (playbackStatus === "playing") {
+        setPendingPlayIntent(targetEpisode.id);
+      }
+
+      if (direction === "next") {
+        skipNextInStore();
+        return;
+      }
+
+      skipPreviousInStore();
+    },
+    [currentEpisode, playbackStatus, queue, setPendingPlayIntent, skipNextInStore, skipPreviousInStore]
+  );
+
+  const handleSkipNext = useCallback(() => {
+    skipToAdjacentEpisode("next");
+  }, [skipToAdjacentEpisode]);
+
+  const handleSkipPrevious = useCallback(() => {
+    skipToAdjacentEpisode("previous");
+  }, [skipToAdjacentEpisode]);
 
   const seekBy = useCallback(async (millis: number) => {
     if (!soundRef.current) {
@@ -906,13 +1142,29 @@ export function usePlayer(): PlayerState {
     const currentTimeSeconds = currentStatus.currentTime;
     const durationSeconds = currentStatus.duration > 0 ? currentStatus.duration : Number.POSITIVE_INFINITY;
     const next = Math.min(durationSeconds, Math.max(0, currentTimeSeconds + millis / 1000));
+    const nextPositionMillis = Math.round(next * 1000);
+    const statusDurationMillis = currentStatus.duration > 0 ? Math.round(currentStatus.duration * 1000) : 0;
+    const fallbackEpisodeDurationMillis = Math.round((currentEpisodeRef.current?.durationSeconds ?? 0) * 1000);
+    const nextDurationMillis =
+      statusDurationMillis > 0
+        ? statusDurationMillis
+        : progressRef.current.durationMillis > 0
+          ? progressRef.current.durationMillis
+          : Math.max(0, fallbackEpisodeDurationMillis);
 
     suppressNextProgressResetRef.current = true;
+    pendingSeekPositionMillisRef.current = nextPositionMillis;
     setProgress({
-      positionMillis: Math.round(next * 1000),
-      durationMillis: Math.round(durationSeconds * 1000),
+      positionMillis: nextPositionMillis,
+      durationMillis: nextDurationMillis,
     });
-    await soundRef.current.seekTo(next);
+    try {
+      await soundRef.current.seekTo(next);
+    } catch (error) {
+      pendingSeekPositionMillisRef.current = null;
+      suppressNextProgressResetRef.current = false;
+      throw error;
+    }
   }, []);
 
   return {
@@ -924,8 +1176,8 @@ export function usePlayer(): PlayerState {
     togglePlayback,
     seekBy,
     setPlaybackSpeed,
-    skipNext,
-    skipPrevious,
+    skipNext: handleSkipNext,
+    skipPrevious: handleSkipPrevious,
     handlePlayerExit,
   };
 }

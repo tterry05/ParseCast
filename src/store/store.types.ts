@@ -26,6 +26,8 @@ export interface SafetyTogglesState {
   sessionDiagnosticsEnabled: boolean;
   bannerMessage: string | null;
   bannerType: "info" | "warning" | "error" | null;
+  readOnlyModeEnabled: boolean;
+  adsEnabled: boolean;
 }
 
 export type SignOutReason = "manual" | "forced_reauth" | "session_missing" | "unknown";

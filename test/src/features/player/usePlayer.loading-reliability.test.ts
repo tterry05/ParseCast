@@ -1,0 +1,269 @@
+import { act, renderHook, waitFor } from "@testing-library/react-native";
+import * as expoAudio from "expo-audio";
+
+import { usePlayer } from "@/src/features/player/hooks/usePlayer";
+import { audioService } from "@/src/services";
+import { useAppStore } from "@/src/store";
+import type { Episode } from "@/src/types/episode";
+
+jest.mock("@/src/services", () => ({
+  audioService: {
+    requestPlaybackAdDecision: jest.fn(),
+    trackPlaybackAdEvent: jest.fn(),
+    recordPlay: jest.fn(),
+  },
+}));
+
+type AudioStatus = import("expo-audio").AudioStatus;
+type AudioPlayer = import("expo-audio").AudioPlayer;
+
+const WATCHDOG_MS = 6000;
+const MAX_RELOAD_ATTEMPTS = 2;
+
+const episodeFixture: Episode = {
+  id: "episode-loading",
+  redditUrl: "https://www.reddit.com/r/reactnative/comments/abc123/example_post/",
+  redditUrlHash: "hash-loading",
+  subreddit: "r/reactnative",
+  title: "Loading reliability episode",
+  sourcePostId: "abc123",
+  sourceAuthor: "author-1",
+  audioUrl: "https://cdn.example.com/audio/episode-loading.mp3",
+  audioMimeType: "audio/mpeg",
+  durationSeconds: 120,
+  voiceId: "Puck",
+  generationMode: "narration",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+  generationModel: "gemini-2.5-flash",
+  generationPromptVersion: "v1",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
+function createStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
+  return {
+    id: "player-loading-test",
+    currentTime: 0,
+    playbackState: "readyToPlay",
+    timeControlStatus: "paused",
+    reasonForWaitingToPlay: "noItemToPlay",
+    mute: false,
+    duration: 120,
+    playing: false,
+    loop: false,
+    didJustFinish: false,
+    isBuffering: false,
+    isLoaded: true,
+    playbackRate: 1,
+    shouldCorrectPitch: true,
+    ...overrides,
+  } as AudioStatus;
+}
+
+interface ControlledPlayer {
+  player: AudioPlayer;
+  emit: (status: AudioStatus) => void;
+}
+
+function createControlledPlayer(initialStatus: AudioStatus): ControlledPlayer {
+  const listeners = new Set<(status: AudioStatus) => void>();
+  let currentStatus = initialStatus;
+
+  const emit = (status: AudioStatus): void => {
+    currentStatus = status;
+    listeners.forEach((listener) => {
+      listener(status);
+    });
+  };
+
+  const player = {
+    get currentStatus(): AudioStatus {
+      return currentStatus;
+    },
+    set currentStatus(value: AudioStatus) {
+      currentStatus = value;
+    },
+    addListener: (_eventName: "playbackStatusUpdate", listener: (status: AudioStatus) => void) => {
+      listeners.add(listener);
+      return {
+        remove: () => {
+          listeners.delete(listener);
+        },
+      };
+    },
+    play: (): void => {
+      emit(
+        createStatus({
+          ...currentStatus,
+          isLoaded: true,
+          isBuffering: false,
+          playing: true,
+          timeControlStatus: "playing",
+        })
+      );
+    },
+    pause: (): void => {
+      emit(
+        createStatus({
+          ...currentStatus,
+          playing: false,
+          timeControlStatus: "paused",
+        })
+      );
+    },
+    setPlaybackRate: (playbackRate: number): void => {
+      emit(
+        createStatus({
+          ...currentStatus,
+          playbackRate,
+        })
+      );
+    },
+    seekTo: async (seconds: number): Promise<void> => {
+      emit(
+        createStatus({
+          ...currentStatus,
+          currentTime: seconds,
+          didJustFinish: false,
+        })
+      );
+    },
+    remove: (): void => {
+      listeners.clear();
+    },
+  };
+
+  return {
+    player: player as unknown as AudioPlayer,
+    emit,
+  };
+}
+
+describe("usePlayer loading reliability", () => {
+  let createAudioPlayerSpy: jest.SpiedFunction<typeof expoAudio.createAudioPlayer> | null = null;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    jest.useRealTimers();
+    useAppStore.getState().resetAudioState();
+    useAppStore.getState().setQueue([episodeFixture]);
+    useAppStore.getState().setCurrentEpisode(episodeFixture);
+    useAppStore.getState().setStatus("paused");
+
+    const mockRequestPlaybackAdDecision = audioService.requestPlaybackAdDecision as jest.MockedFunction<
+      typeof audioService.requestPlaybackAdDecision
+    >;
+    const mockTrackPlaybackAdEvent = audioService.trackPlaybackAdEvent as jest.MockedFunction<
+      typeof audioService.trackPlaybackAdEvent
+    >;
+    const mockRecordPlay = audioService.recordPlay as jest.MockedFunction<typeof audioService.recordPlay>;
+
+    mockRequestPlaybackAdDecision.mockResolvedValue({
+      data: {
+        requestId: "request-loading",
+        shouldPlayPreroll: false,
+        reason: "feature_disabled",
+        ad: null,
+        policy: {
+          cooldownSeconds: 0,
+          frequencyCap: 0,
+          dailyCap: 0,
+          timeoutMs: 2500,
+        },
+      },
+      error: null,
+    });
+    mockTrackPlaybackAdEvent.mockResolvedValue({
+      data: {
+        requestId: "request-loading",
+        accepted: true,
+      },
+      error: null,
+    });
+    mockRecordPlay.mockResolvedValue({
+      data: {
+        episodeId: episodeFixture.id,
+        playCount: 1,
+        recordedAt: "2026-01-01T00:00:00.000Z",
+      },
+      error: null,
+    });
+  });
+
+  afterEach(() => {
+    createAudioPlayerSpy?.mockRestore();
+    createAudioPlayerSpy = null;
+    jest.useRealTimers();
+  });
+
+  it("auto-starts queued playback once loading transitions to ready", async () => {
+    const controlledPlayer = createControlledPlayer(
+      createStatus({
+        isLoaded: false,
+        isBuffering: true,
+        duration: 120,
+        currentTime: 0,
+      })
+    );
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+
+    const { result } = renderHook(() => usePlayer());
+
+    await act(async () => {
+      await result.current.togglePlayback();
+    });
+
+    expect(result.current.playbackMessage).toBe("Audio is still loading. It will start automatically when ready.");
+
+    act(() => {
+      controlledPlayer.emit(
+        createStatus({
+          isLoaded: true,
+          isBuffering: false,
+          playing: false,
+          currentTime: 0,
+          duration: 120,
+        })
+      );
+    });
+
+    await waitFor(() => {
+      expect(useAppStore.getState().status).toBe("playing");
+      expect(result.current.playbackMessage).toBeNull();
+    });
+  });
+
+  it("fails with an explicit error after bounded loading retries are exhausted", async () => {
+    jest.useFakeTimers();
+
+    const controlledPlayers: ControlledPlayer[] = [];
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => {
+      const controlledPlayer = createControlledPlayer(
+        createStatus({
+          isLoaded: false,
+          isBuffering: true,
+          duration: 120,
+        })
+      );
+      controlledPlayers.push(controlledPlayer);
+      return controlledPlayer.player;
+    });
+
+    const { result } = renderHook(() => usePlayer());
+
+    await act(async () => {
+      await result.current.togglePlayback();
+    });
+
+    for (let retryIndex = 0; retryIndex <= MAX_RELOAD_ATTEMPTS; retryIndex += 1) {
+      await act(async () => {
+        jest.advanceTimersByTime(WATCHDOG_MS + 10);
+        await Promise.resolve();
+      });
+    }
+
+    expect(useAppStore.getState().status).toBe("error");
+    expect(useAppStore.getState().errorMessage).toBe("Audio load timed out. Tap play to retry.");
+    expect(controlledPlayers).toHaveLength(1 + MAX_RELOAD_ATTEMPTS);
+  });
+});

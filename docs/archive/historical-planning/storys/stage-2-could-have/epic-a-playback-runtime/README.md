@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-a-playback-runtime\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Playback and Runtime Experience
 
 - Stage: Stage 2 - Could Have
@@ -26,3 +32,4 @@
 | 10 | G45 | Watch companion controls (play/pause/skip/save) | [10-g45-watch-companion-controls-play-pause-skip-save.md](./10-g45-watch-companion-controls-play-pause-skip-save.md) |
 | 10 | G47 | Offline smart download of recommended stories overnight | [10-g47-offline-smart-download-of-recommended-stories-overnight.md](./10-g47-offline-smart-download-of-recommended-stories-overnight.md) |
 | 10 | G48 | Energy saver mode (lower bitrate + fewer background requests) | [10-g48-energy-saver-mode-lower-bitrate-fewer-background-requests.md](./10-g48-energy-saver-mode-lower-bitrate-fewer-background-requests.md) |
+

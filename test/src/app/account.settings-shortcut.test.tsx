@@ -41,7 +41,13 @@ jest.mock("@/src/services", () => ({
 
 type AccountUserState = Pick<
   AppStore,
-  "profile" | "isAnonymous" | "setUserSession" | "setAuthGuidance" | "setLastSignOutReason" | "recordAuthFunnelEvent"
+  | "profile"
+  | "isAnonymous"
+  | "safetyToggles"
+  | "setUserSession"
+  | "setAuthGuidance"
+  | "setLastSignOutReason"
+  | "recordAuthFunnelEvent"
 >;
 type AccountAudioState = Pick<AppStore, "resetAudioState">;
 
@@ -51,6 +57,15 @@ const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioSt
 const baseUserState: AccountUserState = {
   profile: null,
   isAnonymous: true,
+  safetyToggles: {
+    hotStoriesEnabled: true,
+    accountTabEnabled: true,
+    sessionDiagnosticsEnabled: true,
+    bannerMessage: null,
+    bannerType: null,
+    readOnlyModeEnabled: false,
+    adsEnabled: true,
+  },
   setUserSession: jest.fn(),
   setAuthGuidance: jest.fn(),
   setLastSignOutReason: jest.fn(),

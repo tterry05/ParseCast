@@ -149,6 +149,7 @@ export default function HomeScreen() {
   const profile = useUserStore((state) => state.profile);
   const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const isGenerationLocked = useSystemStore((state) => state.isGenerationLocked);
   const lockdownReason = useSystemStore((state) => state.lockdownReason);
@@ -555,7 +556,7 @@ export default function HomeScreen() {
           </View>
         </View>
 
-        {isAnonymous ? (
+        {isAnonymous && !readOnlyModeEnabled ? (
           <View style={styles.authCtaSection}>
             <Text style={styles.authCtaTitle}>Sign in to keep your stories synced</Text>
             <Text style={styles.authCtaBody}>Create an account to keep your stories synced across devices.</Text>

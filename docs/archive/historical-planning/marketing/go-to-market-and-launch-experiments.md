@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\marketing\go-to-market-and-launch-experiments.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # ParseCast GTM Plan, Budget Model & Launch Experiments
 
 ## 1) 90-day objective
@@ -207,3 +213,4 @@ Launch a repeatable acquisition + activation system for ParseCast that proves:
 - No misleading UI-like ad creatives.
 - No unverifiable premium promises.
 - Keep one “safe evergreen” campaign active while testing aggressively elsewhere.
+

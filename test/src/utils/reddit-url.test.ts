@@ -126,6 +126,15 @@ describe("normalizeRedditUrl", () => {
         isShareLink: true,
       },
     },
+    {
+      input: "/s/lcVghEfmgc",
+      expected: {
+        canonicalUrl: "https://www.reddit.com/comments/lcVghEfmgc/",
+        subreddit: null,
+        postId: "lcVghEfmgc",
+        isShareLink: true,
+      },
+    },
   ])("normalizes $input", ({ input, expected }) => {
     expect(normalizeRedditUrl(input)).toEqual(expected);
   });

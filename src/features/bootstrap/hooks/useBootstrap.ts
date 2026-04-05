@@ -200,6 +200,8 @@ export function useBootstrap(): BootstrapState {
             sessionDiagnosticsEnabled: toggles.sessionDiagnosticsEnabled,
             bannerMessage: toggles.bannerMessage,
             bannerType: toggles.bannerType,
+            readOnlyModeEnabled: toggles.readOnlyModeEnabled,
+            adsEnabled: toggles.adsEnabled,
           });
         } else {
           logger.warn("bootstrap.config.fetch.failed", {

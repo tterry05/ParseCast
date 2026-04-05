@@ -34,6 +34,7 @@ import type {
   UserProfile,
   VoiceId,
 } from "@/src/types";
+import { SUPPORTED_VOICE_IDS } from "@/src/types";
 import type { FunctionInvokeOptions, User } from "@supabase/supabase-js";
 import { runtimeConfig } from "@/src/config/runtime";
 import { buildAnonymousDeviceHeader } from "@/src/services/anonymous-device.service";
@@ -47,6 +48,20 @@ import {
 } from "@/src/utils/reddit-share";
 
 const audioServiceLogger = createClientLogger("audio-service");
+const supportedVoiceIdSet = new Set<string>(SUPPORTED_VOICE_IDS);
+
+function toSupportedVoiceId(value: string | null | undefined): VoiceId | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  if (!trimmed) {
+    return null;
+  }
+
+  return supportedVoiceIdSet.has(trimmed) ? (trimmed as VoiceId) : null;
+}
 
 function isProblemDetails(value: unknown): value is ProblemDetails {
   if (!value || typeof value !== "object") {
@@ -331,6 +346,19 @@ function parseToggleEpisodeLikeResponse(payload: unknown): ToggleEpisodeLikeResp
   };
 }
 
+function parseDeleteAccountResponse(payload: unknown): { deleted: true } | null {
+  if (!payload || typeof payload !== "object") {
+    return null;
+  }
+
+  const record = payload as Record<string, unknown>;
+  if (record.deleted !== true) {
+    return null;
+  }
+
+  return { deleted: true };
+}
+
 function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["entitlement"] | null {
   if (!payload || typeof payload !== "object") {
     return null;
@@ -465,6 +493,7 @@ async function invokeEdgeFunction<TResponse>(
 
 export function mapEpisodeRow(row: EpisodeRow): Episode {
   const generationMode: GenerationMode = row.generation_mode === "podcast" ? "podcast" : "narration";
+  const voiceId = toSupportedVoiceId(row.voice_id) ?? "Puck";
   return {
     id: row.id,
     redditUrl: row.reddit_url,
@@ -476,10 +505,10 @@ export function mapEpisodeRow(row: EpisodeRow): Episode {
     audioUrl: row.audio_url,
     audioMimeType: row.audio_mime_type,
     durationSeconds: row.duration_seconds,
-    voiceId: row.voice_id,
+    voiceId,
     generationMode,
-    podcastHostVoiceId: row.podcast_host_voice_id ?? null,
-    podcastGuestVoiceId: row.podcast_guest_voice_id ?? null,
+    podcastHostVoiceId: toSupportedVoiceId(row.podcast_host_voice_id),
+    podcastGuestVoiceId: toSupportedVoiceId(row.podcast_guest_voice_id),
     generationModel: row.generation_model,
     generationPromptVersion: row.generation_prompt_version,
     createdAt: row.created_at,
@@ -1551,6 +1580,7 @@ export interface IProfileService {
   signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<SignUpWithEmailResult>;
   verifyEmailCode(email: string, code: string, captchaToken?: string): Promise<UserProfile>;
   resendSignUpCode(email: string, captchaToken?: string): Promise<void>;
+  deleteAccount(): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -2367,6 +2397,21 @@ export class ProfileService implements IProfileService {
     }
   }
 
+  async deleteAccount(): Promise<void> {
+    const { data, error } = await invokeEdgeFunction<{ deleted?: unknown }>("delete-account", {
+      body: {},
+    });
+    if (error) {
+      const mappedError = await mapFunctionError(error);
+      throw new Error(mappedError.detail ?? mappedError.title);
+    }
+
+    const normalizedResponse = parseDeleteAccountResponse(data);
+    if (!normalizedResponse) {
+      throw new Error("Account deletion failed. Please try again.");
+    }
+  }
+
   private async bootstrapAnonymousSession(captchaToken?: string): Promise<{ profile: UserProfile }> {
     const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
     const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
@@ -2652,9 +2697,7 @@ export class LibraryService implements ILibraryService {
 
 export const audioService = new AudioService();
 
-const supportedVoices: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
-
 export function getSupportedVoices(): VoiceId[] {
-  return supportedVoices;
+  return [...SUPPORTED_VOICE_IDS];
 }
 

@@ -172,6 +172,8 @@ export type PrerollDecisionReason =
   | "eligible"
   | "feature_disabled"
   | "pro_entitlement"
+  | "initial_grace_period"
+  | "signup_grace_period"
   | "frequency_capped"
   | "cooldown_active"
   | "daily_cap_reached"
@@ -254,7 +256,7 @@ export interface HotStoryItem {
   audioUrl: string | null;
   audioMimeType: string | null;
   durationSeconds: number | null;
-  voiceId: string | null;
+  voiceId: VoiceId | null;
   redditUrl: string | null;
   redditUrlHash: string | null;
   sourcePostId: string | null;

@@ -19,6 +19,8 @@ function mockBannerState(message: string | null, type: "info" | "warning" | "err
       sessionDiagnosticsEnabled: false,
       bannerMessage: message,
       bannerType: type,
+      readOnlyModeEnabled: false,
+      adsEnabled: true,
     },
   } as unknown as AppStore;
 

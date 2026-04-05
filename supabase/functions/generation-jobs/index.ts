@@ -4,7 +4,7 @@ import type { AuthContext } from "../_shared/auth.ts";
 import { requireAnonymousDeviceId, requireAuthContext } from "../_shared/auth.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
-import { resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
+import { looksLikeRedditShareToken, resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { createRequestLogger, elapsedMs, errorToLog, sanitizeUrl } from "../_shared/log.ts";
 
@@ -121,6 +121,8 @@ const DEFAULT_VOICE = "Puck";
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 50;
 const REDDIT_FETCH_TIMEOUT_MS = 10_000;
+const REDDIT_SHARE_RESOLUTION_ERROR_DETAIL =
+  "Could not resolve this Reddit share link. Open the post in Reddit, copy the full /comments/... URL, and try again.";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
@@ -349,7 +351,10 @@ async function sha256Hex(input: string): Promise<string> {
 
 async function resolveCanonicalRedditUrl(input: string): Promise<string> {
   const normalized = normalizeRedditUrl(input);
-  if (normalized.isShareLink && normalized.postId) {
+  const shouldAttemptShareResolution = Boolean(
+    normalized.postId && (normalized.isShareLink || looksLikeRedditShareToken(normalized.postId))
+  );
+  if (shouldAttemptShareResolution && normalized.postId) {
     const resolvedCanonical = await resolveRedditShareUrlToCanonicalPostUrl({
       postId: normalized.postId,
       subreddit: normalized.subreddit,
@@ -357,6 +362,10 @@ async function resolveCanonicalRedditUrl(input: string): Promise<string> {
 
     if (resolvedCanonical) {
       return normalizeRedditUrl(resolvedCanonical).canonicalUrl;
+    }
+
+    if (normalized.isShareLink) {
+      throw new Error(REDDIT_SHARE_RESOLUTION_ERROR_DETAIL);
     }
   }
 
@@ -825,11 +834,13 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   }
 
   const requestedVoiceId = generationMode === "podcast" ? podcastHostVoiceId ?? fallbackVoiceId : fallbackVoiceId;
+  let canonicalUrlErrorDetail: string | null = null;
   const canonicalUrl = await resolveCanonicalRedditUrl(redditUrl).catch((error: unknown) => {
     logger.warn("submit-invalid-reddit-url", {
       redditUrl: sanitizeUrl(redditUrl),
       error: errorToLog(error),
     });
+    canonicalUrlErrorDetail = error instanceof Error ? error.message : null;
     return null;
   });
 
@@ -838,7 +849,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       type: "urn:parsecast:problems:invalid-request",
       title: "Invalid request",
       status: 400,
-      detail: "Reddit URL could not be normalized.",
+      detail: canonicalUrlErrorDetail ?? "Reddit URL could not be normalized.",
       instance: `urn:parsecast:req:${requestId}`,
     });
   }

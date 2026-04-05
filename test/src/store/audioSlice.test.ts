@@ -34,6 +34,18 @@ const episodeFixture: Episode = {
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
+const secondEpisodeFixture: Episode = {
+  ...episodeFixture,
+  id: "episode-2",
+  redditUrl:
+    "https://www.reddit.com/r/reactnative/comments/def456/another_example_post/",
+  redditUrlHash: "hash-def456",
+  sourcePostId: "def456",
+  sourceAuthor: "author-2",
+  title: "Another example post",
+  audioUrl: "https://cdn.example.com/audio/episode-2.mp3",
+};
+
 describe("audioSlice", () => {
   it("tracks status, current episode, progress, and background playback settings", () => {
     const store = createTestStore();
@@ -104,5 +116,59 @@ describe("audioSlice", () => {
     });
     expect(store.getState().isBackgroundEnabled).toBe(true);
     expect(store.getState().errorMessage).toBeNull();
+  });
+
+  it("preserves progress when setting the same episode again", () => {
+    const store = createTestStore();
+
+    store.getState().setCurrentEpisode(episodeFixture);
+    store
+      .getState()
+      .setProgress({ positionMillis: 75_000, durationMillis: 180_000 });
+
+    store.getState().setCurrentEpisode({
+      ...episodeFixture,
+      title: "Updated title metadata",
+    });
+
+    const state = store.getState();
+    expect(state.currentEpisode?.id).toBe(episodeFixture.id);
+    expect(state.progress).toEqual({
+      positionMillis: 75_000,
+      durationMillis: 180_000,
+    });
+  });
+
+  it("resets progress when switching to a different episode", () => {
+    const store = createTestStore();
+
+    store.getState().setCurrentEpisode(episodeFixture);
+    store
+      .getState()
+      .setProgress({ positionMillis: 75_000, durationMillis: 180_000 });
+
+    store.getState().setCurrentEpisode(secondEpisodeFixture);
+
+    expect(store.getState().currentEpisode?.id).toBe(secondEpisodeFixture.id);
+    expect(store.getState().progress).toEqual({
+      positionMillis: 0,
+      durationMillis: 0,
+    });
+  });
+
+  it("advances and rewinds queue position with skip controls", () => {
+    const store = createTestStore();
+
+    store.getState().setQueue([episodeFixture, secondEpisodeFixture]);
+    store.getState().setCurrentEpisode(episodeFixture);
+
+    store.getState().skipNext();
+    expect(store.getState().currentEpisode?.id).toBe(secondEpisodeFixture.id);
+
+    store.getState().skipNext();
+    expect(store.getState().currentEpisode?.id).toBe(episodeFixture.id);
+
+    store.getState().skipPrevious();
+    expect(store.getState().currentEpisode?.id).toBe(secondEpisodeFixture.id);
   });
 });

@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Stage 2 - Could Have
 
 This is an aspirational backlog, not part of the current V1 alpha baseline.
@@ -17,3 +23,4 @@ This stage contains lower-priority future features. Priorities intentionally rem
 | epic-i-platform-and-ops | Platform, Reliability, and Operations | 6 | [Open](./epic-i-platform-and-ops/README.md) |
 
 Total Stage 2 stories: 100
+

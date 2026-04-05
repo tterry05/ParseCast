@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\storys\stage-2-could-have\epic-g-growth-and-sharing\README.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Growth and Sharing
 
 - Stage: Stage 2 - Could Have
@@ -12,3 +18,4 @@
 | 9 | G28 | Weekly challenge campaigns ("listen to 5 stories") | [9-g28-weekly-challenge-campaigns-listen-to-5-stories.md](./9-g28-weekly-challenge-campaigns-listen-to-5-stories.md) |
 | 9 | G29 | Earned perks for engagement streak milestones | [9-g29-earned-perks-for-engagement-streak-milestones.md](./9-g29-earned-perks-for-engagement-streak-milestones.md) |
 | 9 | G30 | In-app referral rewards tied to premium trials | [9-g30-in-app-referral-rewards-tied-to-premium-trials.md](./9-g30-in-app-referral-rewards-tied-to-premium-trials.md) |
+

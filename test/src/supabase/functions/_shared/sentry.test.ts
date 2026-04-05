@@ -258,7 +258,7 @@ describe("supabase/functions/_shared/sentry", () => {
 
     const { serveWithSentry } = loadModuleWithMock(sentryMock);
 
-    serveWithSentry("search-story", async () =>
+    serveWithSentry("hot-stories-current", async () =>
       new Response("upstream timeout", {
         status: 503,
         headers: {
@@ -268,7 +268,7 @@ describe("supabase/functions/_shared/sentry", () => {
     );
 
     const response = await registeredHandler!(
-      new Request("https://example.supabase.co/functions/v1/search-story", {
+      new Request("https://example.supabase.co/functions/v1/hot-stories-current", {
         method: "GET",
       })
     );

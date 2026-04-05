@@ -9,6 +9,8 @@ type PrerollDecisionReason =
   | "eligible"
   | "feature_disabled"
   | "pro_entitlement"
+  | "initial_grace_period"
+  | "signup_grace_period"
   | "frequency_capped"
   | "cooldown_active"
   | "daily_cap_reached"
@@ -49,16 +51,28 @@ interface PlaybackAdEventRow {
   created_at: string;
 }
 
+interface AnonymousUsageCounterRow {
+  created_at: string;
+}
+
 interface ActorIdentity {
   actorType: "user" | "anonymous";
   actorKey: string;
   anonymousDeviceId: string | null;
 }
 
+interface ProfileMonetizationState {
+  hasPremiumEntitlement: boolean;
+  profileCreatedAt: string | null;
+}
+
 const DEFAULT_COOLDOWN_SECONDS = 120;
 const DEFAULT_FREQUENCY_CAP = 1;
 const DEFAULT_DAILY_CAP = 8;
 const DEFAULT_TIMEOUT_MS = 2500;
+const INITIAL_GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
+const SIGNUP_GRACE_PERIOD_MS = 24 * 60 * 60 * 1000;
+const ANONYMOUS_DEVICE_ID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 
 function parseOptionalString(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -146,17 +160,130 @@ async function resolveAdCreative(authContext: AuthContext): Promise<PrerollAdCre
   };
 }
 
-async function hasPremiumEntitlement(authContext: AuthContext): Promise<boolean | Response> {
+function getUtcDayStartIso(referenceDate = new Date()): string {
+  return new Date(Date.UTC(
+    referenceDate.getUTCFullYear(),
+    referenceDate.getUTCMonth(),
+    referenceDate.getUTCDate(),
+    0,
+    0,
+    0,
+    0
+  )).toISOString();
+}
+
+function parseIsoTimestamp(value: string | null): number | null {
+  if (!value) {
+    return null;
+  }
+
+  const timestamp = Date.parse(value);
+  return Number.isFinite(timestamp) ? timestamp : null;
+}
+
+function resolveInitialGraceExpiryMs(deviceFirstSeenAt: string | null): number | null {
+  const deviceFirstSeenMs = parseIsoTimestamp(deviceFirstSeenAt);
+  if (deviceFirstSeenMs === null) {
+    return null;
+  }
+
+  return deviceFirstSeenMs + INITIAL_GRACE_PERIOD_MS;
+}
+
+function resolveGraceReason(params: {
+  nowMs: number;
+  deviceFirstSeenAt: string | null;
+  profileCreatedAt: string | null;
+}): "initial_grace_period" | "signup_grace_period" | null {
+  const initialGraceExpiryMs = resolveInitialGraceExpiryMs(params.deviceFirstSeenAt);
+  if (initialGraceExpiryMs !== null && params.nowMs < initialGraceExpiryMs) {
+    return "initial_grace_period";
+  }
+
+  const profileCreatedAtMs = parseIsoTimestamp(params.profileCreatedAt);
+  if (profileCreatedAtMs === null) {
+    return null;
+  }
+
+  const signupGraceStartMs =
+    initialGraceExpiryMs !== null
+      ? Math.max(profileCreatedAtMs, initialGraceExpiryMs)
+      : profileCreatedAtMs;
+  const signupGraceExpiryMs = signupGraceStartMs + SIGNUP_GRACE_PERIOD_MS;
+
+  return params.nowMs < signupGraceExpiryMs ? "signup_grace_period" : null;
+}
+
+function resolveGraceDeviceId(authContext: AuthContext): string | null {
+  const anonymousDeviceId = parseOptionalString(authContext.anonymousDeviceId);
+  if (!anonymousDeviceId) {
+    return null;
+  }
+
+  return ANONYMOUS_DEVICE_ID_PATTERN.test(anonymousDeviceId) ? anonymousDeviceId : null;
+}
+
+async function ensureAnonymousDeviceFirstSeenAt(
+  authContext: AuthContext,
+  anonymousDeviceId: string
+): Promise<string | null | Response> {
+  const { error: upsertError } = await authContext.serviceClient
+    .from("anonymous_usage_counters")
+    .upsert(
+      {
+        device_id: anonymousDeviceId,
+        last_reset_at: getUtcDayStartIso(),
+      },
+      {
+        onConflict: "device_id",
+        ignoreDuplicates: true,
+      }
+    );
+
+  if (upsertError) {
+    return problem({
+      type: "urn:parsecast:problems:anonymous-device-grace-upsert-failed",
+      title: "Anonymous device grace registration failed",
+      status: 500,
+      detail: upsertError.message,
+      instance: `urn:parsecast:req:${authContext.requestId}`,
+    });
+  }
+
+  const { data, error } = await authContext.serviceClient
+    .from("anonymous_usage_counters")
+    .select("created_at")
+    .eq("device_id", anonymousDeviceId)
+    .limit(1)
+    .maybeSingle<AnonymousUsageCounterRow>();
+
+  if (error) {
+    return problem({
+      type: "urn:parsecast:problems:anonymous-device-grace-query-failed",
+      title: "Anonymous device grace lookup failed",
+      status: 500,
+      detail: error.message,
+      instance: `urn:parsecast:req:${authContext.requestId}`,
+    });
+  }
+
+  return parseOptionalString(data?.created_at ?? null);
+}
+
+async function resolveProfileMonetization(authContext: AuthContext): Promise<ProfileMonetizationState | Response> {
   if (authContext.isAnonymous) {
-    return false;
+    return {
+      hasPremiumEntitlement: false,
+      profileCreatedAt: null,
+    };
   }
 
   const { data, error } = await authContext.serviceClient
     .from("profiles")
-    .select("is_premium, premium_expires_at")
+    .select("is_premium, premium_expires_at, created_at")
     .eq("id", authContext.userId)
     .limit(1)
-    .maybeSingle<{ is_premium: boolean; premium_expires_at: string | null }>();
+    .maybeSingle<{ is_premium: boolean; premium_expires_at: string | null; created_at: string | null }>();
 
   if (error) {
     return problem({
@@ -168,20 +295,26 @@ async function hasPremiumEntitlement(authContext: AuthContext): Promise<boolean 
     });
   }
 
-  if (!data?.is_premium) {
-    return false;
-  }
-
-  if (!data.premium_expires_at) {
-    return false;
+  const profileCreatedAt = parseOptionalString(data?.created_at ?? null);
+  if (!data?.is_premium || !data.premium_expires_at) {
+    return {
+      hasPremiumEntitlement: false,
+      profileCreatedAt,
+    };
   }
 
   const expiresAtMs = Date.parse(data.premium_expires_at);
   if (!Number.isFinite(expiresAtMs)) {
-    return false;
+    return {
+      hasPremiumEntitlement: false,
+      profileCreatedAt,
+    };
   }
 
-  return expiresAtMs > Date.now();
+  return {
+    hasPremiumEntitlement: expiresAtMs > Date.now(),
+    profileCreatedAt,
+  };
 }
 
 function resolveActorIdentity(authContext: AuthContext): ActorIdentity | Response {
@@ -210,15 +343,7 @@ async function getServedMetrics(params: {
   actorType: "user" | "anonymous";
   actorKey: string;
 }): Promise<{ servedTodayCount: number; lastServedAt: string | null } | Response> {
-  const dayStartIso = new Date(Date.UTC(
-    new Date().getUTCFullYear(),
-    new Date().getUTCMonth(),
-    new Date().getUTCDate(),
-    0,
-    0,
-    0,
-    0
-  )).toISOString();
+  const dayStartIso = getUtcDayStartIso();
 
   const { data, error } = await params.authContext.serviceClient
     .from("playback_ad_events")
@@ -371,16 +496,47 @@ serveWithSentry("playback-ad-decision", async (request) => {
     );
   }
 
-  const premiumEntitlement = await hasPremiumEntitlement(authContext);
-  if (premiumEntitlement instanceof Response) {
-    return premiumEntitlement;
+  const profileMonetization = await resolveProfileMonetization(authContext);
+  if (profileMonetization instanceof Response) {
+    return profileMonetization;
   }
 
-  if (premiumEntitlement) {
+  if (profileMonetization.hasPremiumEntitlement) {
     return json(
       buildDecisionResponse({
         requestId: canonicalRequestId,
         reason: "pro_entitlement",
+        shouldPlayPreroll: false,
+        policy,
+        ad: null,
+      }),
+      200,
+      {
+        "x-parsecast-request-id": requestId,
+      }
+    );
+  }
+
+  const graceDeviceId = actorIdentity.anonymousDeviceId ?? resolveGraceDeviceId(authContext);
+  let deviceFirstSeenAt: string | null = null;
+  if (graceDeviceId) {
+    const deviceFirstSeenAtResult = await ensureAnonymousDeviceFirstSeenAt(authContext, graceDeviceId);
+    if (deviceFirstSeenAtResult instanceof Response) {
+      return deviceFirstSeenAtResult;
+    }
+    deviceFirstSeenAt = deviceFirstSeenAtResult;
+  }
+
+  const graceReason = resolveGraceReason({
+    nowMs: Date.now(),
+    deviceFirstSeenAt,
+    profileCreatedAt: profileMonetization.profileCreatedAt,
+  });
+  if (graceReason) {
+    return json(
+      buildDecisionResponse({
+        requestId: canonicalRequestId,
+        reason: graceReason,
         shouldPlayPreroll: false,
         policy,
         ad: null,

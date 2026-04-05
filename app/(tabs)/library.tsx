@@ -1,16 +1,19 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useMemo, useRef, useState } from "react";
+import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TrackRow } from "@/src/components/ui/TrackRow";
-import { useLibrary } from "@/src/features/library";
 import { isAccountTabAvailable, resolveAccountEntryRoute } from "@/src/features/auth";
+import { useDownloads } from "@/src/features/downloads";
+import { useLibrary, usePlaylists } from "@/src/features/library";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type { Episode } from "@/src/types";
+import type { DownloadedEpisode, PlaylistWithItems } from "@/src/types/downloads";
+import type { UserProfile } from "@/src/types/profile";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 function truncateTitle(title: string): string {
@@ -31,9 +34,23 @@ function trimSubredditLabel(subreddit: string): string {
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
 }
 
-type LibraryRoute = "/(tabs)/account" | "/(tabs)/settings" | "/player";
+function hasPlaylistEntitlement(profile: UserProfile | null, isAnonymous: boolean): boolean {
+  if (!profile || isAnonymous) {
+    return false;
+  }
 
+  return profile.isPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner";
+}
+
+type LibraryRoute = "/(tabs)/account" | "/(tabs)/settings" | "/player" | "/(modals)/paywall";
+type LibraryTab = "episodes" | "downloads" | "playlists";
+
+const PAYWALL_ROUTE: LibraryRoute = "/(modals)/paywall";
 const logger = createClientLogger("library-screen");
+const LIBRARY_ROW_HIT_SLOP = 8;
+const LIBRARY_PLAY_BUTTON_HIT_SLOP = 12;
+const LIBRARY_PLAY_BUTTON_SIZE = 48;
+const LIBRARY_PLAY_ICON_SIZE = 24;
 
 function navigateWithLogging(route: LibraryRoute, source: string): void {
   logger.debug("navigation.tap", {
@@ -49,19 +66,66 @@ export default function LibraryScreen() {
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const styles = useMemo(() => createStyles(palette), [palette]);
 
-  const { loading, episodes, errorMessage, refresh, removeEpisode } = useLibrary();
+  const {
+    loading: episodesLoading,
+    episodes,
+    errorMessage: episodesErrorMessage,
+    refresh: refreshEpisodes,
+    removeEpisode,
+  } = useLibrary();
+  const {
+    loading: playlistsLoading,
+    playlists,
+    errorMessage: playlistsErrorMessage,
+    refresh: refreshPlaylists,
+    createPlaylist,
+    updatePlaylist,
+    deletePlaylist,
+    addEpisodeToPlaylist,
+    removeEpisodeFromPlaylist,
+  } = usePlaylists();
+  const {
+    downloads,
+    loading: downloadsLoading,
+    errorMessage: downloadsErrorMessage,
+    refresh: refreshDownloads,
+    removeDownload: removeOfflineDownload,
+    resolvePlaybackEpisode,
+  } = useDownloads();
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const profile = useUserStore((state) => state.profile);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const [activeTab, setActiveTab] = useState<LibraryTab>("episodes");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [playlistNameInput, setPlaylistNameInput] = useState("");
+  const [playlistDescriptionInput, setPlaylistDescriptionInput] = useState("");
+  const [selectedPlaylistId, setSelectedPlaylistId] = useState<string | null>(null);
+  const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null);
+  const [editingPlaylistName, setEditingPlaylistName] = useState("");
+  const [editingPlaylistDescription, setEditingPlaylistDescription] = useState("");
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
+  const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
+  const hasPlaylistAccess = hasPlaylistEntitlement(profile, isAnonymous);
+  const hasDownloadAccess = hasPlaylistAccess;
+
+  const episodeLookup = useMemo(() => {
+    const lookup = new Map<string, Episode>();
+    for (const episode of episodes) {
+      lookup.set(episode.id, episode);
+    }
+    return lookup;
+  }, [episodes]);
 
   useFocusEffect(
     useCallback(() => {
-      void refresh();
-    }, [refresh])
+      void refreshEpisodes();
+      void refreshPlaylists();
+      void refreshDownloads();
+    }, [refreshDownloads, refreshEpisodes, refreshPlaylists])
   );
 
   const emptyTitle = isAnonymous ? "Sign in to use your saved library" : "No saved stories yet";
@@ -70,7 +134,266 @@ export default function LibraryScreen() {
       ? "Create an account on the Account page to sync your saved stories."
       : "Create an account in Settings to sync your saved stories."
     : "Generate a story on Home and tap Save.";
-  const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
+  const activeErrorMessage = localError ?? episodesErrorMessage ?? playlistsErrorMessage ?? downloadsErrorMessage;
+
+  const openPremiumUpgradePrompt = useCallback(
+    (source: string) => {
+      Alert.alert("Premium required", "Playlists are a Premium feature. Upgrade to continue.", [
+        {
+          style: "cancel",
+          text: "Not now",
+        },
+        {
+          text: "Upgrade",
+          onPress: () => {
+            navigateWithLogging(PAYWALL_ROUTE, source);
+          },
+        },
+      ]);
+    },
+    []
+  );
+
+  const confirmRemoveEpisode = useCallback(
+    (episode: Episode) => {
+      Alert.alert("Delete saved episode?", "This removes the story from your library.", [
+        {
+          style: "cancel",
+          text: "Cancel",
+        },
+        {
+          style: "destructive",
+          text: "Delete",
+          onPress: () => {
+            setLocalError(null);
+            setStatusMessage(null);
+            void removeEpisode(episode.id).catch((error: unknown) => {
+              setLocalError(error instanceof Error ? error.message : "Unable to delete saved episode.");
+            });
+          },
+        },
+      ]);
+    },
+    [removeEpisode]
+  );
+
+  const confirmRemoveDownload = useCallback(
+    (download: DownloadedEpisode) => {
+      Alert.alert("Remove download?", "This removes the offline file from this device.", [
+        {
+          style: "cancel",
+          text: "Cancel",
+        },
+        {
+          style: "destructive",
+          text: "Remove",
+          onPress: () => {
+            setLocalError(null);
+            setStatusMessage(null);
+            void removeOfflineDownload(download.episodeId)
+              .then((removed) => {
+                if (removed) {
+                  setStatusMessage("Offline download removed.");
+                }
+              })
+              .catch((error: unknown) => {
+                setLocalError(error instanceof Error ? error.message : "Unable to remove downloaded episode.");
+              });
+          },
+        },
+      ]);
+    },
+    [removeOfflineDownload]
+  );
+
+  const handleCreatePlaylist = useCallback(() => {
+    if (!hasPlaylistAccess) {
+      openPremiumUpgradePrompt("library.playlists.create");
+      return;
+    }
+
+    const trimmedName = playlistNameInput.trim();
+    if (trimmedName.length === 0) {
+      setLocalError("Playlist name is required.");
+      return;
+    }
+
+    setLocalError(null);
+    setStatusMessage(null);
+    void createPlaylist(trimmedName, playlistDescriptionInput)
+      .then(() => {
+        setPlaylistNameInput("");
+        setPlaylistDescriptionInput("");
+        setStatusMessage("Playlist created.");
+      })
+      .catch((error: unknown) => {
+        setLocalError(error instanceof Error ? error.message : "Unable to create playlist.");
+      });
+  }, [createPlaylist, hasPlaylistAccess, openPremiumUpgradePrompt, playlistDescriptionInput, playlistNameInput]);
+
+  const handleDeletePlaylist = useCallback(
+    (playlist: PlaylistWithItems) => {
+      Alert.alert("Delete playlist?", `Delete "${playlist.name}" and all playlist items?`, [
+        {
+          style: "cancel",
+          text: "Cancel",
+        },
+        {
+          style: "destructive",
+          text: "Delete",
+          onPress: () => {
+            setLocalError(null);
+            setStatusMessage(null);
+            void deletePlaylist(playlist.id)
+              .then(() => {
+                if (selectedPlaylistId === playlist.id) {
+                  setSelectedPlaylistId(null);
+                }
+                if (editingPlaylistId === playlist.id) {
+                  setEditingPlaylistId(null);
+                }
+                setStatusMessage("Playlist deleted.");
+              })
+              .catch((error: unknown) => {
+                setLocalError(error instanceof Error ? error.message : "Unable to delete playlist.");
+              });
+          },
+        },
+      ]);
+    },
+    [deletePlaylist, editingPlaylistId, selectedPlaylistId]
+  );
+
+  const handleSavePlaylistEdit = useCallback(() => {
+    if (!editingPlaylistId) {
+      return;
+    }
+
+    const trimmedName = editingPlaylistName.trim();
+    if (trimmedName.length === 0) {
+      setLocalError("Playlist name is required.");
+      return;
+    }
+
+    setLocalError(null);
+    setStatusMessage(null);
+    void updatePlaylist(editingPlaylistId, {
+      name: trimmedName,
+      description: editingPlaylistDescription,
+    })
+      .then(() => {
+        setEditingPlaylistId(null);
+        setEditingPlaylistName("");
+        setEditingPlaylistDescription("");
+        setStatusMessage("Playlist updated.");
+      })
+      .catch((error: unknown) => {
+        setLocalError(error instanceof Error ? error.message : "Unable to update playlist.");
+      });
+  }, [editingPlaylistDescription, editingPlaylistId, editingPlaylistName, updatePlaylist]);
+
+  const handleRemoveFromPlaylist = useCallback(
+    (playlistId: string, episodeId: string) => {
+      setLocalError(null);
+      setStatusMessage(null);
+      void removeEpisodeFromPlaylist(playlistId, episodeId)
+        .then(() => {
+          setStatusMessage("Episode removed from playlist.");
+        })
+        .catch((error: unknown) => {
+          setLocalError(error instanceof Error ? error.message : "Unable to remove episode from playlist.");
+        });
+    },
+    [removeEpisodeFromPlaylist]
+  );
+
+  const handleAddEpisodeToPlaylist = useCallback(
+    (episode: Episode) => {
+      if (!hasPlaylistAccess) {
+        openPremiumUpgradePrompt("library.episode.add-to-playlist");
+        return;
+      }
+
+      if (playlists.length === 0) {
+        setActiveTab("playlists");
+        setLocalError("Create a playlist first.");
+        return;
+      }
+
+      const playlistButtons = playlists.map((playlist) => ({
+        text: playlist.name,
+        onPress: () => {
+          setLocalError(null);
+          setStatusMessage(null);
+          void addEpisodeToPlaylist(playlist.id, episode.id)
+            .then(() => {
+              setStatusMessage(`Added to "${playlist.name}".`);
+            })
+            .catch((error: unknown) => {
+              setLocalError(error instanceof Error ? error.message : "Unable to add episode to playlist.");
+            });
+        },
+      }));
+
+      Alert.alert("Add to Playlist", `Choose a playlist for "${truncateTitle(episode.title)}".`, [
+        {
+          style: "cancel",
+          text: "Cancel",
+        },
+        ...playlistButtons,
+      ]);
+    },
+    [addEpisodeToPlaylist, hasPlaylistAccess, openPremiumUpgradePrompt, playlists]
+  );
+
+  const handleEpisodeActions = useCallback(
+    (episode: Episode) => {
+      Alert.alert(episode.title, "Choose an action.", [
+        {
+          style: "cancel",
+          text: "Cancel",
+        },
+        {
+          text: "Add to Playlist",
+          onPress: () => {
+            handleAddEpisodeToPlaylist(episode);
+          },
+        },
+        {
+          style: "destructive",
+          text: "Remove from Library",
+          onPress: () => {
+            confirmRemoveEpisode(episode);
+          },
+        },
+      ]);
+    },
+    [confirmRemoveEpisode, handleAddEpisodeToPlaylist]
+  );
+
+  const handleDownloadActions = useCallback(
+    (download: DownloadedEpisode) => {
+      Alert.alert(download.episode.title, "Choose an action.", [
+        {
+          style: "cancel",
+          text: "Cancel",
+        },
+        {
+          style: "destructive",
+          text: "Remove Download",
+          onPress: () => {
+            confirmRemoveDownload(download);
+          },
+        },
+      ]);
+    },
+    [confirmRemoveDownload]
+  );
+
+  const selectedPlaylist = useMemo(
+    () => playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null,
+    [playlists, selectedPlaylistId]
+  );
 
   return (
     <View style={styles.screen}>
@@ -83,58 +406,364 @@ export default function LibraryScreen() {
         </View>
       </View>
 
-      {loading && episodes.length === 0 ? (
-        <View style={styles.centerContainer}>
-          <ActivityIndicator size="large" color={palette.accent} />
+      <View style={styles.tabRow}>
+        <Pressable
+          style={[styles.tabButton, activeTab === "episodes" ? styles.tabButtonActive : null]}
+          onPress={() => {
+            setActiveTab("episodes");
+            setStatusMessage(null);
+          }}
+        >
+          <Text style={[styles.tabButtonText, activeTab === "episodes" ? styles.tabButtonTextActive : null]}>
+            Episodes
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[styles.tabButton, activeTab === "downloads" ? styles.tabButtonActive : null]}
+          onPress={() => {
+            setActiveTab("downloads");
+            setStatusMessage(null);
+          }}
+        >
+          <Text style={[styles.tabButtonText, activeTab === "downloads" ? styles.tabButtonTextActive : null]}>
+            Downloads
+          </Text>
+        </Pressable>
+        <Pressable
+          style={[styles.tabButton, activeTab === "playlists" ? styles.tabButtonActive : null]}
+          onPress={() => {
+            setActiveTab("playlists");
+            setStatusMessage(null);
+          }}
+        >
+          <Text style={[styles.tabButtonText, activeTab === "playlists" ? styles.tabButtonTextActive : null]}>
+            Playlists
+          </Text>
+        </Pressable>
+      </View>
+
+      {activeTab === "episodes" ? (
+        episodesLoading && episodes.length === 0 ? (
+          <View style={styles.centerContainer}>
+            <ActivityIndicator size="large" color={palette.accent} />
+          </View>
+        ) : (
+          <FlatList
+            data={episodes}
+            contentContainerStyle={{
+              paddingBottom: insets.bottom + 146,
+              paddingTop: spacing.xs,
+            }}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyTitle}>{emptyTitle}</Text>
+                <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
+                {isAnonymous && !readOnlyModeEnabled ? (
+                  <Pressable
+                    style={styles.signInButton}
+                    onPress={() => {
+                      navigateWithLogging(accountRoute, "library.empty-account-cta");
+                    }}
+                  >
+                    <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
+                  </Pressable>
+                ) : null}
+              </View>
+            }
+            renderItem={({ item }) => (
+              <LibraryTrackRow
+                episode={item}
+                isActive={currentEpisode?.id === item.id}
+                onPlay={() => {
+                  setCurrentEpisode(resolvePlaybackEpisode(item));
+                  navigateWithLogging("/player", "library.track-row.play");
+                }}
+                onLongPressRemove={() => {
+                  confirmRemoveEpisode(item);
+                }}
+                onOpenActions={() => {
+                  handleEpisodeActions(item);
+                }}
+              />
+            )}
+            keyExtractor={(item) => item.id}
+          />
+        )
+      ) : activeTab === "downloads" ? (
+        isAnonymous ? (
+          <View style={styles.playlistsBlockedContainer}>
+            <Text style={styles.emptyTitle}>Sign in to use downloads</Text>
+            <Text style={styles.emptySubtitle}>Create an account to access offline episodes across devices.</Text>
+            <Pressable
+              style={styles.signInButton}
+              onPress={() => {
+                navigateWithLogging(accountRoute, "library.downloads.auth-cta");
+              }}
+            >
+              <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
+            </Pressable>
+          </View>
+        ) : !hasDownloadAccess ? (
+          <View style={styles.playlistsBlockedContainer}>
+            <Text style={styles.emptyTitle}>Premium downloads</Text>
+            <Text style={styles.emptySubtitle}>Upgrade to Premium to save episodes for offline playback.</Text>
+            <Pressable
+              style={styles.signInButton}
+              onPress={() => {
+                navigateWithLogging(PAYWALL_ROUTE, "library.downloads.upgrade-cta");
+              }}
+            >
+              <Text style={styles.signInButtonText}>Upgrade</Text>
+            </Pressable>
+          </View>
+        ) : downloadsLoading && downloads.length === 0 ? (
+          <View style={styles.centerContainer}>
+            <ActivityIndicator size="large" color={palette.accent} />
+          </View>
+        ) : (
+          <FlatList
+            data={downloads}
+            contentContainerStyle={{
+              paddingBottom: insets.bottom + 146,
+              paddingTop: spacing.xs,
+            }}
+            ListEmptyComponent={
+              <View style={styles.emptyContainer}>
+                <Text style={styles.emptyTitle}>No offline downloads yet</Text>
+                <Text style={styles.emptySubtitle}>Download episodes from Home to listen without a connection.</Text>
+              </View>
+            }
+            renderItem={({ item }) => (
+              <LibraryTrackRow
+                episode={item.episode}
+                isActive={currentEpisode?.id === item.episode.id}
+                onPlay={() => {
+                  setCurrentEpisode(resolvePlaybackEpisode(item.episode));
+                  navigateWithLogging("/player", "library.download.play");
+                }}
+                onLongPressRemove={() => {
+                  confirmRemoveDownload(item);
+                }}
+                onOpenActions={() => {
+                  handleDownloadActions(item);
+                }}
+              />
+            )}
+            keyExtractor={(item) => item.id}
+          />
+        )
+      ) : isAnonymous ? (
+        <View style={styles.playlistsBlockedContainer}>
+          <Text style={styles.emptyTitle}>Sign in to use playlists</Text>
+          <Text style={styles.emptySubtitle}>
+            Create an account to organize your saved stories into playlists.
+          </Text>
+          <Pressable
+            style={styles.signInButton}
+            onPress={() => {
+              navigateWithLogging(accountRoute, "library.playlists.auth-cta");
+            }}
+          >
+            <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
+          </Pressable>
+        </View>
+      ) : !hasPlaylistAccess ? (
+        <View style={styles.playlistsBlockedContainer}>
+          <Text style={styles.emptyTitle}>Premium playlists</Text>
+          <Text style={styles.emptySubtitle}>Upgrade to Premium to create playlists and organize episodes.</Text>
+          <Pressable
+            style={styles.signInButton}
+            onPress={() => {
+              navigateWithLogging(PAYWALL_ROUTE, "library.playlists.upgrade-cta");
+            }}
+          >
+            <Text style={styles.signInButtonText}>Upgrade</Text>
+          </Pressable>
         </View>
       ) : (
         <FlatList
-          data={episodes}
+          data={playlists}
           contentContainerStyle={{
             paddingBottom: insets.bottom + 146,
-            paddingTop: spacing.xs,
+            paddingHorizontal: spacing.md,
+            paddingTop: spacing.md,
           }}
-          ListEmptyComponent={
-            <View style={styles.emptyContainer}>
-              <Text style={styles.emptyTitle}>{emptyTitle}</Text>
-              <Text style={styles.emptySubtitle}>{emptySubtitle}</Text>
-              {isAnonymous ? (
-                <Pressable
-                  style={styles.signInButton}
-                  onPress={() => {
-                    navigateWithLogging(accountRoute, "library.empty-account-cta");
-                  }}
-                >
-                  <Text style={styles.signInButtonText}>{accountRouteAvailable ? "Open Account" : "Open Settings"}</Text>
-                </Pressable>
-              ) : null}
+          ListHeaderComponent={
+            <View style={styles.playlistComposer}>
+              <Text style={styles.sectionTitle}>Create Playlist</Text>
+              <TextInput
+                style={styles.playlistInput}
+                placeholder="Playlist name"
+                placeholderTextColor={palette.textMuted}
+                value={playlistNameInput}
+                onChangeText={setPlaylistNameInput}
+                maxLength={100}
+              />
+              <TextInput
+                style={[styles.playlistInput, styles.playlistDescriptionInput]}
+                placeholder="Description (optional)"
+                placeholderTextColor={palette.textMuted}
+                value={playlistDescriptionInput}
+                onChangeText={setPlaylistDescriptionInput}
+                maxLength={500}
+                multiline
+              />
+              <Pressable
+                style={[
+                  styles.primaryActionButton,
+                  playlistsLoading ? styles.primaryActionButtonDisabled : null,
+                ]}
+                onPress={handleCreatePlaylist}
+                disabled={playlistsLoading}
+              >
+                <Text style={styles.primaryActionButtonText}>
+                  {playlistsLoading ? "Saving…" : "Create Playlist"}
+                </Text>
+              </Pressable>
             </View>
           }
-          renderItem={({ item }) => (
-            <LibraryTrackRow
-              episode={item}
-              isActive={currentEpisode?.id === item.id}
-              onPlay={() => {
-                setCurrentEpisode(item);
-                navigateWithLogging("/player", "library.track-row.play");
-              }}
-              onRemove={() => {
-                setLocalError(null);
-                void removeEpisode(item.id).catch((error) => {
-                  setLocalError(error instanceof Error ? error.message : "Unable to remove saved episode.");
-                });
-              }}
-            />
-          )}
-          keyExtractor={(item) => item.id}
+          ListEmptyComponent={
+            playlistsLoading ? (
+              <View style={styles.centerContainer}>
+                <ActivityIndicator size="small" color={palette.accent} />
+              </View>
+            ) : (
+              <View style={styles.playlistEmptyCard}>
+                <Text style={styles.emptySubtitle}>No playlists yet. Create one to get started.</Text>
+              </View>
+            )
+          }
+          renderItem={({ item }) => {
+            const isSelected = item.id === selectedPlaylistId;
+            const isEditing = item.id === editingPlaylistId;
+            return (
+              <View style={styles.playlistCard}>
+                <Pressable
+                  style={styles.playlistHeaderRow}
+                  onPress={() => {
+                    setSelectedPlaylistId((current) => (current === item.id ? null : item.id));
+                  }}
+                >
+                  <View style={styles.playlistTextColumn}>
+                    <Text style={styles.playlistTitle}>{item.name}</Text>
+                    {item.description ? <Text style={styles.playlistDescription}>{item.description}</Text> : null}
+                  </View>
+                  <Text style={styles.playlistCount}>{item.episodeCount} items</Text>
+                </Pressable>
+
+                <View style={styles.playlistActionRow}>
+                  <Pressable
+                    style={styles.secondaryActionButton}
+                    onPress={() => {
+                      setEditingPlaylistId(item.id);
+                      setEditingPlaylistName(item.name);
+                      setEditingPlaylistDescription(item.description ?? "");
+                    }}
+                  >
+                    <Text style={styles.secondaryActionText}>Edit</Text>
+                  </Pressable>
+                  <Pressable
+                    style={[styles.secondaryActionButton, styles.destructiveActionButton]}
+                    onPress={() => {
+                      handleDeletePlaylist(item);
+                    }}
+                  >
+                    <Text style={styles.destructiveActionText}>Delete</Text>
+                  </Pressable>
+                </View>
+
+                {isEditing ? (
+                  <View style={styles.playlistEditContainer}>
+                    <TextInput
+                      style={styles.playlistInput}
+                      placeholder="Playlist name"
+                      placeholderTextColor={palette.textMuted}
+                      value={editingPlaylistName}
+                      onChangeText={setEditingPlaylistName}
+                      maxLength={100}
+                    />
+                    <TextInput
+                      style={[styles.playlistInput, styles.playlistDescriptionInput]}
+                      placeholder="Description (optional)"
+                      placeholderTextColor={palette.textMuted}
+                      value={editingPlaylistDescription}
+                      onChangeText={setEditingPlaylistDescription}
+                      maxLength={500}
+                      multiline
+                    />
+                    <View style={styles.playlistActionRow}>
+                      <Pressable style={styles.secondaryActionButton} onPress={handleSavePlaylistEdit}>
+                        <Text style={styles.secondaryActionText}>Save</Text>
+                      </Pressable>
+                      <Pressable
+                        style={styles.secondaryActionButton}
+                        onPress={() => {
+                          setEditingPlaylistId(null);
+                          setEditingPlaylistName("");
+                          setEditingPlaylistDescription("");
+                        }}
+                      >
+                        <Text style={styles.secondaryActionText}>Cancel</Text>
+                      </Pressable>
+                    </View>
+                  </View>
+                ) : null}
+
+                {isSelected ? (
+                  <View style={styles.playlistItemsContainer}>
+                    {item.items.length === 0 ? (
+                      <Text style={styles.playlistItemSubtitle}>No episodes in this playlist yet.</Text>
+                    ) : (
+                      item.items.map((playlistItem) => {
+                        const mappedEpisode = episodeLookup.get(playlistItem.episodeId);
+                        return (
+                          <View key={`${item.id}:${playlistItem.episodeId}`} style={styles.playlistItemRow}>
+                            <View style={styles.playlistItemTextColumn}>
+                              <Text style={styles.playlistItemTitle}>
+                                {mappedEpisode ? truncateTitle(mappedEpisode.title) : playlistItem.episodeId}
+                              </Text>
+                              <Text style={styles.playlistItemSubtitle}>Position {playlistItem.position + 1}</Text>
+                            </View>
+                            <Pressable
+                              style={styles.playlistItemRemoveButton}
+                              onPress={() => {
+                                handleRemoveFromPlaylist(item.id, playlistItem.episodeId);
+                              }}
+                            >
+                              <Text style={styles.playlistItemRemoveText}>Remove</Text>
+                            </Pressable>
+                          </View>
+                        );
+                      })
+                    )}
+                  </View>
+                ) : null}
+              </View>
+            );
+          }}
+          keyExtractor={(playlist) => playlist.id}
         />
       )}
 
-      {errorMessage || localError ? (
+      {statusMessage ? (
+        <View style={styles.statusBar}>
+          <Text style={styles.statusText} numberOfLines={2}>
+            {statusMessage}
+          </Text>
+        </View>
+      ) : null}
+
+      {activeErrorMessage ? (
         <View style={styles.errorBar}>
           <Text style={styles.errorText} numberOfLines={2}>
-            {localError ?? errorMessage}
+            {activeErrorMessage}
           </Text>
+        </View>
+      ) : null}
+
+      {selectedPlaylist && activeTab === "playlists" ? (
+        <View style={styles.selectionFooter}>
+          <Text style={styles.selectionFooterText}>Viewing: {selectedPlaylist.name}</Text>
         </View>
       ) : null}
     </View>
@@ -145,11 +774,13 @@ interface LibraryTrackRowProps {
   episode: Episode;
   isActive: boolean;
   onPlay: () => void;
-  onRemove: () => void;
+  onLongPressRemove: () => void;
+  onOpenActions: () => void;
 }
 
-function LibraryTrackRow({ episode, isActive, onPlay, onRemove }: LibraryTrackRowProps) {
+function LibraryTrackRow({ episode, isActive, onPlay, onLongPressRemove, onOpenActions }: LibraryTrackRowProps) {
   const [iconUrl, setIconUrl] = useState<string | undefined>(undefined);
+  const consumedLongPressRef = useRef(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -166,6 +797,19 @@ function LibraryTrackRow({ episode, isActive, onPlay, onRemove }: LibraryTrackRo
     }, [episode.subreddit])
   );
 
+  const handlePlayPress = useCallback(() => {
+    if (consumedLongPressRef.current) {
+      consumedLongPressRef.current = false;
+      return;
+    }
+    onPlay();
+  }, [onPlay]);
+
+  const handleLongPress = useCallback(() => {
+    consumedLongPressRef.current = true;
+    onLongPressRemove();
+  }, [onLongPressRemove]);
+
   return (
     <TrackRow
       title={truncateTitle(episode.title)}
@@ -173,8 +817,13 @@ function LibraryTrackRow({ episode, isActive, onPlay, onRemove }: LibraryTrackRo
       duration={durationLabel(episode.durationSeconds)}
       imageUrl={iconUrl}
       isActive={isActive}
-      onPress={onPlay}
-      onPressMore={onRemove}
+      onPress={handlePlayPress}
+      onLongPress={handleLongPress}
+      onPressMore={onOpenActions}
+      rowHitSlop={LIBRARY_ROW_HIT_SLOP}
+      playButtonHitSlop={LIBRARY_PLAY_BUTTON_HIT_SLOP}
+      playButtonSize={LIBRARY_PLAY_BUTTON_SIZE}
+      playIconSize={LIBRARY_PLAY_ICON_SIZE}
     />
   );
 }
@@ -201,6 +850,30 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textSecondary,
       fontSize: 13,
       marginTop: spacing.xxs,
+    },
+    tabRow: {
+      borderBottomColor: palette.border,
+      borderBottomWidth: 1,
+      flexDirection: "row",
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    tabButton: {
+      borderRadius: 999,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    tabButtonActive: {
+      backgroundColor: palette.surfaceElevated,
+    },
+    tabButtonText: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    tabButtonTextActive: {
+      color: palette.textPrimary,
     },
     centerContainer: {
       alignItems: "center",
@@ -229,9 +902,9 @@ const createStyles = (palette: AppPalette) =>
       alignItems: "center",
       backgroundColor: palette.accent,
       borderRadius: 999,
+      justifyContent: "center",
       marginTop: spacing.md,
       minHeight: 40,
-      justifyContent: "center",
       paddingHorizontal: spacing.lg,
     },
     signInButtonText: {
@@ -239,6 +912,179 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 13,
       fontWeight: "800",
       textTransform: "uppercase",
+    },
+    playlistsBlockedContainer: {
+      alignItems: "center",
+      paddingHorizontal: spacing.xl,
+      paddingTop: spacing.xxxl,
+    },
+    playlistComposer: {
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 14,
+      borderWidth: 1,
+      gap: spacing.xs,
+      marginBottom: spacing.md,
+      padding: spacing.md,
+    },
+    sectionTitle: {
+      color: palette.textPrimary,
+      fontSize: 14,
+      fontWeight: "700",
+      marginBottom: spacing.xxs,
+      textTransform: "uppercase",
+    },
+    playlistInput: {
+      backgroundColor: palette.background,
+      borderColor: palette.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      color: palette.textPrimary,
+      fontSize: 14,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xs,
+    },
+    playlistDescriptionInput: {
+      minHeight: 74,
+      textAlignVertical: "top",
+    },
+    primaryActionButton: {
+      alignItems: "center",
+      backgroundColor: palette.accent,
+      borderRadius: 999,
+      justifyContent: "center",
+      minHeight: 38,
+      paddingHorizontal: spacing.md,
+    },
+    primaryActionButtonDisabled: {
+      opacity: 0.6,
+    },
+    primaryActionButtonText: {
+      color: "#000000",
+      fontSize: 13,
+      fontWeight: "800",
+      textTransform: "uppercase",
+    },
+    playlistEmptyCard: {
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginBottom: spacing.md,
+      padding: spacing.md,
+    },
+    playlistCard: {
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      marginBottom: spacing.sm,
+      padding: spacing.md,
+    },
+    playlistHeaderRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+    },
+    playlistTextColumn: {
+      flex: 1,
+      marginRight: spacing.md,
+    },
+    playlistTitle: {
+      color: palette.textPrimary,
+      fontSize: 16,
+      fontWeight: "700",
+    },
+    playlistDescription: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      marginTop: spacing.xxs,
+    },
+    playlistCount: {
+      color: palette.textMuted,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    playlistActionRow: {
+      flexDirection: "row",
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    secondaryActionButton: {
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xxs,
+    },
+    destructiveActionButton: {
+      borderColor: palette.danger,
+    },
+    secondaryActionText: {
+      color: palette.textPrimary,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    destructiveActionText: {
+      color: palette.danger,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    playlistEditContainer: {
+      gap: spacing.xs,
+      marginTop: spacing.sm,
+    },
+    playlistItemsContainer: {
+      borderTopColor: palette.border,
+      borderTopWidth: 1,
+      marginTop: spacing.sm,
+      paddingTop: spacing.sm,
+    },
+    playlistItemRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: spacing.xs,
+    },
+    playlistItemTextColumn: {
+      flex: 1,
+      marginRight: spacing.sm,
+    },
+    playlistItemTitle: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: "600",
+    },
+    playlistItemSubtitle: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      marginTop: spacing.xxs,
+    },
+    playlistItemRemoveButton: {
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.xxs,
+    },
+    playlistItemRemoveText: {
+      color: palette.textPrimary,
+      fontSize: 11,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    statusBar: {
+      backgroundColor: "rgba(0,128,0,0.08)",
+      borderTopColor: palette.success,
+      borderTopWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    statusText: {
+      color: palette.success,
+      fontSize: 12,
+      fontWeight: "600",
     },
     errorBar: {
       backgroundColor: "rgba(255,0,0,0.08)",
@@ -251,5 +1097,17 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 12,
       fontWeight: "600",
+    },
+    selectionFooter: {
+      borderTopColor: palette.border,
+      borderTopWidth: 1,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.xs,
+    },
+    selectionFooterText: {
+      color: palette.textMuted,
+      fontSize: 11,
+      fontWeight: "600",
+      textTransform: "uppercase",
     },
   });

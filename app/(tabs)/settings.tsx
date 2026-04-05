@@ -13,7 +13,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { getSupportedVoices } from "@/src/services";
+import { downloadCacheService, getSupportedVoices } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { VoiceId } from "@/src/types";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
@@ -169,6 +169,7 @@ export default function SettingsScreen() {
   const playbackSpeed = useAudioStore((state) => state.playbackSpeed);
   const setPlaybackSpeed = useAudioStore((state) => state.setPlaybackSpeed);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
@@ -181,6 +182,7 @@ export default function SettingsScreen() {
 
   const [previewPlayback, setPreviewPlayback] = useState<VoicePreviewPlaybackState>(idlePreviewPlaybackState);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const [isClearingDownloads, setIsClearingDownloads] = useState(false);
   const previewPlayerRef = useRef<AudioPlayer | null>(null);
   const previewStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
   const previewLifecycleIdRef = useRef(0);
@@ -467,6 +469,39 @@ export default function SettingsScreen() {
     }
   }, [beginPreviewPlaybackStart, resetPreviewPlaybackState, setPreviewPlaybackPlaying, stopVoicePreview]);
 
+  const handleClearAllDownloadsPress = useCallback(() => {
+    if (isClearingDownloads) {
+      return;
+    }
+
+    Alert.alert("Clear all downloads?", "This removes cached .mp3 and .wav files from this device.", [
+      {
+        style: "cancel",
+        text: "Cancel",
+      },
+      {
+        style: "destructive",
+        text: "Clear Downloads",
+        onPress: () => {
+          setIsClearingDownloads(true);
+          void downloadCacheService
+            .clearLocalCache()
+            .then((removedCount) => {
+              const fileLabel = removedCount === 1 ? "file" : "files";
+              Alert.alert("Downloads cleared", `Removed ${removedCount} audio ${fileLabel} from local storage.`);
+            })
+            .catch((error: unknown) => {
+              const message = error instanceof Error ? error.message : "Could not clear downloads right now.";
+              Alert.alert("Clear downloads failed", message);
+            })
+            .finally(() => {
+              setIsClearingDownloads(false);
+            });
+        },
+      },
+    ]);
+  }, [isClearingDownloads]);
+
   return (
     <ScrollView
       style={ui.screen}
@@ -581,7 +616,7 @@ export default function SettingsScreen() {
                   </Text>
                 </Pressable>
               </View>
-              {isLockedForUser ? <Text style={styles.lockedVoiceHint}>{isAnonymous ? "Sign in to select this Pro voice." : "Upgrade to Premium to select this Pro voice."}</Text> : null}
+              {isLockedForUser ? <Text style={styles.lockedVoiceHint}>{isAnonymous ? (readOnlyModeEnabled ? "Sign in is currently disabled." : "Sign in to select this Pro voice.") : "Upgrade to Premium to select this Pro voice."}</Text> : null}
             </View>
           );
         })}
@@ -614,6 +649,18 @@ export default function SettingsScreen() {
           }}
         >
           <Text style={ui.secondaryButtonText}>Open Terms & Conditions</Text>
+        </Pressable>
+      </View>
+
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Storage</Text>
+        <Text style={ui.bodyText}>Remove downloaded audio files from your local device storage.</Text>
+        <Pressable
+          style={[ui.secondaryButton, isClearingDownloads ? styles.clearDownloadsButtonDisabled : null]}
+          onPress={handleClearAllDownloadsPress}
+          disabled={isClearingDownloads}
+        >
+          <Text style={ui.secondaryButtonText}>{isClearingDownloads ? "Clearing Downloads..." : "Clear All Downloads"}</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -788,5 +835,8 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 13,
       marginTop: spacing.xs,
+    },
+    clearDownloadsButtonDisabled: {
+      opacity: 0.65,
     },
   });

@@ -50,4 +50,4 @@ We may update this policy as product and legal requirements evolve. Material upd
 
 ## 10. Contact
 
-For privacy requests or questions, contact: `legal@parsecast.app`
+For privacy requests or questions, contact: `support@parsecast.app`

@@ -1,9 +1,12 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { Alert, type AlertButton } from "react-native";
 
 import HomeScreen from "@/app/(tabs)/index";
 import LibraryScreen from "@/app/(tabs)/library";
-import { useAudioStore, useSystemStore, useUserStore } from "@/src/store";
+import { useDownloads, type DownloadsState } from "@/src/features/downloads";
+import { audioService } from "@/src/services";
+import { useAppStore, useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import { router } from "expo-router";
 
@@ -25,6 +28,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 jest.mock("@/src/store", () => ({
+  useAppStore: jest.fn(),
   useAudioStore: jest.fn(),
   useSystemStore: jest.fn(),
   useUserStore: jest.fn(),
@@ -47,11 +51,26 @@ jest.mock("@/src/features/library", () => ({
     refresh: jest.fn(async () => undefined),
     removeEpisode: jest.fn(async () => undefined),
   }),
+  usePlaylists: () => ({
+    loading: false,
+    playlists: [],
+    errorMessage: null,
+    refresh: jest.fn(async () => undefined),
+    createPlaylist: jest.fn(async () => undefined),
+    updatePlaylist: jest.fn(async () => undefined),
+    deletePlaylist: jest.fn(async () => undefined),
+    addEpisodeToPlaylist: jest.fn(async () => undefined),
+    removeEpisodeFromPlaylist: jest.fn(async () => undefined),
+  }),
   useSaveToLibrary: () => ({
     saveCurrentEpisode: jest.fn(async () => false),
     isSaving: false,
     saveError: null,
   }),
+}));
+
+jest.mock("@/src/features/downloads", () => ({
+  useDownloads: jest.fn(),
 }));
 
 jest.mock("@/src/services", () => {
@@ -75,14 +94,14 @@ jest.mock("@/src/services", () => {
         picks: [],
       },
     })),
-    searchStory: jest.fn(async () => ({
+    toggleEpisodeLike: jest.fn(async () => ({
       error: null,
       data: {
-        requestId: "request-1",
-        candidates: [],
-        query: "request-1",
-        subreddit: "technology",
-        sort: "best",
+        episodeId: "episode-1",
+        liked: true,
+        likeCount: 1,
+        changed: true,
+        updatedAt: "2026-01-01T00:00:00.000Z",
       },
     })),
     listGenerationJobs: jest.fn(async () => ({
@@ -144,6 +163,8 @@ type DevGlobal = typeof globalThis & { __DEV__?: boolean };
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
+const mockUseAppStore = useAppStore as jest.MockedFunction<typeof useAppStore> & { getState: () => AppStore };
+const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 const originalDev = (globalThis as DevGlobal).__DEV__;
 
@@ -157,6 +178,8 @@ const baseUserState: UserStateForCta = {
     sessionDiagnosticsEnabled: false,
     bannerMessage: null,
     bannerType: null,
+    readOnlyModeEnabled: false,
+    adsEnabled: true,
   },
   setProfile: jest.fn(),
 };
@@ -172,10 +195,17 @@ const baseSystemState: SystemStateForCta = {
   setGenerationLockdown: jest.fn(),
 };
 
+const baseBootstrapState: Pick<AppStore, "bootstrapStatus" | "bootstrapError" | "setBootstrapStatus"> = {
+  bootstrapStatus: "ready",
+  bootstrapError: null,
+  setBootstrapStatus: jest.fn(),
+};
+
 function mockStores(overrides?: {
   user?: Partial<UserStateForCta>;
   audio?: Partial<AudioStateForCta>;
   system?: Partial<SystemStateForCta>;
+  bootstrap?: Partial<Pick<AppStore, "bootstrapStatus" | "bootstrapError" | "setBootstrapStatus">>;
 }): void {
   const userState: UserStateForCta = {
     ...baseUserState,
@@ -189,6 +219,16 @@ function mockStores(overrides?: {
     ...baseSystemState,
     ...overrides?.system,
   };
+  const bootstrapState: Pick<AppStore, "bootstrapStatus" | "bootstrapError" | "setBootstrapStatus"> = {
+    ...baseBootstrapState,
+    ...overrides?.bootstrap,
+  };
+  const appState = {
+    ...userState,
+    ...audioState,
+    ...systemState,
+    ...bootstrapState,
+  } as unknown as AppStore;
 
   mockUseUserStore.mockImplementation(
     ((selector: (store: AppStore) => unknown) => selector(userState as unknown as AppStore)) as typeof useUserStore
@@ -199,6 +239,8 @@ function mockStores(overrides?: {
   mockUseSystemStore.mockImplementation(
     ((selector: (store: AppStore) => unknown) => selector(systemState as unknown as AppStore)) as typeof useSystemStore
   );
+  mockUseAppStore.mockImplementation(((selector: (store: AppStore) => unknown) => selector(appState)) as typeof useAppStore);
+  mockUseAppStore.getState = () => appState;
 }
 
 function setDevFlag(value: boolean): void {
@@ -209,11 +251,29 @@ function setDevFlag(value: boolean): void {
   });
 }
 
+function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsState {
+  return {
+    downloads: [],
+    downloadByEpisodeId: {},
+    progressByEpisodeId: {},
+    quota: null,
+    loading: false,
+    errorMessage: null,
+    refresh: async () => undefined,
+    isDownloaded: () => false,
+    downloadEpisode: async () => false,
+    removeDownload: async () => false,
+    resolvePlaybackEpisode: (episode) => episode,
+    ...overrides,
+  };
+}
+
 describe("Auth CTA navigation flows", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setDevFlag(true);
     mockStores();
+    mockUseDownloads.mockReturnValue(createDownloadsState());
   });
 
   afterAll(() => {
@@ -237,49 +297,141 @@ describe("Auth CTA navigation flows", () => {
     expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/account");
   });
 
-  it("opens paywall when free user toggles Podcast Mode from Home", () => {
+  it("shows sign-in prompt when anon user taps Like and opens account from prompt", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue({
+      error: null,
+      data: {
+        fetchedAt: "2026-01-01T00:00:00.000Z",
+        totalStories: 1,
+        picks: [
+          {
+            rank: 1,
+            title: "Story",
+            subreddit: "r/test",
+            reason: "Trending now",
+            cacheHitCount: 10,
+            likeCount: 4,
+            playCount: 12,
+            likedByMe: false,
+            trendScore: 10,
+            ageHours: 2,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            durationSeconds: 120,
+            voiceId: "Puck",
+            audioMimeType: "audio/wav",
+            redditUrlHash: "abc123",
+            episodeId: "ep1",
+            redditUrl: "https://www.reddit.com/comments/abc123/",
+            sourceAuthor: "alice",
+            sourcePostId: "abc123",
+            audioUrl: "https://example.com/audio.wav",
+            generationMode: "narration",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            generationModel: "model-a",
+            generationPromptVersion: "v1",
+          },
+        ],
+      },
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const cacheBypassNow = Date.now() + 31 * 60 * 1000;
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(cacheBypassNow);
+
+    render(<HomeScreen />);
+    fireEvent.press(await screen.findByText(/^\s*Like\s*$/));
+
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Sign in to like stories",
+      "Create an account to like stories from the feed.",
+      expect.any(Array)
+    );
+
+    const lastAlertCall = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
+    const buttons = lastAlertCall?.[2] as AlertButton[] | undefined;
+    const signInButton = buttons?.find((button) => button.text === "Sign In");
+    expect(signInButton).toBeDefined();
+    signInButton?.onPress?.();
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/account");
+    expect(audioService.toggleEpisodeLike).not.toHaveBeenCalled();
+
+    alertSpy.mockRestore();
+    nowSpy.mockRestore();
+  });
+
+  it("shows sign-in prompt when anon user taps Download and opens account from prompt", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue({
+      error: null,
+      data: {
+        fetchedAt: "2026-01-01T00:00:00.000Z",
+        totalStories: 1,
+        picks: [
+          {
+            rank: 1,
+            title: "Story",
+            subreddit: "r/test",
+            reason: "Trending now",
+            cacheHitCount: 10,
+            likeCount: 4,
+            playCount: 12,
+            likedByMe: false,
+            trendScore: 10,
+            ageHours: 2,
+            createdAt: "2026-01-01T00:00:00.000Z",
+            durationSeconds: 120,
+            voiceId: "Puck",
+            audioMimeType: "audio/wav",
+            redditUrlHash: "abc123",
+            episodeId: "ep1",
+            redditUrl: "https://www.reddit.com/comments/abc123/",
+            sourceAuthor: "alice",
+            sourcePostId: "abc123",
+            audioUrl: "https://example.com/audio.wav",
+            generationMode: "narration",
+            podcastHostVoiceId: null,
+            podcastGuestVoiceId: null,
+            generationModel: "model-a",
+            generationPromptVersion: "v1",
+          },
+        ],
+      },
+    });
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const cacheBypassNow = Date.now() + 31 * 60 * 1000;
+    const nowSpy = jest.spyOn(Date, "now").mockReturnValue(cacheBypassNow);
+
+    render(<HomeScreen />);
+    fireEvent.press(await screen.findByText(/^\s*Download\s*$/));
+
+    expect(alertSpy).toHaveBeenLastCalledWith(
+      "Sign in to download",
+      "Download episodes are available to Premium members with an account.",
+      expect.any(Array)
+    );
+
+    const lastAlertCall = alertSpy.mock.calls[alertSpy.mock.calls.length - 1];
+    const buttons = lastAlertCall?.[2] as AlertButton[] | undefined;
+    const signInButton = buttons?.find((button) => button.text === "Sign In");
+    expect(signInButton).toBeDefined();
+    signInButton?.onPress?.();
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/account");
+
+    alertSpy.mockRestore();
+    nowSpy.mockRestore();
+  });
+
+  it("does not render Home Podcast Mode header CTA", () => {
     mockStores({
       user: {
         isAnonymous: false,
-        profile: {
-          id: "free-user",
-          role: "user",
-          planTier: "free",
-          dailyCount: 0,
-          dailyLimit: 5,
-          dailyCharsUsed: 0,
-          dailyCharLimit: 20000,
-          adRewardChars: 0,
-          adRewardCounter: 0,
-          lastResetAt: "2026-01-01T00:00:00.000Z",
-          createdAt: "2026-01-01T00:00:00.000Z",
-          updatedAt: "2026-01-01T00:00:00.000Z",
-          trialGenerationsRemaining: 0,
-          subscriptionCredits: 0,
-          creditBalance: 0,
-          isPremium: false,
-          premiumExpiresAt: null,
-          rewardedGrantCount: 0,
-    quota: {
-            charsUsedToday: 0,
-            baseCharLimit: 20000,
-            adRewardChars: 0,
-            totalBudgetChars: 20000,
-            remainingChars: 20000,
-            resetAt: "2026-01-01T00:00:00.000Z",
-          },
-          libraryItemCount: 0,
-          preferredVoice: null,
-          preferredPlaybackSpeed: 1,
-          preferredAudioQuality: "standard",
-        },
       },
     });
 
     render(<HomeScreen />);
-    fireEvent.press(screen.getByText("Podcast Mode"));
 
-    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+    expect(screen.queryByText("Podcast Mode")).toBeNull();
   });
 
   it("pushes /(tabs)/settings from Home Create Account CTA when account tab is disabled in production", () => {
@@ -292,6 +444,8 @@ describe("Auth CTA navigation flows", () => {
           sessionDiagnosticsEnabled: false,
           bannerMessage: null,
           bannerType: null,
+          readOnlyModeEnabled: false,
+          adsEnabled: true,
         },
       },
     });
@@ -320,6 +474,8 @@ describe("Auth CTA navigation flows", () => {
           sessionDiagnosticsEnabled: false,
           bannerMessage: null,
           bannerType: null,
+          readOnlyModeEnabled: false,
+          adsEnabled: true,
         },
       },
     });

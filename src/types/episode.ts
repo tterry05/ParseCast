@@ -1,6 +1,7 @@
 export type CacheStatus = "hit" | "miss";
 
-export type VoiceId = "Puck" | "Kore" | "Iapetus" | "Sulafat" | "Umbriel" | "Laomedeia" | "Leda" | "Pulcherrima" | "Zephyr" | (string & {});
+export const SUPPORTED_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
+export type VoiceId = (typeof SUPPORTED_VOICE_IDS)[number];
 export type GenerationMode = "narration" | "podcast";
 
 export interface Episode {

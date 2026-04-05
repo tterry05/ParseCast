@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\marketing\channel-roi-targeting-and-promotions.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # Channel ROI, Targeting & Promotions Playbook
 
 ## 1) Channel prioritization summary
@@ -184,3 +190,4 @@ Rebalance every week based on CPFG + D1 retention, not CPI alone.
 - ATT tracking permission constraints.
 - Reddit for Business trust/community and success story positioning.
 - LinkedIn Matched Audiences setup and retargeting options.
+

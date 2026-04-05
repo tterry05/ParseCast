@@ -1,7 +1,9 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
+import { Alert, type AlertButton } from "react-native";
 
 import SettingsScreen from "@/app/(tabs)/settings";
+import { downloadCacheService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import { __getActiveAudioPlayerCount, __setNextSetAudioModeDelay } from "../../mocks/expo-audio";
@@ -27,6 +29,9 @@ jest.mock("@/src/services", () => ({
     saveRolloutSettings: jest.fn(),
     saveVoiceCacheSafety: jest.fn(),
   })),
+  downloadCacheService: {
+    clearLocalCache: jest.fn(async () => 0),
+  },
   getSupportedVoices: () => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"],
 }));
 
@@ -73,6 +78,8 @@ const basePreviewState: PreviewUserState = {
     sessionDiagnosticsEnabled: true,
     bannerMessage: null,
     bannerType: null,
+    readOnlyModeEnabled: false,
+    adsEnabled: true,
   },
 };
 
@@ -83,6 +90,7 @@ const baseAudioState: PreviewAudioState = {
 
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockClearLocalCache = downloadCacheService.clearLocalCache as jest.MockedFunction<typeof downloadCacheService.clearLocalCache>;
 const PREVIEW_LOADING_VISIBILITY_DELAY_MS = 160;
 
 function mockUserStore(overrides?: Partial<PreviewUserState>): void {
@@ -123,6 +131,13 @@ describe("Settings voice preview playback state", () => {
   afterEach(() => {
     jest.clearAllTimers();
     jest.useRealTimers();
+  });
+
+  it("does not show retired ElevenLabs API key controls", () => {
+    render(<SettingsScreen />);
+
+    expect(screen.queryByText(/elevenlabs/i)).toBeNull();
+    expect(screen.queryByText(/api key/i)).toBeNull();
   });
 
   it("keeps preview interaction responsive without flashing loading for fast start", async () => {
@@ -215,5 +230,58 @@ describe("Settings voice preview playback state", () => {
 
     expect(screen.getByLabelText("Play Puck preview")).toBeTruthy();
     expect(__getActiveAudioPlayerCount()).toBe(0);
+  });
+
+  it("clears all downloads after confirmation", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockClearLocalCache.mockResolvedValue(3);
+
+    render(<SettingsScreen />);
+    fireEvent.press(screen.getByText("Clear All Downloads"));
+
+    expect(alertSpy).toHaveBeenCalledWith(
+      "Clear all downloads?",
+      "This removes cached .mp3 and .wav files from this device.",
+      expect.any(Array)
+    );
+
+    const confirmButtons = alertSpy.mock.calls[0]?.[2] as AlertButton[] | undefined;
+    const confirmButton = confirmButtons?.find((button) => button.text === "Clear Downloads");
+    expect(confirmButton).toBeDefined();
+    expect(mockClearLocalCache).not.toHaveBeenCalled();
+
+    await act(async () => {
+      confirmButton?.onPress?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockClearLocalCache).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenNthCalledWith(2, "Downloads cleared", "Removed 3 audio files from local storage.");
+
+    alertSpy.mockRestore();
+  });
+
+  it("shows an error alert when clearing downloads fails", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    mockClearLocalCache.mockRejectedValue(new Error("Disk unavailable"));
+
+    render(<SettingsScreen />);
+    fireEvent.press(screen.getByText("Clear All Downloads"));
+
+    const confirmButtons = alertSpy.mock.calls[0]?.[2] as AlertButton[] | undefined;
+    const confirmButton = confirmButtons?.find((button) => button.text === "Clear Downloads");
+    expect(confirmButton).toBeDefined();
+
+    await act(async () => {
+      confirmButton?.onPress?.();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(mockClearLocalCache).toHaveBeenCalledTimes(1);
+    expect(alertSpy).toHaveBeenLastCalledWith("Clear downloads failed", "Disk unavailable");
+
+    alertSpy.mockRestore();
   });
 });

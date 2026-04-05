@@ -26,6 +26,15 @@ jest.mock("expo-image", () => ({
   Image: "Image",
 }));
 
+jest.mock("@expo/vector-icons", () => {
+  const React = require("react");
+  const { Text } = require("react-native");
+
+  return {
+    Ionicons: ({ name }: { name: string }) => <Text>{name}</Text>,
+  };
+});
+
 jest.mock("@/src/features/player", () => ({
   usePlayer: jest.fn(),
 }));
@@ -110,6 +119,14 @@ describe("Player error recovery behavior", () => {
     render(<PlayerScreen />);
 
     fireEvent.press(screen.getByText("Go Back"));
+
+    expect(mockRouterBack).toHaveBeenCalledTimes(1);
+  });
+
+  it("calls router.back when close is pressed", () => {
+    render(<PlayerScreen />);
+
+    fireEvent.press(screen.getByText("chevron-down"));
 
     expect(mockRouterBack).toHaveBeenCalledTimes(1);
   });

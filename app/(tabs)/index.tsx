@@ -1,15 +1,16 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { resolveAccountEntryRoute } from "@/src/features/auth";
+import { useDownloads } from "@/src/features/downloads";
 import { filterHotStoryCards, useHotStoriesFeed, type HotStoriesFilterState } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
-import type { Episode } from "@/src/types";
+import type { DownloadProgress, Episode } from "@/src/types";
 
 const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
   { value: "popular", label: "Popular" },
@@ -45,6 +46,22 @@ function normalizeSubreddit(subreddit: string): string {
   return trimmed.toLowerCase().startsWith("r/") ? trimmed : `r/${trimmed}`;
 }
 
+function formatDownloadProgressLabel(progress: DownloadProgress): string {
+  switch (progress.status) {
+    case "checking":
+      return "Checking plan and quota…";
+    case "downloading":
+      return `Downloading ${Math.max(1, Math.round(progress.progress * 100))}%`;
+    case "saving":
+      return "Saving for offline playback…";
+    case "failed":
+      return progress.errorMessage ?? "Download failed.";
+    case "completed":
+    default:
+      return "Downloaded";
+  }
+}
+
 export default function HotStoriesScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -54,10 +71,15 @@ export default function HotStoriesScreen() {
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const setQueue = useAudioStore((state) => state.setQueue);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const profile = useUserStore((state) => state.profile);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const { refresh: refreshDownloads, isDownloaded, downloadEpisode, progressByEpisodeId, resolvePlaybackEpisode } = useDownloads();
   const searchParams = useLocalSearchParams<{ query?: string; subreddit?: string; sort?: string }>();
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
+  const hasDownloadAccess = Boolean(
+    profile?.isPremium || profile?.planTier === "pro" || profile?.role === "admin" || profile?.role === "owner"
+  );
 
   const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry, toggleLike } = useHotStoriesFeed();
   const [filters, setFilters] = useState<HotStoriesFilterState>({
@@ -101,7 +123,8 @@ export default function HotStoriesScreen() {
         sort: filters.sort,
         window: filters.age,
       });
-    }, [filters.age, filters.sort, refetch])
+      void refreshDownloads();
+    }, [filters.age, filters.sort, refetch, refreshDownloads])
   );
 
   const filteredCards = useMemo(() => filterHotStoryCards(cards, filters), [cards, filters]);
@@ -173,9 +196,90 @@ export default function HotStoriesScreen() {
     router.push(accountRoute);
   }, [accountRoute]);
 
-  const handlePodcastModePress = useCallback(() => {
-    router.push("/(modals)/paywall");
-  }, []);
+  const handleLikePress = useCallback(
+    (episodeId: string) => {
+      if (isAnonymous) {
+        Alert.alert("Sign in to like stories", "Create an account to like stories from the feed.", [
+          {
+            text: "Not now",
+            style: "cancel",
+          },
+          {
+            text: "Sign In",
+            onPress: handleAccountPress,
+          },
+        ]);
+        return;
+      }
+
+      void toggleLike(episodeId);
+    },
+    [handleAccountPress, isAnonymous, toggleLike]
+  );
+
+  const handleDownloadPick = useCallback(
+    (pick: (typeof filteredCards)[number]) => {
+      if (!pick.episodeId || !pick.audioUrl) {
+        return;
+      }
+
+      if (isAnonymous) {
+        Alert.alert("Sign in to download", "Download episodes are available to Premium members with an account.", [
+          {
+            text: "Not now",
+            style: "cancel",
+          },
+          {
+            text: "Sign In",
+            onPress: handleAccountPress,
+          },
+        ]);
+        return;
+      }
+
+      if (!hasDownloadAccess) {
+        Alert.alert("Premium required", "Offline downloads are a Premium feature.", [
+          {
+            text: "Not now",
+            style: "cancel",
+          },
+          {
+            text: "Upgrade",
+            onPress: () => {
+              router.push("/(modals)/paywall");
+            },
+          },
+        ]);
+        return;
+      }
+
+      const episode: Episode = {
+        id: pick.episodeId,
+        redditUrl: pick.redditUrl ?? "",
+        redditUrlHash: pick.redditUrlHash ?? "",
+        subreddit: pick.subreddit,
+        title: pick.title,
+        sourcePostId: pick.sourcePostId,
+        sourceAuthor: pick.sourceAuthor,
+        audioUrl: pick.audioUrl,
+        audioMimeType: pick.audioMimeType ?? "audio/wav",
+        durationSeconds: pick.durationSeconds,
+        voiceId: pick.voiceId ?? "Puck",
+        generationMode: pick.generationMode,
+        podcastHostVoiceId: pick.podcastHostVoiceId,
+        podcastGuestVoiceId: pick.podcastGuestVoiceId,
+        generationModel: "hot-stories-feed",
+        generationPromptVersion: "hot-stories-feed",
+        createdAt: pick.createdAt,
+        likeCount: pick.likeCount,
+        playCount: pick.playCount,
+        likedByMe: pick.likedByMe,
+      };
+
+      void downloadEpisode(episode);
+    },
+    [downloadEpisode, filteredCards, handleAccountPress, hasDownloadAccess, isAnonymous]
+  );
 
   const handlePlayPick = useCallback(
     (pick: (typeof filteredCards)[number]) => {
@@ -230,11 +334,11 @@ export default function HotStoriesScreen() {
         likedByMe: p.likedByMe,
       })).filter(e => e.audioUrl);
       
-      setQueue(queueEpisodes);
-      setCurrentEpisode(episode);
+      setQueue(queueEpisodes.map((queueEpisode) => resolvePlaybackEpisode(queueEpisode)));
+      setCurrentEpisode(resolvePlaybackEpisode(episode));
       router.push("/player");
     },
-    [setCurrentEpisode, filteredCards, setQueue]
+    [setCurrentEpisode, filteredCards, resolvePlaybackEpisode, setQueue]
   );
 
   return (
@@ -253,7 +357,7 @@ export default function HotStoriesScreen() {
         <Text style={ui.heroTitle}>Hot This Week</Text>
       </View>
 
-      {isAnonymous ? (
+      {isAnonymous && !readOnlyModeEnabled ? (
         <View style={styles.authCtaCard}>
           <Text style={styles.authCtaTitle}>Sign in to sync your library and preferences.</Text>
           <View style={styles.authCtaActions}>
@@ -265,12 +369,6 @@ export default function HotStoriesScreen() {
             </Pressable>
           </View>
         </View>
-      ) : null}
-
-      {!isAnonymous && !profile?.isPremium ? (
-        <Pressable style={styles.podcastCtaButton} onPress={handlePodcastModePress}>
-          <Text style={styles.podcastCtaLabel}>Podcast Mode</Text>
-        </Pressable>
       ) : null}
 
       <View style={styles.searchContainer}>
@@ -376,55 +474,91 @@ export default function HotStoriesScreen() {
       ) : null}
 
       {hasFilteredPicks
-        ? filteredCards.map((pick) => (
-            <Pressable
-              key={pick.key}
-              style={styles.pickCard}
-              onPress={() => {
-                handlePlayPick(pick);
-              }}
-              disabled={!pick.audioUrl}
-            >
-              <View style={styles.pickHeader}>
-                <Image
-                  source={pick.iconUrl ? { uri: pick.iconUrl } : require("@/assets/images/icon.png")}
-                  style={styles.subredditIcon}
-                />
-                <View style={styles.pickHeaderText}>
-                  <View style={styles.pickTitleRow}>
-                    <Text style={styles.rankBadge}>#{pick.rank}</Text>
-                    <Text style={styles.pickTitle} numberOfLines={2} selectable>
-                      {pick.title}
+        ? filteredCards.map((pick) => {
+            const downloadProgress = pick.episodeId ? progressByEpisodeId[pick.episodeId] : undefined;
+            const isPickDownloaded = pick.episodeId ? isDownloaded(pick.episodeId) : false;
+            const isDownloadInProgress =
+              downloadProgress !== undefined && downloadProgress.status !== "failed" && downloadProgress.status !== "completed";
+
+            return (
+              <Pressable
+                key={pick.key}
+                style={styles.pickCard}
+                onPress={() => {
+                  handlePlayPick(pick);
+                }}
+                disabled={!pick.audioUrl}
+              >
+                <View style={styles.pickHeader}>
+                  <Image
+                    source={pick.iconUrl ? { uri: pick.iconUrl } : require("@/assets/images/icon.png")}
+                    style={styles.subredditIcon}
+                  />
+                  <View style={styles.pickHeaderText}>
+                    <View style={styles.pickTitleRow}>
+                      <Text style={styles.rankBadge}>#{pick.rank}</Text>
+                      <Text style={styles.pickTitle} numberOfLines={2} selectable>
+                        {pick.title}
+                      </Text>
+                    </View>
+                    <Text style={styles.pickMeta} numberOfLines={1} selectable>
+                      {normalizeSubreddit(pick.subreddit)} • {formatDurationLabel(pick.durationSeconds)} •{" "}
+                      {pick.voiceId ?? "Unknown voice"}
                     </Text>
                   </View>
-                  <Text style={styles.pickMeta} numberOfLines={1} selectable>
-                    {normalizeSubreddit(pick.subreddit)} • {formatDurationLabel(pick.durationSeconds)} •{" "}
-                    {pick.voiceId ?? "Unknown voice"}
-                  </Text>
                 </View>
-              </View>
-              <Text style={styles.pickReason} numberOfLines={2}>
-                {pick.reason}
-              </Text>
-              <View style={styles.pickEngagementRow}>
-                <Text style={styles.pickEngagementText}>
-                  {pick.likeCount.toLocaleString()} likes • {pick.playCount.toLocaleString()} plays
+                <Text style={styles.pickReason} numberOfLines={2}>
+                  {pick.reason}
                 </Text>
-                {pick.episodeId ? (
-                  <Pressable
-                    style={[styles.likeButton, pick.likedByMe ? styles.likeButtonActive : null]}
-                    onPress={() => {
-                      void toggleLike(pick.episodeId ?? "");
-                    }}
+                <View style={styles.pickEngagementRow}>
+                  <Text style={styles.pickEngagementText}>
+                    {pick.likeCount.toLocaleString()} likes • {pick.playCount.toLocaleString()} plays
+                  </Text>
+                  <View style={styles.pickActionsRow}>
+                    {pick.episodeId ? (
+                      <Pressable
+                        style={[styles.likeButton, pick.likedByMe ? styles.likeButtonActive : null]}
+                        onPress={() => {
+                          if (!pick.episodeId) {
+                            return;
+                          }
+
+                          handleLikePress(pick.episodeId);
+                        }}
+                      >
+                        <Text style={[styles.likeButtonText, pick.likedByMe ? styles.likeButtonTextActive : null]}>
+                          {pick.likedByMe ? "Liked" : "Like"}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                    {pick.episodeId && pick.audioUrl ? (
+                      <Pressable
+                        style={[styles.downloadButton, isPickDownloaded ? styles.downloadButtonActive : null]}
+                        onPress={() => {
+                          handleDownloadPick(pick);
+                        }}
+                        disabled={isDownloadInProgress}
+                      >
+                        <Text style={[styles.downloadButtonText, isPickDownloaded ? styles.downloadButtonTextActive : null]}>
+                          {isDownloadInProgress ? "Downloading…" : isPickDownloaded ? "Downloaded" : "Download"}
+                        </Text>
+                      </Pressable>
+                    ) : null}
+                  </View>
+                </View>
+                {downloadProgress ? (
+                  <Text
+                    style={[
+                      styles.downloadProgressText,
+                      downloadProgress.status === "failed" ? styles.downloadProgressTextError : null,
+                    ]}
                   >
-                    <Text style={[styles.likeButtonText, pick.likedByMe ? styles.likeButtonTextActive : null]}>
-                      {pick.likedByMe ? "Liked" : "Like"}
-                    </Text>
-                  </Pressable>
+                    {formatDownloadProgressLabel(downloadProgress)}
+                  </Text>
                 ) : null}
-              </View>
-            </Pressable>
-          ))
+              </Pressable>
+            );
+          })
         : null}
 
       {status === "empty" || (hasPicks && !hasFilteredPicks) ? (
@@ -522,23 +656,6 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textPrimary,
       fontSize: 13,
       fontWeight: "700",
-      textTransform: "uppercase",
-    },
-    podcastCtaButton: {
-      alignItems: "center",
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.accent,
-      borderRadius: 14,
-      borderWidth: 1,
-      justifyContent: "center",
-      marginBottom: spacing.md,
-      minHeight: 44,
-      paddingHorizontal: spacing.md,
-    },
-    podcastCtaLabel: {
-      color: palette.textPrimary,
-      fontSize: 14,
-      fontWeight: "800",
       textTransform: "uppercase",
     },
     searchContainer: {
@@ -752,6 +869,11 @@ const createStyles = (palette: AppPalette) =>
       justifyContent: "space-between",
       marginTop: spacing.sm,
     },
+    pickActionsRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.xs,
+    },
     pickEngagementText: {
       color: palette.textMuted,
       fontSize: 12,
@@ -778,6 +900,36 @@ const createStyles = (palette: AppPalette) =>
     },
     likeButtonTextActive: {
       color: palette.textPrimary,
+    },
+    downloadButton: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 999,
+      borderWidth: 1,
+      justifyContent: "center",
+      minHeight: 30,
+      paddingHorizontal: spacing.sm,
+    },
+    downloadButtonActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.success,
+    },
+    downloadButtonText: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "700",
+      textTransform: "uppercase",
+    },
+    downloadButtonTextActive: {
+      color: palette.success,
+    },
+    downloadProgressText: {
+      color: palette.textMuted,
+      fontSize: 12,
+      marginTop: spacing.xs,
+    },
+    downloadProgressTextError: {
+      color: palette.danger,
     },
     refreshWarningCard: {
       backgroundColor: palette.surface,

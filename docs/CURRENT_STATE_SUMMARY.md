@@ -29,7 +29,6 @@ ParseCastWeb is the operational admin console.
 
 - Role-gated admin sign-in with a server-verified session cookie.
 - App controls for hot stories visibility, account entry points, diagnostics, and banner messaging.
-- Generation policy controls for quota, cache behavior, voice policy, and safety rules.
 - Emergency generation lockout and audit/snapshot visibility.
 
 ## Backend baseline
@@ -44,8 +43,7 @@ Current backend state is centered on:
 - `generation_character_quota_ledger`
 - `rewarded_ad_grants`
 - `remote_config`
-- curation tables for hot stories
-- retired downloads/playlists/search-intake tables removed from active schema
+- `story_intake_requests`
 - admin allowlist/lockdown/audit tables
 - `device_trials`
 - `generation_jobs`
@@ -56,6 +54,7 @@ Current edge surface is focused on generation, entitlement, monetization, admin 
 
 The shipped baseline is effectively the MVP. Remaining work is release hygiene rather than new user-facing scope:
 
+- retire the stale search quota/abuse backend artifacts and any config that only supported the removed search flow
 - keep historical docs out of the way of current-state guidance
 - validate the shipped flow set after cleanup
 

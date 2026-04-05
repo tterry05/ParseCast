@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\marketing\audience-segmentation-and-messaging.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # ParseCast Audience Segmentation & Messaging Blueprint
 
 ## 1) Product understanding (for marketing accuracy)
@@ -152,3 +158,4 @@ Curation-heavy users who want “what’s worth listening to this week,” plus 
   - “Upgrade” (power-user angle).
 - Keep every creative mapped to one pillar + one segment + one CTA.
 - Add mandatory legal/copy review before shipping any Pro claims.
+

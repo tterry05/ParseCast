@@ -2,7 +2,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { audioService, subredditIconService } from "@/src/services";
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
-import type { HotStoriesRequest, HotStoriesResponse, HotStoryItem, ProblemDetails, ToggleEpisodeLikeResponse } from "@/src/types";
+import { useAppStore } from "@/src/store";
+import type { HotStoriesRequest, HotStoriesResponse, HotStoryItem, ProblemDetails, ToggleEpisodeLikeResponse, VoiceId } from "@/src/types";
 import { coerceSubredditLabel } from "@/src/utils/reddit-normalization";
 export { deriveHotStoriesFacetOptions, filterHotStoryCards } from "@/src/features/hot-stories/filters";
 export type {
@@ -30,7 +31,7 @@ export interface HotStoryCardModel {
   ageHours: number | null;
   createdAt: string;
   durationSeconds: number | null;
-  voiceId: string | null;
+  voiceId: VoiceId | null;
   audioMimeType: string | null;
   redditUrlHash: string | null;
   episodeId: string | null;
@@ -40,8 +41,8 @@ export interface HotStoryCardModel {
   iconUrl: string | null;
   audioUrl: string | null | undefined;
   generationMode: "narration" | "podcast";
-  podcastHostVoiceId: string | null;
-  podcastGuestVoiceId: string | null;
+  podcastHostVoiceId: VoiceId | null;
+  podcastGuestVoiceId: VoiceId | null;
 }
 
 interface HotStoriesInternalState {
@@ -76,10 +77,24 @@ interface HotStoriesCacheEntry {
 }
 
 const HOT_STORIES_CACHE_TTL_MS = 30 * 60 * 1000;
+const HOT_STORIES_AUTH_WAIT_BASE_DELAY_MS = 40;
+const HOT_STORIES_AUTH_WAIT_JITTER_MS = 80;
+const HOT_STORIES_AUTH_WAIT_TIMEOUT_MS = 5000;
 const hotStoriesCache = new Map<string, HotStoriesCacheEntry>();
+
+interface LikeStateSnapshot {
+  likedByMe: boolean;
+  likeCount: number;
+}
 
 function normalizeSubreddit(value: string): string {
   return coerceSubredditLabel(value);
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    setTimeout(resolve, ms);
+  });
 }
 
 function normalizeRequest(request?: HotStoriesRequest): {
@@ -198,6 +213,57 @@ function mapHotStoryCards(
   });
 }
 
+function applyLikeState(
+  current: HotStoriesInternalState,
+  episodeId: string,
+  snapshot: LikeStateSnapshot
+): { changed: boolean; cards: HotStoryCardModel[]; feed: HotStoriesResponse | null } {
+  let cardsChanged = false;
+  const nextCards = current.cards.map((card) => {
+    if (card.episodeId !== episodeId) {
+      return card;
+    }
+
+    cardsChanged = true;
+    return {
+      ...card,
+      likedByMe: snapshot.likedByMe,
+      likeCount: snapshot.likeCount,
+    };
+  });
+
+  if (!current.feed) {
+    return {
+      changed: cardsChanged,
+      cards: cardsChanged ? nextCards : current.cards,
+      feed: null,
+    };
+  }
+
+  let feedChanged = false;
+  const nextFeed: HotStoriesResponse = {
+    ...current.feed,
+    picks: current.feed.picks.map((pick) => {
+      if (pick.episodeId !== episodeId) {
+        return pick;
+      }
+
+      feedChanged = true;
+      return {
+        ...pick,
+        likedByMe: snapshot.likedByMe,
+        likeCount: snapshot.likeCount,
+      };
+    }),
+  };
+
+  return {
+    changed: cardsChanged || feedChanged,
+    cards: cardsChanged ? nextCards : current.cards,
+    feed: feedChanged ? nextFeed : current.feed,
+  };
+}
+
 function resolveErrorMessage(problem: ProblemDetails | null): string | null {
   if (!problem) {
     return null;
@@ -212,6 +278,7 @@ function resolveErrorMessage(problem: ProblemDetails | null): string | null {
 
 export function useHotStoriesFeed(): UseHotStoriesFeedResult {
   const initialCacheEntry = readFreshCacheEntry(undefined);
+  const bootstrapStatus = useAppStore((state) => state.bootstrapStatus);
   const [state, setState] = useState<HotStoriesInternalState>({
     status: initialCacheEntry ? (initialCacheEntry.cards.length > 0 ? "success" : "empty") : "idle",
     feed: initialCacheEntry?.feed ?? null,
@@ -225,6 +292,23 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
   const inFlightRef = useRef<Promise<void> | null>(null);
   const requestSequenceRef = useRef(0);
   const activeRequestRef = useRef<HotStoriesRequest | undefined>(undefined);
+
+  const waitForBootstrapReady = useCallback(async (): Promise<boolean> => {
+    const startedAt = Date.now();
+    while (Date.now() - startedAt < HOT_STORIES_AUTH_WAIT_TIMEOUT_MS) {
+      const currentBootstrapStatus = useAppStore.getState().bootstrapStatus;
+      if (currentBootstrapStatus === "ready") {
+        return true;
+      }
+      if (currentBootstrapStatus === "error") {
+        return false;
+      }
+      const jitterDelayMs = HOT_STORIES_AUTH_WAIT_BASE_DELAY_MS + Math.floor(Math.random() * HOT_STORIES_AUTH_WAIT_JITTER_MS);
+      await delay(jitterDelayMs);
+    }
+
+    return useAppStore.getState().bootstrapStatus === "ready";
+  }, []);
 
   useEffect(() => {
     return () => {
@@ -241,6 +325,12 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       const resolvedRequest = request ?? activeRequestRef.current;
       const nowMs = Date.now();
       const isAutoReason = reason === "mount" || reason === "focus";
+      if (isAutoReason && bootstrapStatus !== "ready") {
+        const readyForFetch = await waitForBootstrapReady();
+        if (!readyForFetch) {
+          return;
+        }
+      }
       if (isAutoReason && shouldSkipHotStoriesAutoRefetch(state.lastSuccessfulFetchAt, nowMs)) {
         return;
       }
@@ -341,60 +431,102 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         }
       }
     },
-    [state.lastSuccessfulFetchAt]
+    [bootstrapStatus, state.lastSuccessfulFetchAt, waitForBootstrapReady]
   );
 
   const retry = useCallback(async () => {
     await refetch("retry");
   }, [refetch]);
 
-  const toggleLike = useCallback(async (episodeId: string): Promise<ToggleEpisodeLikeResponse | null> => {
-    const result = await audioService.toggleEpisodeLike({ episodeId });
-    if (result.error) {
-      setState((current) => ({
-        ...current,
-        error: result.error,
-      }));
-      return null;
-    }
+  const toggleLike = useCallback(
+    async (episodeId: string): Promise<ToggleEpisodeLikeResponse | null> => {
+      const previousCard = state.cards.find((card) => card.episodeId === episodeId) ?? null;
+      const previousSnapshot: LikeStateSnapshot | null = previousCard
+        ? {
+            likedByMe: previousCard.likedByMe,
+            likeCount: previousCard.likeCount,
+          }
+        : null;
 
-    setState((current) => {
-      const nextCards = current.cards.map((card) =>
-        card.episodeId === result.data.episodeId
-          ? {
-              ...card,
-              likedByMe: result.data.liked,
-              likeCount: result.data.likeCount,
-            }
-          : card
-      );
+      if (previousSnapshot) {
+        const optimisticSnapshot: LikeStateSnapshot = {
+          likedByMe: !previousSnapshot.likedByMe,
+          likeCount: Math.max(0, previousSnapshot.likeCount + (previousSnapshot.likedByMe ? -1 : 1)),
+        };
 
-      if (current.feed) {
-        writeCacheEntry(activeRequestRef.current, {
-          feed: {
-            ...current.feed,
-            picks: current.feed.picks.map((pick) =>
-              pick.episodeId === result.data.episodeId
-                ? {
-                    ...pick,
-                    likedByMe: result.data.liked,
-                    likeCount: result.data.likeCount,
-                  }
-                : pick
-            ),
-          },
-          cards: nextCards,
-          lastSuccessfulFetchAt: current.lastSuccessfulFetchAt ?? new Date().toISOString(),
+        setState((current) => {
+          const next = applyLikeState(current, episodeId, optimisticSnapshot);
+          if (next.changed && next.feed) {
+            writeCacheEntry(activeRequestRef.current, {
+              feed: next.feed,
+              cards: next.cards,
+              lastSuccessfulFetchAt: current.lastSuccessfulFetchAt ?? new Date().toISOString(),
+            });
+          }
+
+          return {
+            ...current,
+            cards: next.cards,
+            feed: next.feed,
+            error: null,
+          };
         });
       }
 
-      return {
-        ...current,
-        cards: nextCards,
-      };
-    });
-    return result.data;
-  }, []);
+      const result = await audioService.toggleEpisodeLike({ episodeId });
+      if (result.error) {
+        setState((current) => {
+          if (!previousSnapshot) {
+            return {
+              ...current,
+              error: result.error,
+            };
+          }
+
+          const reverted = applyLikeState(current, episodeId, previousSnapshot);
+          if (reverted.changed && reverted.feed) {
+            writeCacheEntry(activeRequestRef.current, {
+              feed: reverted.feed,
+              cards: reverted.cards,
+              lastSuccessfulFetchAt: current.lastSuccessfulFetchAt ?? new Date().toISOString(),
+            });
+          }
+
+          return {
+            ...current,
+            cards: reverted.cards,
+            feed: reverted.feed,
+            error: result.error,
+          };
+        });
+        return null;
+      }
+
+      setState((current) => {
+        const next = applyLikeState(current, result.data.episodeId, {
+          likedByMe: result.data.liked,
+          likeCount: result.data.likeCount,
+        });
+
+        if (next.changed && next.feed) {
+          writeCacheEntry(activeRequestRef.current, {
+            feed: next.feed,
+            cards: next.cards,
+            lastSuccessfulFetchAt: current.lastSuccessfulFetchAt ?? new Date().toISOString(),
+          });
+        }
+
+        return {
+          ...current,
+          cards: next.cards,
+          feed: next.feed,
+          error: null,
+        };
+      });
+      return result.data;
+    },
+    [state.cards]
+  );
 
   return useMemo(
     () => ({

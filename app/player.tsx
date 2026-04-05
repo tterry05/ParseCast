@@ -12,6 +12,8 @@ import { useAudioStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
+const BACK_BUTTON_HIT_SLOP = 12;
+const PLAY_BUTTON_HIT_SLOP = 14;
 
 function toSubredditLabel(subreddit: string | undefined): string {
   if (!subreddit) {
@@ -93,7 +95,7 @@ export default function PlayerScreen() {
     <View style={ui.screen}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
-        <Pressable onPress={handleDismissPlayer} style={styles.headerButton}>
+        <Pressable onPress={handleDismissPlayer} style={styles.headerButton} hitSlop={BACK_BUTTON_HIT_SLOP}>
           <Ionicons name="chevron-down" size={32} color={palette.textPrimary} />
         </Pressable>
       </View>
@@ -160,6 +162,7 @@ export default function PlayerScreen() {
           <Pressable 
             onPress={() => togglePlayback()} 
             style={styles.playButton}
+            hitSlop={PLAY_BUTTON_HIT_SLOP}
             disabled={!isReady}
           >
             {loading ? (
@@ -167,7 +170,7 @@ export default function PlayerScreen() {
             ) : (
               <Ionicons 
                 name={isPlaying ? "pause" : "play"} 
-                size={38} 
+                size={40} 
                 color={palette.background} 
                 style={!isPlaying ? { marginLeft: 4 } : null}
               />
@@ -204,8 +207,9 @@ const createStyles = (palette: AppPalette) =>
       paddingBottom: spacing.xs,
     },
     headerButton: {
-      width: 48,
-      height: 48,
+      width: 56,
+      height: 56,
+      borderRadius: 28,
       alignItems: "center",
       justifyContent: "center",
     },
@@ -333,9 +337,9 @@ const createStyles = (palette: AppPalette) =>
       justifyContent: "center",
     },
     playButton: {
-      width: 76,
-      height: 76,
-      borderRadius: 38,
+      width: 84,
+      height: 84,
+      borderRadius: 42,
       backgroundColor: palette.textPrimary,
       alignItems: "center",
       justifyContent: "center",

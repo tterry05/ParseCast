@@ -4,6 +4,7 @@ module.exports = {
   clearMocks: true,
   roots: ["<rootDir>/test"],
   testMatch: ["**/?(*.)+(test|spec).[tj]s?(x)"],
+  setupFiles: ["<rootDir>/test/jest.env.ts"],
   setupFilesAfterEnv: ["<rootDir>/test/jest.setup.ts"],
   moduleNameMapper: {
     "^@/(.*)\\.(png|jpg|jpeg|gif|webp|svg)$": "<rootDir>/test/mocks/file-mock.ts",

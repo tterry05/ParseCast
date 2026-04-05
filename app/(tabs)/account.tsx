@@ -1,6 +1,7 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useMemo, useRef, useState, type ComponentType, type Ref } from "react";
 import {
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -88,6 +89,12 @@ interface PendingAuthRequest {
   emailDomain: string;
 }
 
+interface PendingResendCodeRequest {
+  mode: "resend-code";
+  email: string;
+  emailDomain: string;
+}
+
 interface PendingEmailVerificationState {
   email: string;
 }
@@ -145,6 +152,7 @@ export default function AccountScreen() {
   const captchaService = useMemo(createCaptchaServiceInstance, []);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const setUserSession = useUserStore((state) => state.setUserSession);
   const setAuthGuidance = useUserStore((state) => state.setAuthGuidance);
   const setLastSignOutReason = useUserStore((state) => state.setLastSignOutReason);
@@ -161,6 +169,7 @@ export default function AccountScreen() {
   const [captchaPending, setCaptchaPending] = useState(false);
   const [captchaErrorMessage, setCaptchaErrorMessage] = useState<string | null>(null);
   const [pendingAuthRequest, setPendingAuthRequest] = useState<PendingAuthRequest | null>(null);
+  const [pendingResendCodeRequest, setPendingResendCodeRequest] = useState<PendingResendCodeRequest | null>(null);
 
   const captchaRef = useRef<ConfirmHcaptchaRef | null>(null);
 
@@ -372,6 +381,68 @@ export default function AccountScreen() {
     ]
   );
 
+  const executeResendCode = useCallback(
+    async (request: PendingResendCodeRequest, captchaToken?: string) => {
+      const captchaTokenStatus = inferCaptchaTokenStatus(captchaToken ?? null);
+      const isCaptchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
+
+      logger.info("auth.resend.request.start", {
+        mode: request.mode,
+        emailDomain: request.emailDomain,
+        captchaConfigured: isCaptchaConfigured,
+        captchaTokenStatus,
+      });
+      if (isCaptchaConfigured) {
+        logger.info("auth.captcha.verify.request.start", {
+          mode: request.mode,
+          emailDomain: request.emailDomain,
+          captchaTokenStatus,
+        });
+        logger.info("auth.captcha.verify.request.result", {
+          mode: request.mode,
+          emailDomain: request.emailDomain,
+          result: captchaTokenStatus === "received" ? "token-attached" : "token-missing",
+        });
+      }
+
+      setAuthLoading(true);
+      setAuthMessage(null);
+      try {
+        await profileService.resendSignUpCode(request.email, captchaToken);
+        logger.info("auth.resend.request.success", {
+          mode: request.mode,
+          emailDomain: request.emailDomain,
+          captchaTokenStatus,
+        });
+        setAuthMessage("Verification code sent. Check your inbox and spam folder.");
+      } catch (error) {
+        const normalizedMessage = error instanceof Error ? error.message.trim().toLowerCase() : "";
+        const captchaFailure =
+          normalizedMessage.includes("captcha") ||
+          normalizedMessage.includes("hcaptcha") ||
+          normalizedMessage.includes("challenge");
+
+        if (captchaFailure) {
+          logger.error("auth.captcha.verify.request.failure", error, {
+            mode: request.mode,
+            emailDomain: request.emailDomain,
+            captchaTokenStatus,
+          });
+        }
+        logger.error("auth.resend.request.failure", error, {
+          mode: request.mode,
+          emailDomain: request.emailDomain,
+          captchaTokenStatus,
+          captchaFailure,
+        });
+        setAuthMessage(inferFriendlyAuthError(error));
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [inferCaptchaTokenStatus]
+  );
+
   const startCaptchaChallenge = useCallback((request: PendingAuthRequest): boolean => {
     if (!captchaEnabled) {
       const reason = !captchaConfigured
@@ -390,13 +461,39 @@ export default function AccountScreen() {
     });
     setCaptchaErrorMessage(null);
     setCaptchaPending(true);
+    setPendingResendCodeRequest(null);
     setPendingAuthRequest(request);
+    captchaRef.current?.show();
+    return true;
+  }, [captchaConfig.message, captchaConfig.valid, captchaConfigured, captchaEnabled]);
+
+  const startResendCodeCaptchaChallenge = useCallback((request: PendingResendCodeRequest): boolean => {
+    if (!captchaEnabled) {
+      const reason = !captchaConfigured
+        ? "captcha-disabled"
+        : !captchaConfig.valid
+          ? "captcha-config-invalid"
+          : "captcha-module-unavailable";
+      logger.warn("auth.captcha.challenge.start.blocked", { mode: request.mode, reason });
+      setCaptchaErrorMessage(captchaConfig.message ?? "Verification is temporarily unavailable. Please try again.");
+      return false;
+    }
+
+    logger.info("auth.captcha.challenge.start", {
+      mode: request.mode,
+      emailDomain: request.emailDomain,
+    });
+    setCaptchaErrorMessage(null);
+    setCaptchaPending(true);
+    setPendingAuthRequest(null);
+    setPendingResendCodeRequest(request);
     captchaRef.current?.show();
     return true;
   }, [captchaConfig.message, captchaConfig.valid, captchaConfigured, captchaEnabled]);
 
   const handleCaptchaMessage = useCallback((event: HCaptchaMessageEvent) => {
     const payload = event.nativeEvent.data;
+    const pendingRequest = pendingAuthRequest ?? pendingResendCodeRequest;
     const payloadTag =
       payload === "open" || payload === "challenge-expired" || payload === "cancel" || payload === "challenge-closed"
         ? payload
@@ -406,19 +503,19 @@ export default function AccountScreen() {
     logger.debug("auth.captcha.message.received", {
       success: event.success,
       payloadTag,
-      hasPendingAuthRequest: pendingAuthRequest !== null,
+      hasPendingRequest: pendingRequest !== null,
     });
 
     if (payload === "open") {
       logger.info("auth.captcha.challenge.opened", {
-        hasPendingAuthRequest: pendingAuthRequest !== null,
+        hasPendingRequest: pendingRequest !== null,
       });
       return;
     }
 
-    if (!pendingAuthRequest) {
+    if (!pendingRequest) {
       logger.warn("auth.captcha.message.ignored", {
-        reason: "no-pending-auth-request",
+        reason: "no-pending-captcha-request",
         payloadTag,
       });
       return;
@@ -428,8 +525,8 @@ export default function AccountScreen() {
       const token = payload.trim();
       if (token.length === 0) {
         logger.warn("auth.captcha.token.invalid", {
-          mode: pendingAuthRequest.mode,
-          emailDomain: pendingAuthRequest.emailDomain,
+          mode: pendingRequest.mode,
+          emailDomain: pendingRequest.emailDomain,
           reason: "empty-token",
         });
         setCaptchaPending(false);
@@ -440,11 +537,21 @@ export default function AccountScreen() {
 
       captchaRef.current?.hide();
       event.markUsed?.();
-      setAuthMessage("Verifying...");
+      setAuthMessage(pendingAuthRequest ? "Verifying..." : "Requesting a new code...");
       setCaptchaPending(false);
       setCaptchaErrorMessage(null);
-      void executeAuth(pendingAuthRequest, token);
+      if (pendingAuthRequest) {
+        void executeAuth(pendingAuthRequest, token);
+      } else if (pendingResendCodeRequest) {
+        void executeResendCode(pendingResendCodeRequest, token);
+      } else {
+        logger.warn("auth.captcha.message.ignored", {
+          reason: "pending-request-cleared-before-success",
+          payloadTag,
+        });
+      }
       setPendingAuthRequest(null);
+      setPendingResendCodeRequest(null);
       return;
     }
 
@@ -453,14 +560,15 @@ export default function AccountScreen() {
     }
     captchaRef.current?.hide();
     logger.warn("auth.captcha.verify.request.failure", {
-      mode: pendingAuthRequest.mode,
-      emailDomain: pendingAuthRequest.emailDomain,
+      mode: pendingRequest.mode,
+      emailDomain: pendingRequest.emailDomain,
       code: payload,
     });
     setCaptchaPending(false);
     setPendingAuthRequest(null);
+    setPendingResendCodeRequest(null);
     setCaptchaErrorMessage(toUserFriendlyCaptchaErrorMessage(payload));
-  }, [executeAuth, pendingAuthRequest]);
+  }, [executeAuth, executeResendCode, pendingAuthRequest, pendingResendCodeRequest]);
 
   useFocusEffect(
     useCallback(() => {
@@ -524,6 +632,61 @@ export default function AccountScreen() {
     }
   };
 
+  const handleDeleteAccount = async () => {
+    setAuthLoading(true);
+    setAuthMessage(null);
+
+    try {
+      await profileService.deleteAccount();
+      try {
+        await profileService.signOut();
+      } catch (error) {
+        logger.warn("auth.delete-account.signout.failed", {
+          reason: error instanceof Error ? error.message : "unknown",
+        });
+      }
+      const anonymousSession = await profileService.bootstrapSession();
+      resetAudioState();
+      setUserSession({
+        userId: anonymousSession.profile.id,
+        isAnonymous: anonymousSession.isAnonymous,
+        profile: anonymousSession.profile,
+      });
+      setLastSignOutReason("manual");
+      setAuthGuidance(null);
+      setAuthPassword("");
+      setAuthStep("credentials");
+      setPendingVerification(null);
+      setVerificationCode("");
+      savePendingVerification(null);
+      setAuthMessage("Your account has been deleted. You're now in anonymous mode.");
+    } catch (error) {
+      setAuthMessage(inferFriendlyAuthError(error));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const confirmDeleteAccount = () => {
+    Alert.alert(
+      "Delete Account",
+      "This permanently deletes your profile and saved library data. This action cannot be undone.",
+      [
+        {
+          text: "Cancel",
+          style: "cancel",
+        },
+        {
+          text: "Delete Account",
+          style: "destructive",
+          onPress: () => {
+            void handleDeleteAccount();
+          },
+        },
+      ]
+    );
+  };
+
   const handleVerifyCode = async () => {
     const verification = pendingVerification;
     if (!verification) {
@@ -572,16 +735,19 @@ export default function AccountScreen() {
       return;
     }
 
-    setAuthLoading(true);
-    setAuthMessage(null);
-    try {
-      await profileService.resendSignUpCode(verification.email);
-      setAuthMessage("Verification code sent. Check your inbox and spam folder.");
-    } catch (error) {
-      setAuthMessage(inferFriendlyAuthError(error));
-    } finally {
-      setAuthLoading(false);
+    const request: PendingResendCodeRequest = {
+      mode: "resend-code",
+      email: verification.email,
+      emailDomain: resolveEmailDomain(verification.email),
+    };
+
+    if (captchaConfigured) {
+      setAuthMessage(null);
+      startResendCodeCaptchaChallenge(request);
+      return;
     }
+
+    await executeResendCode(request);
   };
 
   return (
@@ -602,7 +768,12 @@ export default function AccountScreen() {
       </View>
 
       <View style={ui.card}>
-        {isAnonymous ? (
+        {readOnlyModeEnabled && isAnonymous ? (
+          <>
+            <Text style={ui.sectionTitle}>Read-Only Mode</Text>
+            <Text style={ui.bodyText}>Sign in and account creation are currently disabled for maintenance. You are using the app anonymously.</Text>
+          </>
+        ) : isAnonymous ? (
           <>
             {authStep === "credentials" ? (
               <>
@@ -738,6 +909,20 @@ export default function AccountScreen() {
         </View>
       ) : null}
 
+      {!isAnonymous ? (
+        <View style={ui.card}>
+          <Text style={ui.sectionTitle}>Danger Zone</Text>
+          <Text style={ui.bodyText}>Permanently remove your account, profile, and saved library items.</Text>
+          <Pressable
+            style={[ui.secondaryButton, styles.deleteAccountButton]}
+            onPress={confirmDeleteAccount}
+            disabled={authLoading}
+          >
+            <Text style={styles.deleteAccountButtonText}>{authLoading ? "Working…" : "Delete Account"}</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
       {captchaConfigured && ConfirmHcaptcha ? (
         <ConfirmHcaptcha
           ref={captchaRef}
@@ -780,5 +965,14 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 14,
       lineHeight: 20,
       marginTop: spacing.xs,
+    },
+    deleteAccountButton: {
+      borderColor: palette.danger,
+      marginTop: spacing.md,
+    },
+    deleteAccountButtonText: {
+      color: palette.danger,
+      fontSize: 14,
+      fontWeight: "700",
     },
   });

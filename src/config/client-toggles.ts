@@ -6,6 +6,8 @@ export const CLIENT_CONFIG_KEYS = {
   storageProbeEnabled: "storage_probe_enabled",
   bannerMessage: "banner_message",
   bannerType: "banner_type",
+  readOnlyModeEnabled: "read_only_mode_enabled",
+  adsEnabled: "ads_enabled",
 } as const;
 
 export interface ClientConfigToggles {
@@ -16,6 +18,8 @@ export interface ClientConfigToggles {
   storageProbeEnabled: boolean;
   bannerMessage: string | null;
   bannerType: "info" | "warning" | "error" | null;
+  readOnlyModeEnabled: boolean;
+  adsEnabled: boolean;
 }
 
 export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
@@ -26,6 +30,8 @@ export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
   storageProbeEnabled: false,
   bannerMessage: null,
   bannerType: null,
+  readOnlyModeEnabled: false,
+  adsEnabled: true,
 };
 
 function readBooleanConfig(
@@ -92,5 +98,15 @@ export function readClientConfigToggles(configMap: ReadonlyMap<string, unknown>)
       DEFAULT_CLIENT_CONFIG_TOGGLES.bannerMessage
     ),
     bannerType: readBannerType(configMap.get(CLIENT_CONFIG_KEYS.bannerType)),
+    readOnlyModeEnabled: readBooleanConfig(
+      configMap,
+      CLIENT_CONFIG_KEYS.readOnlyModeEnabled,
+      DEFAULT_CLIENT_CONFIG_TOGGLES.readOnlyModeEnabled
+    ),
+    adsEnabled: readBooleanConfig(
+      configMap,
+      CLIENT_CONFIG_KEYS.adsEnabled,
+      DEFAULT_CLIENT_CONFIG_TOGGLES.adsEnabled
+    ),
   };
 }

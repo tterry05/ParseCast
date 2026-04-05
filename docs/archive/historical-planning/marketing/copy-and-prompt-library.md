@@ -1,3 +1,9 @@
+> ⚠️ **NON-AUTHORITATIVE HISTORICAL PLANNING DOCUMENT**
+>
+> This file is archived for historical context only and is not current implementation guidance.
+> Original path: docs\marketing\copy-and-prompt-library.md
+> Authoritative references: docs\\CURRENT_STATE_SUMMARY.md and active stories in docs\\storys\\FinalPhase\\.
+
 # ParseCast Copy + Prompt Library
 
 This file provides ready-to-run assets for ad copy, Gemini image generation (“nano banana”), and Remotion video creation.
@@ -241,3 +247,4 @@ Then score each by:
 - No policy-risk claims (especially around premium limits).
 - CTA appears clearly in last 20% of runtime.
 - Creative mapped to one segment + one funnel stage + one KPI.
+

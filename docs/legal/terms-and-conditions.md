@@ -59,4 +59,4 @@ We may revise these Terms from time to time. Continued use after updates are pos
 
 ## 13. Contact
 
-For legal notices or questions, contact: `legal@parsecast.app`
+For legal notices or questions, contact: `support@parsecast.app`
