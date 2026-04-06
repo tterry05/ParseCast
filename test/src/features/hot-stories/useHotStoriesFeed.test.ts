@@ -13,6 +13,7 @@ jest.mock("@/src/services", () => ({
   },
   subredditIconService: {
     getIconUrl: jest.fn(),
+    getCachedIconUrl: jest.fn(),
   },
   hasActiveSupabaseSession: jest.fn(),
 }));
@@ -44,6 +45,7 @@ function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
     generationMode: "narration",
     podcastHostVoiceId: null,
     podcastGuestVoiceId: null,
+    containsSwearing: false,
   };
 
   return {
@@ -187,6 +189,22 @@ describe("hot stories filtering helpers", () => {
     expect(filtered[0]?.key).toBe("2");
   });
 
+  it("filters out cards flagged for swearing when bad language blocking is enabled", () => {
+    const filtered = filterHotStoryCards(
+      [
+        makeCard({ key: "safe", title: "Safe story", containsSwearing: false }),
+        makeCard({ key: "flagged", title: "Flagged story", containsSwearing: true }),
+      ],
+      {
+        ...defaultFilters,
+        blockBadLanguage: true,
+      }
+    );
+
+    expect(filtered).toHaveLength(1);
+    expect(filtered[0]?.key).toBe("safe");
+  });
+
   it("sorts by trending and newest as expected", () => {
     const trending = filterHotStoryCards(cards, {
       ...defaultFilters,
@@ -223,6 +241,7 @@ describe("useHotStoriesFeed cache behavior", () => {
     jest.setSystemTime(new Date("2026-04-02T12:30:00.000Z"));
     useAppStore.getState().setBootstrapStatus("ready");
     (subredditIconService.getIconUrl as jest.Mock).mockResolvedValue("https://example.com/icon.png");
+    (subredditIconService.getCachedIconUrl as jest.Mock).mockReturnValue(null);
     (hasActiveSupabaseSession as jest.Mock).mockResolvedValue(true);
     (audioService.toggleEpisodeLike as jest.Mock).mockResolvedValue({
       data: {
@@ -353,6 +372,38 @@ describe("useHotStoriesFeed cache behavior", () => {
       });
     });
     expect(audioService.getHotStories).toHaveBeenCalledTimes(2);
+  });
+
+  it("hydrates subreddit icons in the background after feed cards render", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue(makeHotStoriesResponse());
+    const iconDeferred = createDeferred<string>();
+    (subredditIconService.getIconUrl as jest.Mock).mockImplementation(() => iconDeferred.promise);
+    (subredditIconService.getCachedIconUrl as jest.Mock).mockReturnValue(null);
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "popular",
+        window: "all",
+        limit: 8,
+      });
+    });
+
+    await waitFor(() => {
+      expect(result.current.status).toBe("success");
+    });
+    expect(result.current.cards[0]?.iconUrl).toBeNull();
+    expect(subredditIconService.getIconUrl).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      iconDeferred.resolve("https://example.com/icon-hydrated.png");
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(result.current.cards[0]?.iconUrl).toBe("https://example.com/icon-hydrated.png");
+    });
   });
 
   it("waits for bootstrap readiness before auto refetching", async () => {

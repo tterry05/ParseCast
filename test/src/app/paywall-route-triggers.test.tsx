@@ -9,7 +9,7 @@ import SettingsScreen from "@/app/(tabs)/settings";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { useAppStore, useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
-import type { Episode, GenerationJobListItem } from "@/src/types";
+import type { Episode, GenerateAudioRequest, GenerationJobListItem, ProblemDetails } from "@/src/types";
 import { router } from "expo-router";
 
 interface MockGenerationJobsResponse {
@@ -28,6 +28,17 @@ const mockListGenerationJobs = jest.fn<Promise<MockGenerationJobsResponse>, [unk
   },
 }));
 const mockRefreshLibrary = jest.fn(async () => undefined);
+const mockGenerate = jest.fn<Promise<boolean>, [GenerateAudioRequest]>(async () => false);
+const mockHotStoriesRefetch = jest.fn(async () => undefined);
+const mockGenerationState: {
+  loading: boolean;
+  problem: ProblemDetails | null;
+  statusMessage: string | null;
+} = {
+  loading: false,
+  problem: null,
+  statusMessage: null,
+};
 
 jest.mock("expo-router", () => ({
   router: {
@@ -130,10 +141,10 @@ jest.mock("@/src/services/monetization", () => ({
 
 jest.mock("@/src/features/generation", () => ({
   useGenerateAudio: () => ({
-    loading: false,
-    problem: null,
-    statusMessage: null,
-    generate: jest.fn(async () => false),
+    loading: mockGenerationState.loading,
+    problem: mockGenerationState.problem,
+    statusMessage: mockGenerationState.statusMessage,
+    generate: mockGenerate,
   }),
 }));
 
@@ -150,6 +161,23 @@ jest.mock("@/src/features/library", () => ({
     saveCurrentEpisode: jest.fn(async () => false),
     isSaving: false,
     saveError: null,
+  }),
+}));
+
+jest.mock("@/src/features/hot-stories", () => ({
+  filterHotStoryCards: (cards: readonly unknown[]) => [...cards],
+  useHotStoriesFeed: () => ({
+    status: "success",
+    feed: null,
+    cards: [],
+    error: null,
+    errorMessage: null,
+    isFetching: false,
+    hasPicks: false,
+    lastSuccessfulFetchAt: null,
+    refetch: () => mockHotStoriesRefetch(),
+    retry: jest.fn(async () => undefined),
+    toggleLike: jest.fn(async () => null),
   }),
 }));
 
@@ -344,6 +372,25 @@ const completedGenerationJob: GenerationJobListItem = {
   completedAt: "2026-01-01T00:00:20.000Z",
 };
 
+const failedGenerationJob: GenerationJobListItem = {
+  id: "job-failed-1",
+  status: "failed",
+  generationMode: "narration",
+  requestedVoiceId: "Puck",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+  canonicalUrl: "https://www.reddit.com/r/test/comments/abc123/story/",
+  redditUrlHash: "abc123",
+  triggerSource: "home",
+  requestId: "req-failed-1",
+  episodeId: null,
+  errorMessage: "Reddit fetch failed with HTTP 403.",
+  retryable: true,
+  createdAt: "2026-01-01T00:00:00.000Z",
+  startedAt: "2026-01-01T00:00:10.000Z",
+  completedAt: "2026-01-01T00:00:20.000Z",
+};
+
 const currentEpisodeFixture: Episode = {
   id: "episode-now-playing",
   redditUrl: "https://www.reddit.com/r/test/comments/abc123/story/",
@@ -367,6 +414,13 @@ const currentEpisodeFixture: Episode = {
 describe("paywall route trigger points", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockGenerate.mockReset();
+    mockGenerate.mockResolvedValue(false);
+    mockHotStoriesRefetch.mockReset();
+    mockHotStoriesRefetch.mockResolvedValue(undefined);
+    mockGenerationState.loading = false;
+    mockGenerationState.problem = null;
+    mockGenerationState.statusMessage = null;
     mockListGenerationJobs.mockImplementation(async () => ({
       error: null,
       data: {
@@ -501,6 +555,170 @@ describe("paywall route trigger points", () => {
     expect(mockListGenerationJobs).toHaveBeenCalledTimes(2);
     expect(alertSpy).toHaveBeenCalledWith("Episode ready", "Your narration episode is ready in Library.");
     expect(mockRefreshLibrary).toHaveBeenCalled();
+
+    alertSpy.mockRestore();
+  });
+
+  it("shows a friendly generation failure notice instead of a raw system alert", async () => {
+    jest.useFakeTimers();
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+
+    mockListGenerationJobs
+      .mockResolvedValueOnce({
+        error: null,
+        data: {
+          fetchedAt: "2026-01-01T00:00:00.000Z",
+          jobs: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        error: null,
+        data: {
+          fetchedAt: "2026-01-01T00:00:10.000Z",
+          jobs: [failedGenerationJob],
+        },
+      });
+
+    render(<CreateScreen />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("This Reddit post can't be processed")).toBeTruthy();
+    expect(screen.getByText("Retry once")).toBeTruthy();
+    expect(alertSpy.mock.calls.some((call) => call[0] === "Generation failed")).toBe(false);
+
+    alertSpy.mockRestore();
+  });
+
+  it("allows one retry for failed generation jobs from the inline error notice", async () => {
+    jest.useFakeTimers();
+    mockGenerate.mockResolvedValue(true);
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+
+    mockListGenerationJobs
+      .mockResolvedValueOnce({
+        error: null,
+        data: {
+          fetchedAt: "2026-01-01T00:00:00.000Z",
+          jobs: [],
+        },
+      })
+      .mockResolvedValueOnce({
+        error: null,
+        data: {
+          fetchedAt: "2026-01-01T00:00:10.000Z",
+          jobs: [failedGenerationJob],
+        },
+      });
+
+    render(<CreateScreen />);
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      jest.advanceTimersByTime(10_000);
+      await Promise.resolve();
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Retry once"));
+      await Promise.resolve();
+    });
+
+    expect(mockGenerate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        redditUrl: failedGenerationJob.canonicalUrl,
+        mode: failedGenerationJob.generationMode,
+        voiceId: failedGenerationJob.requestedVoiceId,
+      })
+    );
+    expect(alertSpy.mock.calls.some((call) => call[0] === "Generation failed")).toBe(false);
+
+    alertSpy.mockRestore();
+  });
+
+  it("prompts Report Issue after one retry fails for edge-function submit errors", async () => {
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+    const firstSubmitFailureProblem: ProblemDetails = {
+      type: "urn:parsecast:problems:function-request-failed",
+      title: "Function request failed",
+      status: 500,
+      detail: "Edge function generation-jobs failed with HTTP 500.",
+    };
+    const retrySubmitFailureProblem: ProblemDetails = {
+      type: "urn:parsecast:problems:function-request-failed",
+      title: "Function request failed",
+      status: 500,
+      detail: "Edge function generation-jobs failed again with HTTP 500.",
+    };
+
+    mockGenerate.mockResolvedValue(false);
+
+    const { rerender } = render(<CreateScreen />);
+
+    await act(async () => {
+      fireEvent.changeText(
+        screen.getByPlaceholderText("Reddit URL, /r/subreddit/s/id, or post ID"),
+        "https://www.reddit.com/r/test/comments/abc123/story/"
+      );
+    });
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Go"));
+      await Promise.resolve();
+    });
+
+    mockGenerationState.problem = firstSubmitFailureProblem;
+
+    await act(async () => {
+      rerender(<CreateScreen />);
+      await Promise.resolve();
+    });
+
+    expect(screen.getByText("Generation service hit an error")).toBeTruthy();
+    expect(screen.getByText("Retry once")).toBeTruthy();
+    expect(screen.queryByText("Report Issue")).toBeNull();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Retry once"));
+      await Promise.resolve();
+    });
+
+    mockGenerationState.problem = retrySubmitFailureProblem;
+
+    await act(async () => {
+      rerender(<CreateScreen />);
+      await Promise.resolve();
+    });
+
+    const retryPayload = mockGenerate.mock.calls[1]?.[0];
+    expect(mockGenerate).toHaveBeenCalledTimes(2);
+    expect(retryPayload).toEqual(
+      expect.objectContaining({
+        redditUrl: "https://www.reddit.com/r/test/comments/abc123/story/",
+      })
+    );
+    expect(retryPayload?.requestId?.startsWith("mobile-retry-")).toBe(true);
+    expect(screen.queryByText("Retry once")).toBeNull();
+    expect(screen.getByText("Report Issue")).toBeTruthy();
+    expect(screen.getByText(/after one retry/i)).toBeTruthy();
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Report Issue"));
+      await Promise.resolve();
+    });
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/report-issue?source=generation_error");
+    expect(alertSpy.mock.calls.some((call) => call[0] === "Generation failed")).toBe(false);
 
     alertSpy.mockRestore();
   });

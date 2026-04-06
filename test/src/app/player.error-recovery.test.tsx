@@ -11,6 +11,7 @@ jest.mock("expo-router", () => ({
   router: {
     canDismiss: jest.fn(),
     dismiss: jest.fn(),
+    dismissTo: jest.fn(),
     canGoBack: jest.fn(),
     back: jest.fn(),
     replace: jest.fn(),
@@ -66,6 +67,7 @@ const mockUsePlayer = usePlayer as jest.MockedFunction<typeof usePlayer>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockRouterCanDismiss = router.canDismiss as jest.MockedFunction<typeof router.canDismiss>;
 const mockRouterDismiss = router.dismiss as jest.MockedFunction<typeof router.dismiss>;
+const mockRouterDismissTo = router.dismissTo as jest.MockedFunction<typeof router.dismissTo>;
 const mockRouterCanGoBack = router.canGoBack as jest.MockedFunction<typeof router.canGoBack>;
 const mockRouterBack = router.back as jest.MockedFunction<typeof router.back>;
 const mockRouterReplace = router.replace as jest.MockedFunction<typeof router.replace>;
@@ -153,7 +155,7 @@ describe("Player error recovery behavior", () => {
     expect(mockRouterBack).not.toHaveBeenCalled();
   });
 
-  it("uses router.back when modal dismiss is unavailable", () => {
+  it("dismisses to tabs route when modal dismiss is unavailable but back navigation exists", () => {
     mockRouterCanDismiss.mockReturnValue(false);
     mockRouterCanGoBack.mockReturnValue(true);
 
@@ -161,7 +163,8 @@ describe("Player error recovery behavior", () => {
 
     fireEvent.press(screen.getByText("chevron-down"));
 
-    expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    expect(mockRouterDismissTo).toHaveBeenCalledWith("/(tabs)");
+    expect(mockRouterBack).not.toHaveBeenCalled();
     expect(mockRouterReplace).not.toHaveBeenCalled();
   });
 

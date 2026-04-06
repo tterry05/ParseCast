@@ -73,6 +73,26 @@ export interface GeminiRedditPayload {
   };
 }
 
+export interface GeminiTranscriptSafetyAssessment {
+  containsSwearing: boolean;
+  isNsfw: boolean;
+}
+
+export interface GeminiAudioCallOptions {
+  nsfwAllowed?: boolean;
+  onTranscriptSafetyAssessed?: (assessment: GeminiTranscriptSafetyAssessment) => void;
+}
+
+export class GeminiNsfwBlockedError extends Error {
+  readonly assessment: GeminiTranscriptSafetyAssessment;
+
+  constructor(message: string, assessment: GeminiTranscriptSafetyAssessment) {
+    super(message);
+    this.name = "GeminiNsfwBlockedError";
+    this.assessment = assessment;
+  }
+}
+
 interface GeminiInlineData {
   data?: string;
   mimeType?: string;
@@ -95,6 +115,11 @@ interface GeminiCandidate {
 interface GeminiGenerateContentResponse {
   candidates?: GeminiCandidate[];
 }
+
+const SWEARING_PATTERN =
+  /\b(f+u+c+k+|s+h+i+t+|b+i+t+c+h+|a+s+s+h+o+l+e+|m+o+t+h+e+r+f+u+c+k+e+r+|f+u+c+k+e+r+|d+i+c+k+|c+u+n+t+)\b/i;
+const NSFW_PATTERN =
+  /\b(sex|sexual|porn|pornographic|erotic|nude|naked|fetish|genitals?|penis|vagina|oral\s+sex|xxx)\b/i;
 
 function normalizeVoiceId(value: string | null | undefined): SupportedVoiceId | null {
   if (!value) {
@@ -362,6 +387,23 @@ export function buildGeminiTranscriptPrompt(
   return buildGeminiNarrationTranscriptPrompt(redditPost);
 }
 
+export function buildGeminiTranscriptSafetyPrompt(transcript: string): string {
+  return [
+    "Classify the transcript for ParseCast safety policy.",
+    "Return JSON only with exactly two boolean keys:",
+    '{ "containsSwearing": boolean, "isNsfw": boolean }',
+    "",
+    "Definitions:",
+    "- containsSwearing: true when profanity or explicit curse words are present.",
+    "- isNsfw: true when explicit sexual content, pornographic details, fetish content, or sexual violence appears.",
+    "",
+    "Do not include explanations, markdown, or extra keys.",
+    "",
+    "TRANSCRIPT:",
+    transcript,
+  ].join("\n");
+}
+
 export function buildGeminiNarrationTtsPrompt(transcript: string): string {
   return [
     "Convert the transcript below into podcast narration audio.",
@@ -424,6 +466,44 @@ export function extractGeminiTextCandidate(payload: GeminiGenerateContentRespons
   const fencedMatch = rawText.match(/^```(?:[\w-]+)?\s*([\s\S]*?)\s*```$/);
   const normalized = fencedMatch?.[1] ? fencedMatch[1].trim() : rawText;
   return normalized.length > 0 ? normalized : null;
+}
+
+function parseGeminiTranscriptSafetyAssessment(text: string): GeminiTranscriptSafetyAssessment | null {
+  const normalized = text.trim();
+  if (normalized.length === 0) {
+    return null;
+  }
+
+  try {
+    const parsed = JSON.parse(normalized) as {
+      containsSwearing?: unknown;
+      isNsfw?: unknown;
+    };
+    if (typeof parsed.containsSwearing === "boolean" && typeof parsed.isNsfw === "boolean") {
+      return {
+        containsSwearing: parsed.containsSwearing,
+        isNsfw: parsed.isNsfw,
+      };
+    }
+  } catch {
+    const containsSwearingMatch = normalized.match(/"containsSwearing"\s*:\s*(true|false)/i);
+    const isNsfwMatch = normalized.match(/"isNsfw"\s*:\s*(true|false)/i);
+    if (containsSwearingMatch?.[1] && isNsfwMatch?.[1]) {
+      return {
+        containsSwearing: containsSwearingMatch[1].toLowerCase() === "true",
+        isNsfw: isNsfwMatch[1].toLowerCase() === "true",
+      };
+    }
+  }
+
+  return null;
+}
+
+function inferTranscriptSafetyFromHeuristics(transcript: string): GeminiTranscriptSafetyAssessment {
+  return {
+    containsSwearing: SWEARING_PATTERN.test(transcript),
+    isNsfw: NSFW_PATTERN.test(transcript),
+  };
 }
 
 export async function callGeminiTranscript(
@@ -548,6 +628,131 @@ export async function callGeminiTranscript(
   return transcript;
 }
 
+export async function callGeminiTranscriptSafetyAssessment(
+  geminiApiKey: string,
+  transcript: string,
+  textModel: string,
+  logger: RequestLogger,
+  fetchImpl: typeof fetch = fetch
+): Promise<GeminiTranscriptSafetyAssessment> {
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${textModel}:generateContent`;
+  const promptText = buildGeminiTranscriptSafetyPrompt(transcript);
+  const startedAt = performance.now();
+  logger.info("gemini-safety-call-start", {
+    url: sanitizeUrl(url),
+    targetHost: (() => {
+      try {
+        return new URL(url).host;
+      } catch {
+        return "invalid-url";
+      }
+    })(),
+    method: "POST",
+    textModel,
+    transcriptLength: transcript.length,
+    promptLength: promptText.length,
+  });
+
+  const requestBody = {
+    contents: [
+      {
+        parts: [
+          {
+            text: promptText,
+          },
+        ],
+      },
+    ],
+  };
+
+  let response: Response;
+  try {
+    response = await fetchImpl(url, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-goog-api-key": geminiApiKey,
+      },
+      body: JSON.stringify(requestBody),
+    });
+  } catch (error) {
+    logger.warn("gemini-safety-call-network-error", {
+      durationMs: elapsedMs(startedAt),
+      error: errorToLog(error),
+    });
+    const fallbackAssessment = inferTranscriptSafetyFromHeuristics(transcript);
+    logger.info("gemini-safety-call-fallback-heuristic", {
+      reason: "network-error",
+      containsSwearing: fallbackAssessment.containsSwearing,
+      isNsfw: fallbackAssessment.isNsfw,
+    });
+    return fallbackAssessment;
+  }
+
+  const responsePreview = await readResponsePreview(response);
+  const contentType = response.headers.get("content-type");
+  const responseShape = classifyResponsePreview(contentType, responsePreview);
+  logger.info("gemini-safety-call-response", {
+    durationMs: elapsedMs(startedAt),
+    status: response.status,
+    statusText: response.statusText,
+    ok: response.ok,
+    contentType,
+    responseShape,
+    diagnosticHeaders: pickDiagnosticHeaders(response.headers),
+    headers: sanitizeHeaders(response.headers),
+    responsePreview,
+  });
+
+  if (!response.ok) {
+    const fallbackAssessment = inferTranscriptSafetyFromHeuristics(transcript);
+    logger.warn("gemini-safety-call-non-ok", {
+      durationMs: elapsedMs(startedAt),
+      status: response.status,
+      statusText: response.statusText,
+      responseShape,
+      diagnosticHeaders: pickDiagnosticHeaders(response.headers),
+      containsSwearing: fallbackAssessment.containsSwearing,
+      isNsfw: fallbackAssessment.isNsfw,
+    });
+    return fallbackAssessment;
+  }
+
+  let payload: GeminiGenerateContentResponse;
+  try {
+    payload = await response.json() as GeminiGenerateContentResponse;
+  } catch (error) {
+    const fallbackAssessment = inferTranscriptSafetyFromHeuristics(transcript);
+    logger.warn("gemini-safety-call-json-parse-failed", {
+      durationMs: elapsedMs(startedAt),
+      error: errorToLog(error),
+      containsSwearing: fallbackAssessment.containsSwearing,
+      isNsfw: fallbackAssessment.isNsfw,
+    });
+    return fallbackAssessment;
+  }
+
+  const rawAssessment = extractGeminiTextCandidate(payload);
+  const parsedAssessment = rawAssessment ? parseGeminiTranscriptSafetyAssessment(rawAssessment) : null;
+  if (parsedAssessment) {
+    logger.info("gemini-safety-call-parse-success", {
+      durationMs: elapsedMs(startedAt),
+      containsSwearing: parsedAssessment.containsSwearing,
+      isNsfw: parsedAssessment.isNsfw,
+    });
+    return parsedAssessment;
+  }
+
+  const fallbackAssessment = inferTranscriptSafetyFromHeuristics(transcript);
+  logger.warn("gemini-safety-call-fallback-heuristic", {
+    durationMs: elapsedMs(startedAt),
+    reason: "invalid-payload",
+    containsSwearing: fallbackAssessment.containsSwearing,
+    isNsfw: fallbackAssessment.isNsfw,
+  });
+  return fallbackAssessment;
+}
+
 export async function callGeminiAudio(
   geminiApiKey: string,
   redditPost: GeminiRedditPayload,
@@ -557,9 +762,28 @@ export async function callGeminiAudio(
   generationMode: GeminiGenerationMode,
   speakerVoiceConfigs: GeminiSpeakerVoiceConfig[] | null,
   logger: RequestLogger,
-  fetchImpl: typeof fetch = fetch
+  fetchImpl: typeof fetch = fetch,
+  options: GeminiAudioCallOptions = {}
 ): Promise<GeminiAudioPayload> {
   const transcript = await callGeminiTranscript(geminiApiKey, redditPost, textModel, generationMode, logger, fetchImpl);
+  const transcriptSafety = await callGeminiTranscriptSafetyAssessment(
+    geminiApiKey,
+    transcript,
+    textModel,
+    logger,
+    fetchImpl
+  );
+  options.onTranscriptSafetyAssessed?.(transcriptSafety);
+  logger.info("gemini-safety-assessment-complete", {
+    containsSwearing: transcriptSafety.containsSwearing,
+    isNsfw: transcriptSafety.isNsfw,
+    nsfwAllowed: options.nsfwAllowed ?? false,
+  });
+
+  if (transcriptSafety.isNsfw && options.nsfwAllowed === false) {
+    throw new GeminiNsfwBlockedError("NSFW content blocked by policy.", transcriptSafety);
+  }
+
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${ttsModel}:generateContent`;
   const promptText = buildGeminiTtsPrompt(transcript, generationMode);
   const startedAt = performance.now();

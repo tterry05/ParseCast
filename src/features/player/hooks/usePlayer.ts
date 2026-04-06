@@ -244,6 +244,7 @@ export function usePlayer(): PlayerState {
   const soundRef = useRef<AudioPlayer | null>(null);
   const soundStatusSubscriptionRef = useRef<PlayerSubscription | null>(null);
   const adSoundRef = useRef<AudioPlayer | null>(null);
+  const activeContentEpisodeIdRef = useRef<string | null>(null);
   const contentPlaybackEventEpisodeIdRef = useRef<string | null>(null);
   const sessionPlaybackStartsRef = useRef(0);
   const pendingPlayIntentEpisodeIdRef = useRef<string | null>(null);
@@ -301,6 +302,92 @@ export function usePlayer(): PlayerState {
       }
     },
     [clearQueuedPlaybackWatchdog]
+  );
+
+  const teardownContentPlayer = useCallback(
+    (reason: string, nextEpisodeId: string | null): void => {
+      const player = soundRef.current;
+      const activeEpisodeId = activeContentEpisodeIdRef.current;
+      if (!player) {
+        activeContentEpisodeIdRef.current = null;
+        return;
+      }
+
+      const status = player.currentStatus;
+      const baseMetadata = {
+        reason,
+        activeEpisodeId,
+        nextEpisodeId,
+        isLoaded: status.isLoaded,
+        wasPlaying: status.isLoaded ? status.playing : false,
+        positionMillis: status.isLoaded ? Math.round(status.currentTime * 1000) : null,
+        durationMillis: status.isLoaded ? Math.round(status.duration * 1000) : null,
+      };
+
+      activeContentEpisodeIdRef.current = null;
+      logger.info("playback.content.teardown.start", baseMetadata);
+      try {
+        if (status.isLoaded && status.playing) {
+          player.pause();
+          logger.info("playback.content.teardown.paused", {
+            reason,
+            activeEpisodeId,
+            nextEpisodeId,
+          });
+        }
+      } catch (error) {
+        logger.error("playback.content.teardown.pause-failed", error, baseMetadata);
+      } finally {
+        clearPlayer(soundRef, soundStatusSubscriptionRef);
+      }
+
+      logger.info("playback.content.teardown.complete", {
+        reason,
+        activeEpisodeId,
+        nextEpisodeId,
+      });
+    },
+    []
+  );
+
+  const teardownAdPlayer = useCallback(
+    (reason: string, nextEpisodeId: string | null): void => {
+      const player = adSoundRef.current;
+      if (!player) {
+        return;
+      }
+
+      const status = player.currentStatus;
+      const baseMetadata = {
+        reason,
+        nextEpisodeId,
+        isLoaded: status.isLoaded,
+        wasPlaying: status.isLoaded ? status.playing : false,
+        positionMillis: status.isLoaded ? Math.round(status.currentTime * 1000) : null,
+        durationMillis: status.isLoaded ? Math.round(status.duration * 1000) : null,
+      };
+
+      logger.info("playback.ad.teardown.start", baseMetadata);
+      try {
+        if (status.isLoaded && status.playing) {
+          player.pause();
+          logger.info("playback.ad.teardown.paused", {
+            reason,
+            nextEpisodeId,
+          });
+        }
+      } catch (error) {
+        logger.error("playback.ad.teardown.pause-failed", error, baseMetadata);
+      } finally {
+        clearPlayerWithoutSubscription(adSoundRef);
+      }
+
+      logger.info("playback.ad.teardown.complete", {
+        reason,
+        nextEpisodeId,
+      });
+    },
+    []
   );
 
   useEffect(() => {
@@ -383,8 +470,8 @@ export function usePlayer(): PlayerState {
         adPlaybackMessageEpisodeIdRef.current = null;
         pendingSeekPositionMillisRef.current = null;
         sharedPlaybackSnapshot = null;
-        clearPlayer(soundRef, soundStatusSubscriptionRef);
-        clearPlayerWithoutSubscription(adSoundRef);
+        teardownContentPlayer("episode-cleared", null);
+        teardownAdPlayer("episode-cleared", null);
         if (!suppressNextProgressResetRef.current) {
           setProgress({ positionMillis: 0, durationMillis: 0 });
         } else {
@@ -428,11 +515,20 @@ export function usePlayer(): PlayerState {
           throw new Error(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX);
         }
 
-        clearPlayer(soundRef, soundStatusSubscriptionRef);
-        clearPlayerWithoutSubscription(adSoundRef);
+        teardownContentPlayer("episode-load-start", currentEpisode.id);
+        teardownAdPlayer("episode-load-start", currentEpisode.id);
 
         const player = loaded.module.createAudioPlayer({ uri: currentEpisode.audioUrl }, { updateInterval: 250 });
         const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
+          if (soundRef.current !== player || activeContentEpisodeIdRef.current !== currentEpisode.id) {
+            logger.debug("episode.status.stale-ignored", {
+              episodeId: currentEpisode.id,
+              activeEpisodeId: activeContentEpisodeIdRef.current,
+              isActivePlayer: soundRef.current === player,
+            });
+            return;
+          }
+
           const nextProgress = mapStatus(status, progressRef.current.durationMillis);
           const pendingSeekPositionMillis = pendingSeekPositionMillisRef.current;
           if (pendingSeekPositionMillis !== null) {
@@ -476,6 +572,7 @@ export function usePlayer(): PlayerState {
 
         soundRef.current = player;
         soundStatusSubscriptionRef.current = statusSubscription;
+        activeContentEpisodeIdRef.current = currentEpisode.id;
         effectiveListenMsByEpisodeRef.current.set(currentEpisode.id, 0);
         recordPlayHandledEpisodeIdsRef.current.delete(currentEpisode.id);
         adHandledEpisodeIdsRef.current.delete(currentEpisode.id);
@@ -544,10 +641,19 @@ export function usePlayer(): PlayerState {
           capturedAt: Date.now(),
         };
       }
-      clearPlayer(soundRef, soundStatusSubscriptionRef);
-      clearPlayerWithoutSubscription(adSoundRef);
+      teardownContentPlayer("episode-effect-cleanup", currentEpisode?.id ?? null);
+      teardownAdPlayer("episode-effect-cleanup", currentEpisode?.id ?? null);
     };
-  }, [currentEpisode?.id, currentEpisode?.audioUrl, episodeLoadAttempt, setAudioError, setProgress, setStatus]);
+  }, [
+    currentEpisode?.id,
+    currentEpisode?.audioUrl,
+    episodeLoadAttempt,
+    setAudioError,
+    setProgress,
+    setStatus,
+    teardownAdPlayer,
+    teardownContentPlayer,
+  ]);
 
   useEffect(() => {
     if (soundRef.current) {
@@ -568,7 +674,7 @@ export function usePlayer(): PlayerState {
       throw new Error(loaded.reason ?? EXPO_AUDIO_UNAVAILABLE_PREFIX);
     }
 
-    clearPlayerWithoutSubscription(adSoundRef);
+    teardownAdPlayer("preroll-ad-replaced", currentEpisodeRef.current?.id ?? null);
 
     const adPlayer = loaded.module.createAudioPlayer({ uri: ad.audioUrl }, { updateInterval: 100 });
     adSoundRef.current = adPlayer;
@@ -586,7 +692,7 @@ export function usePlayer(): PlayerState {
         adSoundRef.current = null;
       }
     }
-  }, []);
+  }, [teardownAdPlayer]);
 
   const triggerDelayedAd = useCallback(
     async (episodeId: string, trigger: DelayedAdTrigger): Promise<void> => {
@@ -853,6 +959,16 @@ export function usePlayer(): PlayerState {
           requestId,
           episodeId: currentEpisode?.id ?? null,
           hasPlayer: Boolean(soundRef.current),
+        });
+        return;
+      }
+
+      const activeEpisodeId = activeContentEpisodeIdRef.current;
+      if (activeEpisodeId !== currentEpisode.id) {
+        logger.warn("playback.content.start-skipped.episode-mismatch", {
+          requestId,
+          requestedEpisodeId: currentEpisode.id,
+          activeEpisodeId,
         });
         return;
       }

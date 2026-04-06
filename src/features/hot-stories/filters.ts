@@ -11,6 +11,7 @@ export interface HotStoriesFilterState {
   generationMode: HotStoriesGenerationModeFilter;
   age: HotStoriesAgeFilter;
   sort: HotStoriesSortMode;
+  blockBadLanguage?: boolean;
 }
 
 export interface HotStoriesFacetOptions {
@@ -92,8 +93,13 @@ export function filterHotStoryCards(
   const normalizedQuery = filters.query.trim().toLowerCase();
   const normalizedSubredditFilter = normalizeFilterValue(filters.subreddit);
   const normalizedVoiceFilter = normalizeFilterValue(filters.voiceId);
+  const blockBadLanguage = filters.blockBadLanguage ?? false;
 
   const filtered = cards.filter((card) => {
+    if (blockBadLanguage && card.containsSwearing) {
+      return false;
+    }
+
     if (normalizedSubredditFilter !== "all" && !card.subreddit.trim().toLowerCase().includes(normalizedSubredditFilter)) {
       return false;
     }

@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { resolveAccountEntryRoute } from "@/src/features/auth";
@@ -11,6 +11,7 @@ import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { Episode } from "@/src/types";
+import { createClientLogger } from "@/src/utils/client-logger";
 
 const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
   { value: "popular", label: "Popular" },
@@ -31,6 +32,9 @@ const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: 
   { value: "3d", label: "3 days" },
   { value: "7d", label: "7 days" },
 ];
+const HOT_STORIES_SKELETON_CARD_COUNT = 3;
+const SEARCH_BUTTON_LOADING_INDICATOR_TEST_ID = "hot-stories-search-loading-indicator";
+const logger = createClientLogger("hot-stories-screen");
 
 export default function HotStoriesScreen() {
   const insets = useSafeAreaInsets();
@@ -41,6 +45,8 @@ export default function HotStoriesScreen() {
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const setQueue = useAudioStore((state) => state.setQueue);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const blockBadLanguageEnabled = useUserStore((state) => state.blockBadLanguageEnabled);
+  const setBlockBadLanguageEnabled = useUserStore((state) => state.setBlockBadLanguageEnabled);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const profile = useUserStore((state) => state.profile);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
@@ -98,22 +104,40 @@ export default function HotStoriesScreen() {
     }, [filters.age, filters.sort, refetch, refreshDownloads])
   );
 
-  const filteredCards = useMemo(() => filterHotStoryCards(cards, filters), [cards, filters]);
+  const languageFilteredCards = useMemo(() => {
+    if (!blockBadLanguageEnabled) {
+      return cards;
+    }
+
+    return cards.filter((card) => !card.containsSwearing);
+  }, [blockBadLanguageEnabled, cards]);
+  const filteredCards = useMemo(() => filterHotStoryCards(languageFilteredCards, filters), [languageFilteredCards, filters]);
   const hasFilteredPicks = filteredCards.length > 0;
+  const allHiddenByBadLanguageFilter = blockBadLanguageEnabled && cards.length > 0 && languageFilteredCards.length === 0;
   const availableSubreddits = useMemo(
     () =>
-      Array.from(new Set(cards.map((card) => card.subreddit.trim()).filter((value) => value.length > 0))).sort((left, right) =>
-        left.localeCompare(right)
+      Array.from(new Set(languageFilteredCards.map((card) => card.subreddit.trim()).filter((value) => value.length > 0))).sort(
+        (left, right) => left.localeCompare(right)
       ),
-    [cards]
+    [languageFilteredCards]
   );
   const availableVoices = useMemo(
     () =>
       Array.from(
-        new Set(cards.map((card) => (card.voiceId ?? "Unknown").trim()).filter((value) => value.length > 0))
+        new Set(languageFilteredCards.map((card) => (card.voiceId ?? "Unknown").trim()).filter((value) => value.length > 0))
       ).sort((left, right) => left.localeCompare(right)),
-    [cards]
+    [languageFilteredCards]
   );
+
+  useEffect(() => {
+    const swearingCardCount = cards.reduce((count, card) => count + (card.containsSwearing ? 1 : 0), 0);
+    logger.info("hot-stories.bad-language-filter.evaluated", {
+      enabled: blockBadLanguageEnabled,
+      totalCards: cards.length,
+      swearingCardCount,
+      visibleCards: languageFilteredCards.length,
+    });
+  }, [blockBadLanguageEnabled, cards, languageFilteredCards.length]);
 
   const updateFilter = useCallback(
     <TKey extends keyof HotStoriesFilterState>(key: TKey, value: HotStoriesFilterState[TKey]) => {
@@ -146,6 +170,12 @@ export default function HotStoriesScreen() {
     const normalizedQuery = searchQueryDraft.trim();
     const normalizedSubreddit = searchSubredditDraft.trim();
     const nextSubreddit = normalizedSubreddit.length > 0 ? normalizedSubreddit : "all";
+    logger.debug("search.apply.started", {
+      queryLength: normalizedQuery.length,
+      subreddit: nextSubreddit,
+      sort: filters.sort,
+      age: filters.age,
+    });
 
     setIsApplyingSearch(true);
     setFilters((current) => ({
@@ -159,10 +189,43 @@ export default function HotStoriesScreen() {
         sort: filters.sort,
         window: filters.age,
       });
+      logger.debug("search.apply.succeeded", {
+        queryLength: normalizedQuery.length,
+        subreddit: nextSubreddit,
+        sort: filters.sort,
+        age: filters.age,
+      });
+    } catch (error: unknown) {
+      logger.error("search.apply.failed", error, {
+        queryLength: normalizedQuery.length,
+        subreddit: nextSubreddit,
+        sort: filters.sort,
+        age: filters.age,
+      });
     } finally {
       setIsApplyingSearch(false);
     }
   }, [filters.age, filters.sort, refetch, searchQueryDraft, searchSubredditDraft]);
+
+  const handleBadLanguageToggle = useCallback(() => {
+    const nextValue = !blockBadLanguageEnabled;
+    logger.info("hot-stories.bad-language-filter.toggled", {
+      from: blockBadLanguageEnabled,
+      to: nextValue,
+    });
+    setBlockBadLanguageEnabled(nextValue);
+  }, [blockBadLanguageEnabled, setBlockBadLanguageEnabled]);
+
+  const handleBadLanguageSwitchChange = useCallback(
+    (nextValue: boolean) => {
+      logger.info("hot-stories.bad-language-filter.switched", {
+        from: blockBadLanguageEnabled,
+        to: nextValue,
+      });
+      setBlockBadLanguageEnabled(nextValue);
+    },
+    [blockBadLanguageEnabled, setBlockBadLanguageEnabled]
+  );
 
   const handleAccountPress = useCallback(() => {
     router.push(accountRoute);
@@ -361,7 +424,37 @@ export default function HotStoriesScreen() {
           }}
           disabled={isApplyingSearch}
         >
-          <Text style={styles.searchButtonText}>{isApplyingSearch ? "Searching…" : "Search"}</Text>
+          <View style={styles.searchButtonContent}>
+            {isApplyingSearch ? (
+              <ActivityIndicator
+                testID={SEARCH_BUTTON_LOADING_INDICATOR_TEST_ID}
+                size="small"
+                color="#000000"
+                style={styles.searchButtonSpinner}
+              />
+            ) : null}
+            <Text style={styles.searchButtonText}>{isApplyingSearch ? "Searching…" : "Search"}</Text>
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: blockBadLanguageEnabled }}
+          style={[styles.badLanguageToggleRow, blockBadLanguageEnabled ? styles.badLanguageToggleRowActive : null]}
+          onPress={handleBadLanguageToggle}
+        >
+          <View style={styles.badLanguageToggleTextWrap}>
+            <Text style={styles.badLanguageToggleTitle}>Block bad language</Text>
+            <Text style={styles.badLanguageToggleSubtitle}>
+              Hide stories flagged for swearing in the ranked feed.
+            </Text>
+          </View>
+          <Switch
+            value={blockBadLanguageEnabled}
+            onValueChange={handleBadLanguageSwitchChange}
+            trackColor={{ false: palette.border, true: palette.accent }}
+            thumbColor={blockBadLanguageEnabled ? "#000000" : "#f4f3f4"}
+          />
         </Pressable>
         
         <View style={styles.compactFilterRow}>
@@ -458,9 +551,27 @@ export default function HotStoriesScreen() {
       </View>
 
       {status === "loading" && !hasPicks ? (
-        <View style={ui.card}>
-          <ActivityIndicator size="small" color={palette.accent} />
-          <Text style={ui.bodyText}>Loading hot stories...</Text>
+        <View style={styles.loadingSkeletonSection} testID="hot-stories-loading-skeleton">
+          <View style={styles.loadingSkeletonHeader}>
+            <ActivityIndicator size="small" color={palette.accent} />
+            <Text style={ui.bodyText}>Loading hot stories...</Text>
+          </View>
+          {Array.from({ length: HOT_STORIES_SKELETON_CARD_COUNT }, (_, index) => (
+            <View
+              key={`hot-stories-skeleton-${index + 1}`}
+              style={styles.loadingSkeletonCard}
+              testID={`hot-story-skeleton-${index + 1}`}
+            >
+              <View style={styles.loadingSkeletonTopRow}>
+                <View style={styles.loadingSkeletonIcon} />
+                <View style={styles.loadingSkeletonTitleColumn}>
+                  <View style={[styles.loadingSkeletonLine, styles.loadingSkeletonTitleLine]} />
+                  <View style={[styles.loadingSkeletonLine, styles.loadingSkeletonMetaLine]} />
+                </View>
+              </View>
+              <View style={[styles.loadingSkeletonLine, styles.loadingSkeletonStatsLine]} />
+            </View>
+          ))}
         </View>
       ) : null}
 
@@ -556,12 +667,20 @@ export default function HotStoriesScreen() {
       {status === "empty" || (hasPicks && !hasFilteredPicks) ? (
         <View style={ui.placeholderCard}>
           <View style={ui.placeholderHeader}>
-            <Text style={ui.placeholderTitle}>{status === "empty" ? "No hot stories yet" : "No stories match filters"}</Text>
+            <Text style={ui.placeholderTitle}>
+              {status === "empty"
+                ? "No hot stories yet"
+                : allHiddenByBadLanguageFilter
+                  ? "Stories hidden by language filter"
+                  : "No stories match filters"}
+            </Text>
           </View>
           <Text style={ui.bodyText}>
             {status === "empty"
               ? "No episodes are currently available in the ranked feed. Check back after more stories are generated."
-              : "Try clearing filters or broadening your search query to discover more stories."}
+              : allHiddenByBadLanguageFilter
+                ? "All current stories are flagged for swearing. Turn off “Block bad language” to view them."
+                : "Try clearing filters or broadening your search query to discover more stories."}
           </Text>
         </View>
       ) : null}
@@ -692,6 +811,43 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 13,
       fontWeight: "800",
       textTransform: "uppercase",
+    },
+    searchButtonContent: {
+      alignItems: "center",
+      flexDirection: "row",
+      justifyContent: "center",
+    },
+    searchButtonSpinner: {
+      marginRight: spacing.xs,
+    },
+    badLanguageToggleRow: {
+      alignItems: "center",
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 12,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginBottom: spacing.md,
+      paddingHorizontal: spacing.sm,
+      paddingVertical: spacing.sm,
+    },
+    badLanguageToggleRowActive: {
+      borderColor: palette.accent,
+    },
+    badLanguageToggleTextWrap: {
+      flex: 1,
+      marginRight: spacing.sm,
+    },
+    badLanguageToggleTitle: {
+      color: palette.textPrimary,
+      fontSize: 13,
+      fontWeight: "700",
+    },
+    badLanguageToggleSubtitle: {
+      color: palette.textMuted,
+      fontSize: 12,
+      marginTop: spacing.xxs,
     },
     compactFilterRow: {
       alignItems: "center",
@@ -829,6 +985,57 @@ const createStyles = (palette: AppPalette) =>
       color: palette.accent,
       fontSize: 13,
       fontWeight: "600",
+    },
+    loadingSkeletonSection: {
+      gap: spacing.sm,
+      marginBottom: spacing.lg,
+    },
+    loadingSkeletonHeader: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+      justifyContent: "center",
+    },
+    loadingSkeletonCard: {
+      backgroundColor: palette.surface,
+      borderColor: palette.border,
+      borderRadius: 24,
+      borderWidth: 1,
+      gap: spacing.md,
+      paddingHorizontal: spacing.lg,
+      paddingVertical: spacing.md,
+    },
+    loadingSkeletonTopRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      gap: spacing.sm,
+    },
+    loadingSkeletonIcon: {
+      backgroundColor: palette.surfaceElevated,
+      borderRadius: 20,
+      height: 40,
+      width: 40,
+    },
+    loadingSkeletonTitleColumn: {
+      flex: 1,
+      gap: spacing.xs,
+    },
+    loadingSkeletonLine: {
+      backgroundColor: palette.surfaceElevated,
+      borderRadius: 999,
+      minHeight: 10,
+    },
+    loadingSkeletonTitleLine: {
+      minHeight: 16,
+      width: "78%",
+    },
+    loadingSkeletonMetaLine: {
+      minHeight: 12,
+      width: "48%",
+    },
+    loadingSkeletonStatsLine: {
+      minHeight: 12,
+      width: "58%",
     },
     pickCard: {
       backgroundColor: palette.surface,

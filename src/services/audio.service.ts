@@ -199,6 +199,8 @@ export function mapEpisodeRow(row: EpisodeRow): Episode {
     generationModel: row.generation_model,
     generationPromptVersion: row.generation_prompt_version,
     createdAt: row.created_at,
+    containsSwearing: row.contains_swearing,
+    sourceIsNsfw: row.contains_nsfw,
   };
 }
 
@@ -866,6 +868,15 @@ export class AudioService implements IAudioService {
   }
 
   async getHotStories(request?: HotStoriesRequest): Promise<ApiResult<HotStoriesResponse>> {
+    const startedAt = Date.now();
+    const requestSummary = {
+      sort: request?.sort ?? "popular",
+      window: request?.window ?? "all",
+      limit: request?.limit ?? null,
+      requestId: request?.requestId ?? null,
+    };
+    audioServiceLogger.debug("hot-stories.fetch.start", requestSummary);
+
     const { data, error } = request
       ? await invokeEdgeFunction<HotStoriesResponse>("hot-stories-current", {
           body: request,
@@ -873,13 +884,24 @@ export class AudioService implements IAudioService {
       : await invokeEdgeFunction<HotStoriesResponse>("hot-stories-current");
 
     if (error) {
+      const mappedError = await mapFunctionError(error);
+      audioServiceLogger.warn("hot-stories.fetch.failed", {
+        ...requestSummary,
+        elapsedMs: Date.now() - startedAt,
+        status: mappedError.status,
+        title: mappedError.title,
+      });
       return {
         data: null,
-        error: await mapFunctionError(error),
+        error: mappedError,
       };
     }
 
     if (!data) {
+      audioServiceLogger.error("hot-stories.fetch.failed.empty-response", new Error("Empty hot-stories payload"), {
+        ...requestSummary,
+        elapsedMs: Date.now() - startedAt,
+      });
       return {
         data: null,
         error: mapProblem(
@@ -890,6 +912,12 @@ export class AudioService implements IAudioService {
         ),
       };
     }
+
+    audioServiceLogger.info("hot-stories.fetch.success", {
+      ...requestSummary,
+      elapsedMs: Date.now() - startedAt,
+      totalStories: data.totalStories,
+    });
 
     return { data, error: null };
   }

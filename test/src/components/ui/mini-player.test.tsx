@@ -145,9 +145,11 @@ describe("MiniPlayer", () => {
     render(<MiniPlayer bottomInset={24} />);
 
     const overlay = screen.getByTestId("mini-player-overlay");
-    const flattenedStyle = StyleSheet.flatten(overlay.props.style) as { bottom?: number };
+    const flattenedStyle = StyleSheet.flatten(overlay.props.style) as { bottom?: number; elevation?: number; zIndex?: number };
 
     expect(flattenedStyle.bottom).toBe(73);
+    expect(flattenedStyle.zIndex).toBe(30);
+    expect(flattenedStyle.elevation).toBe(30);
   });
 
   it("renders a pause icon when playback is active", () => {

@@ -5,6 +5,7 @@ import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch }
 import { useAppStore } from "@/src/store";
 import type { HotStoriesRequest, HotStoriesResponse, HotStoryItem, ProblemDetails, ToggleEpisodeLikeResponse, VoiceId } from "@/src/types";
 import { coerceSubredditLabel } from "@/src/utils/reddit-normalization";
+import { createClientLogger } from "@/src/utils/client-logger";
 export { deriveHotStoriesFacetOptions, filterHotStoryCards } from "@/src/features/hot-stories/filters";
 export type {
   HotStoriesAgeFilter,
@@ -39,6 +40,7 @@ export interface HotStoryCardModel {
   redditUrl: string | null;
   sourceAuthor: string | null;
   sourcePostId: string | null;
+  containsSwearing: boolean;
   iconUrl: string | null;
   audioUrl: string | null | undefined;
   generationMode: "narration" | "podcast";
@@ -83,6 +85,7 @@ const HOT_STORIES_AUTH_WAIT_JITTER_MS = 80;
 const HOT_STORIES_AUTH_WAIT_TIMEOUT_MS = 5000;
 const HOT_STORIES_AUTH_RETRY_ATTEMPTS = 1;
 const hotStoriesCache = new Map<string, HotStoriesCacheEntry>();
+const hotStoriesLogger = createClientLogger("hot-stories-feed");
 
 interface LikeStateSnapshot {
   likedByMe: boolean;
@@ -219,6 +222,7 @@ function mapHotStoryCards(
       redditUrl: pick.redditUrl,
       sourceAuthor: pick.sourceAuthor,
       sourcePostId: pick.sourcePostId,
+      containsSwearing: Boolean(pick.containsSwearing),
       iconUrl: iconMap.get(normalizedSubreddit.toLowerCase()) ?? null,
       audioUrl: pick.audioUrl,
       generationMode: pick.generationMode,
@@ -226,6 +230,20 @@ function mapHotStoryCards(
       podcastGuestVoiceId: pick.podcastGuestVoiceId,
     };
   });
+}
+
+function readCachedSubredditIconUrl(subreddit: string): string | null {
+  const cacheReader = (
+    subredditIconService as Partial<{
+      getCachedIconUrl: (value: string) => string | null;
+    }>
+  ).getCachedIconUrl;
+
+  if (typeof cacheReader !== "function") {
+    return null;
+  }
+
+  return cacheReader(subreddit);
 }
 
 function applyLikeState(
@@ -304,7 +322,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
   });
 
   const isMountedRef = useRef(true);
-  const inFlightRef = useRef<Promise<void> | null>(null);
+  const inFlightByRequestKeyRef = useRef(new Map<string, Promise<void>>());
   const requestSequenceRef = useRef(0);
   const activeRequestRef = useRef<HotStoriesRequest | undefined>(undefined);
 
@@ -364,26 +382,17 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       }
 
       const resolvedRequest = request ?? activeRequestRef.current;
+      const requestKey = toRequestKey(resolvedRequest);
       const nowMs = Date.now();
       const isAutoReason = reason === "mount" || reason === "focus";
-      if (isAutoReason && bootstrapStatus !== "ready") {
-        const readyForFetch = await waitForBootstrapReady();
-        if (!readyForFetch) {
-          return;
-        }
-      }
-      if (isAutoReason && shouldSkipHotStoriesAutoRefetch(state.lastSuccessfulFetchAt, nowMs)) {
-        return;
-      }
-      if (isAutoReason) {
-        const authSessionReady = await waitForAuthSessionReady();
-        if (!authSessionReady) {
-          await delay(createAuthWaitDelayMs());
-        }
-      }
-
       const cachedEntry = readFreshCacheEntry(resolvedRequest, nowMs);
       if (cachedEntry && reason !== "retry") {
+        hotStoriesLogger.debug("hot-stories.fetch.cache-hit", {
+          reason,
+          requestKey,
+          cachedAgeMs: Math.max(nowMs - cachedEntry.cachedAtMs, 0),
+        });
+
         if (isMountedRef.current) {
           setState({
             status: cachedEntry.cards.length > 0 ? "success" : "empty",
@@ -397,13 +406,57 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         return;
       }
 
-      if (inFlightRef.current) {
-        await inFlightRef.current;
+      hotStoriesLogger.debug("hot-stories.fetch.start", {
+        reason,
+        requestKey,
+        isAutoReason,
+        bootstrapStatus,
+      });
+
+      if (isAutoReason && bootstrapStatus !== "ready") {
+        const readyForFetch = await waitForBootstrapReady();
+        if (!readyForFetch) {
+          hotStoriesLogger.warn("hot-stories.fetch.skipped.bootstrap-not-ready", {
+            reason,
+            requestKey,
+            bootstrapStatus: useAppStore.getState().bootstrapStatus,
+          });
+          return;
+        }
+      }
+      if (isAutoReason && shouldSkipHotStoriesAutoRefetch(state.lastSuccessfulFetchAt, nowMs)) {
+        hotStoriesLogger.debug("hot-stories.fetch.skipped.cooldown", {
+          reason,
+          requestKey,
+          lastSuccessfulFetchAt: state.lastSuccessfulFetchAt,
+          cooldownMs: HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS,
+        });
+        return;
+      }
+      if (isAutoReason) {
+        const authSessionReady = await waitForAuthSessionReady();
+        if (!authSessionReady) {
+          hotStoriesLogger.warn("hot-stories.fetch.auth-session-delay", {
+            reason,
+            requestKey,
+          });
+          await delay(createAuthWaitDelayMs());
+        }
+      }
+
+      const inFlightForRequest = inFlightByRequestKeyRef.current.get(requestKey);
+      if (inFlightForRequest) {
+        hotStoriesLogger.debug("hot-stories.fetch.join-inflight", {
+          reason,
+          requestKey,
+        });
+        await inFlightForRequest;
         return;
       }
 
       const requestSequence = requestSequenceRef.current + 1;
       requestSequenceRef.current = requestSequence;
+      const fetchStartedAtMs = Date.now();
 
       const fetchPromise = (async () => {
         if (isMountedRef.current) {
@@ -429,10 +482,21 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
           }
         }
         if (!isMountedRef.current || requestSequence !== requestSequenceRef.current) {
+          hotStoriesLogger.debug("hot-stories.fetch.discarded.stale-result", {
+            reason,
+            requestKey,
+          });
           return;
         }
 
         if (result.error) {
+          hotStoriesLogger.warn("hot-stories.fetch.failed", {
+            reason,
+            requestKey,
+            elapsedMs: Date.now() - fetchStartedAtMs,
+            status: result.error.status,
+            title: result.error.title,
+          });
           setState((current) => ({
             ...current,
             status: current.cards.length > 0 ? "success" : "error",
@@ -444,18 +508,17 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
 
         const dedupedPicks = dedupeHotStoryItems(result.data.picks);
         const uniqueSubreddits = [...new Set(dedupedPicks.map((pick) => normalizeSubreddit(pick.subreddit).toLowerCase()))];
-
-        const iconPairs = await Promise.all(
-          uniqueSubreddits.map(
-            async (subreddit) => [subreddit, await subredditIconService.getIconUrl(subreddit)] as const
-          )
-        );
-
-        if (!isMountedRef.current || requestSequence !== requestSequenceRef.current) {
-          return;
+        const cachedIconMap = new Map<string, string>();
+        const missingSubreddits: string[] = [];
+        for (const subreddit of uniqueSubreddits) {
+          const cachedIconUrl = readCachedSubredditIconUrl(subreddit);
+          if (cachedIconUrl) {
+            cachedIconMap.set(subreddit, cachedIconUrl);
+            continue;
+          }
+          missingSubreddits.push(subreddit);
         }
 
-        const iconMap = new Map<string, string>(iconPairs);
         const normalizedFeed: HotStoriesResponse = {
           fetchedAt: result.data.fetchedAt,
           totalStories: dedupedPicks.length,
@@ -466,7 +529,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         const nextState: HotStoriesInternalState = {
           status: dedupedPicks.length > 0 ? "success" : "empty",
           feed: normalizedFeed,
-          cards: mapHotStoryCards(dedupedPicks, iconMap),
+          cards: mapHotStoryCards(dedupedPicks, cachedIconMap),
           error: null,
           lastSuccessfulFetchAt,
           isFetching: false,
@@ -479,14 +542,109 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         });
 
         setState(nextState);
+
+        hotStoriesLogger.info("hot-stories.fetch.success", {
+          reason,
+          requestKey,
+          elapsedMs: Date.now() - fetchStartedAtMs,
+          picksCount: dedupedPicks.length,
+          swearingPicksCount: dedupedPicks.filter((pick) => Boolean(pick.containsSwearing)).length,
+          uniqueSubredditsCount: uniqueSubreddits.length,
+          cachedIconCount: cachedIconMap.size,
+          missingIconCount: missingSubreddits.length,
+        });
+
+        if (missingSubreddits.length === 0) {
+          return;
+        }
+
+        hotStoriesLogger.debug("hot-stories.icons.hydration.start", {
+          reason,
+          requestKey,
+          missingIconCount: missingSubreddits.length,
+        });
+
+        void Promise.all(
+          missingSubreddits.map(
+            async (subreddit) => [subreddit, await subredditIconService.getIconUrl(subreddit)] as const
+          )
+        )
+          .then((iconPairs) => {
+            if (!isMountedRef.current || requestSequence !== requestSequenceRef.current) {
+              return;
+            }
+
+            const hydratedIconMap = new Map<string, string>(cachedIconMap);
+            let hydratedCount = 0;
+            for (const [subreddit, iconUrl] of iconPairs) {
+              if (hydratedIconMap.get(subreddit) === iconUrl) {
+                continue;
+              }
+              hydratedIconMap.set(subreddit, iconUrl);
+              hydratedCount += 1;
+            }
+
+            if (hydratedCount === 0) {
+              return;
+            }
+
+            setState((current) => {
+              if (current.lastSuccessfulFetchAt !== lastSuccessfulFetchAt) {
+                return current;
+              }
+
+              let cardsChanged = false;
+              const hydratedCards = current.cards.map((card) => {
+                const normalizedSubreddit = normalizeSubreddit(card.subreddit).toLowerCase();
+                const iconUrl = hydratedIconMap.get(normalizedSubreddit) ?? null;
+                if (card.iconUrl === iconUrl) {
+                  return card;
+                }
+
+                cardsChanged = true;
+                return {
+                  ...card,
+                  iconUrl,
+                };
+              });
+
+              if (!cardsChanged) {
+                return current;
+              }
+
+              writeCacheEntry(resolvedRequest, {
+                feed: current.feed ?? normalizedFeed,
+                cards: hydratedCards,
+                lastSuccessfulFetchAt: current.lastSuccessfulFetchAt ?? lastSuccessfulFetchAt,
+              });
+
+              return {
+                ...current,
+                cards: hydratedCards,
+              };
+            });
+
+            hotStoriesLogger.debug("hot-stories.icons.hydration.success", {
+              reason,
+              requestKey,
+              hydratedCount,
+            });
+          })
+          .catch((error: unknown) => {
+            hotStoriesLogger.warn("hot-stories.icons.hydration.failed", {
+              reason,
+              requestKey,
+              errorMessage: error instanceof Error ? error.message : "Unknown icon hydration failure",
+            });
+          });
       })();
 
-      inFlightRef.current = fetchPromise;
+      inFlightByRequestKeyRef.current.set(requestKey, fetchPromise);
       try {
         await fetchPromise;
       } finally {
-        if (inFlightRef.current === fetchPromise) {
-          inFlightRef.current = null;
+        if (inFlightByRequestKeyRef.current.get(requestKey) === fetchPromise) {
+          inFlightByRequestKeyRef.current.delete(requestKey);
         }
       }
     },

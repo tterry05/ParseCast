@@ -65,13 +65,24 @@ jest.mock("expo-router", () => ({
   useFocusEffect: (callback: () => void | (() => void)) => mockUseFocusEffect(callback),
 }));
 
-type PreviewUserState = Pick<AppStore, "voicePreference" | "isAnonymous" | "setVoicePreference" | "safetyToggles">;
+interface ExpoRouterMockModule {
+  router: {
+    push: jest.Mock;
+  };
+}
+
+type PreviewUserState = Pick<
+  AppStore,
+  "voicePreference" | "isAnonymous" | "setVoicePreference" | "safetyToggles" | "blockBadLanguageEnabled" | "setBlockBadLanguageEnabled"
+>;
 type PreviewAudioState = Pick<AppStore, "playbackSpeed" | "setPlaybackSpeed">;
 
 const basePreviewState: PreviewUserState = {
   voicePreference: "Puck",
   isAnonymous: false,
   setVoicePreference: jest.fn(),
+  blockBadLanguageEnabled: false,
+  setBlockBadLanguageEnabled: jest.fn(),
   safetyToggles: {
     hotStoriesEnabled: true,
     accountTabEnabled: true,
@@ -91,6 +102,8 @@ const baseAudioState: PreviewAudioState = {
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockClearLocalCache = downloadCacheService.clearLocalCache as jest.MockedFunction<typeof downloadCacheService.clearLocalCache>;
+const { router: mockRouter } = jest.requireMock("expo-router") as ExpoRouterMockModule;
+const mockRouterPush = mockRouter.push;
 const PREVIEW_LOADING_VISIBILITY_DELAY_MS = 160;
 
 function mockUserStore(overrides?: Partial<PreviewUserState>): void {
@@ -293,5 +306,27 @@ describe("Settings voice preview playback state", () => {
     expect(alertSpy).toHaveBeenLastCalledWith("Clear downloads failed", "Disk unavailable");
 
     alertSpy.mockRestore();
+  });
+
+  it("opens the report issue modal from settings", () => {
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByText("Report an Issue"));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/report-issue?source=settings");
+  });
+
+  it("updates block bad language preference from settings", () => {
+    const setBlockBadLanguageEnabled = jest.fn();
+    mockUserStore({
+      blockBadLanguageEnabled: false,
+      setBlockBadLanguageEnabled,
+    });
+
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByText("Block bad language"));
+
+    expect(setBlockBadLanguageEnabled).toHaveBeenCalledWith(true);
   });
 });

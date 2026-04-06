@@ -99,7 +99,34 @@ function mergeProfileWithQuota(profile: ProfileRow, quota: UserQuotaRow | null):
   };
 }
 
-function parseDeleteAccountResponse(payload: unknown): { deleted: true } | null {
+type DeleteOperationMode = "account" | "data";
+
+interface DeleteOperationResponse {
+  deleted: true;
+  mode: DeleteOperationMode | null;
+}
+
+function normalizeDeleteOperationMode(value: unknown): DeleteOperationMode | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalized = value.trim().toLowerCase();
+  if (normalized === "account") {
+    return "account";
+  }
+
+  if (normalized === "data") {
+    return "data";
+  }
+
+  return null;
+}
+
+function parseDeleteOperationResponse(
+  payload: unknown,
+  expectedMode: DeleteOperationMode
+): DeleteOperationResponse | null {
   if (!payload || typeof payload !== "object") {
     return null;
   }
@@ -109,7 +136,19 @@ function parseDeleteAccountResponse(payload: unknown): { deleted: true } | null 
     return null;
   }
 
-  return { deleted: true };
+  const resolvedMode = normalizeDeleteOperationMode(record.mode);
+  if (resolvedMode && resolvedMode !== expectedMode) {
+    return null;
+  }
+
+  if (!resolvedMode && expectedMode === "data") {
+    return null;
+  }
+
+  return {
+    deleted: true,
+    mode: resolvedMode,
+  };
 }
 
 export interface IProfileService {
@@ -122,6 +161,7 @@ export interface IProfileService {
   verifyEmailCode(email: string, code: string, captchaToken?: string): Promise<UserProfile>;
   resendSignUpCode(email: string, captchaToken?: string): Promise<void>;
   deleteAccount(): Promise<void>;
+  deleteData(): Promise<void>;
   signOut(): Promise<void>;
 }
 
@@ -156,6 +196,7 @@ const DEFAULT_SESSION_REPAIR_ATTEMPTS = 3;
 const SESSION_REPAIR_RETRY_DELAY_MS = 250;
 const FORCED_REAUTH_GUIDANCE_MESSAGE =
   "We couldn't safely restore your previous account session. Please sign in again to continue syncing your library.";
+const DUPLICATE_EMAIL_SIGN_UP_MESSAGE = "An account already exists for this email. Try Sign In instead.";
 const PROFILE_SERVICE_LOG_PREFIX = "[ProfileService]";
 
 const BOOTSTRAP_USER_SAFE_MESSAGES = {
@@ -244,6 +285,23 @@ function isCaptchaRelatedError(message: string): boolean {
     normalized.includes("challenge expired") ||
     normalized.includes("challenge required") ||
     normalized.includes("challenge has expired")
+  );
+}
+
+function isDuplicateEmailSignUpResponse(user: User, session: unknown): boolean {
+  if (session) {
+    return false;
+  }
+
+  return Array.isArray(user.identities) && user.identities.length === 0;
+}
+
+function isUserQuotaAccessDeniedError(error: { code?: string | null; message: string }): boolean {
+  const normalizedMessage = error.message.trim().toLowerCase();
+  return (
+    error.code === "42501" ||
+    normalizedMessage.includes("permission denied for table user_quotas") ||
+    (normalizedMessage.includes("row-level security") && normalizedMessage.includes("user_quotas"))
   );
 }
 
@@ -781,6 +839,18 @@ export class ProfileService implements IProfileService {
       throw new Error(signUpFailureMessage);
     }
 
+    if (isDuplicateEmailSignUpResponse(data.user, data.session)) {
+      const identitiesCount = Array.isArray(data.user.identities) ? data.user.identities.length : 0;
+      logProfileService("warn", "signUpWithEmail.request.duplicateEmail", {
+        userId: data.user.id,
+        emailDomain: emailDomain ?? "unknown",
+        hasCaptchaToken: hasResolvedCaptchaToken,
+        captchaTokenStatus,
+        identitiesCount,
+      });
+      throw new Error(DUPLICATE_EMAIL_SIGN_UP_MESSAGE);
+    }
+
     if (!data.session) {
       logProfileService("warn", "signUpWithEmail.request.emailConfirmationRequired", {
         userId: data.user.id,
@@ -939,18 +1009,71 @@ export class ProfileService implements IProfileService {
   }
 
   async deleteAccount(): Promise<void> {
-    const { data, error } = await invokeEdgeFunction<{ deleted?: unknown }>("delete-account", {
-      body: {},
+    logProfileService("info", "deleteAccount.request.start", {
+      mode: "account",
+    });
+
+    const { data, error } = await invokeEdgeFunction<{ deleted?: unknown; mode?: unknown }>("delete-account", {
+      body: {
+        mode: "account",
+      },
     });
     if (error) {
       const mappedError = await mapFunctionError(error);
+      logProfileService("error", "deleteAccount.request.failure", {
+        mode: "account",
+        errorMessage: mappedError.detail ?? mappedError.title,
+        errorType: mappedError.type,
+        status: mappedError.status,
+      });
       throw new Error(mappedError.detail ?? mappedError.title);
     }
 
-    const normalizedResponse = parseDeleteAccountResponse(data);
+    const normalizedResponse = parseDeleteOperationResponse(data, "account");
     if (!normalizedResponse) {
+      logProfileService("error", "deleteAccount.request.invalidResponse", {
+        mode: "account",
+      });
       throw new Error("Account deletion failed. Please try again.");
     }
+
+    logProfileService("info", "deleteAccount.request.success", {
+      mode: normalizedResponse.mode ?? "account",
+    });
+  }
+
+  async deleteData(): Promise<void> {
+    logProfileService("info", "deleteData.request.start", {
+      mode: "data",
+    });
+
+    const { data, error } = await invokeEdgeFunction<{ deleted?: unknown; mode?: unknown }>("delete-account", {
+      body: {
+        mode: "data",
+      },
+    });
+    if (error) {
+      const mappedError = await mapFunctionError(error);
+      logProfileService("error", "deleteData.request.failure", {
+        mode: "data",
+        errorMessage: mappedError.detail ?? mappedError.title,
+        errorType: mappedError.type,
+        status: mappedError.status,
+      });
+      throw new Error(mappedError.detail ?? mappedError.title);
+    }
+
+    const normalizedResponse = parseDeleteOperationResponse(data, "data");
+    if (!normalizedResponse) {
+      logProfileService("error", "deleteData.request.invalidResponse", {
+        mode: "data",
+      });
+      throw new Error("Data deletion failed. Please try again.");
+    }
+
+    logProfileService("info", "deleteData.request.success", {
+      mode: normalizedResponse.mode ?? "data",
+    });
   }
 
   private async bootstrapAnonymousSession(captchaToken?: string): Promise<{ profile: UserProfile }> {
@@ -1137,6 +1260,7 @@ export class ProfileService implements IProfileService {
   }
 
   private async mergeWithUserQuota(userId: string, profile: ProfileRow): Promise<ProfileRow> {
+    let upsertPermissionDenied = false;
     const { error: quotaUpsertError } = await supabase.from("user_quotas").upsert(
       {
         user_id: userId,
@@ -1148,11 +1272,20 @@ export class ProfileService implements IProfileService {
     );
 
     if (quotaUpsertError) {
-      logProfileService("warn", "ensureProfile.userQuota.upsert.failed", {
-        userId,
-        errorMessage: quotaUpsertError.message,
-      });
-      throw new Error(quotaUpsertError.message);
+      if (isUserQuotaAccessDeniedError(quotaUpsertError)) {
+        upsertPermissionDenied = true;
+        logProfileService("warn", "ensureProfile.userQuota.upsert.permissionDenied", {
+          userId,
+          errorCode: quotaUpsertError.code ?? null,
+          errorMessage: quotaUpsertError.message,
+        });
+      } else {
+        logProfileService("warn", "ensureProfile.userQuota.upsert.failed", {
+          userId,
+          errorMessage: quotaUpsertError.message,
+        });
+        throw new Error(quotaUpsertError.message);
+      }
     }
 
     const { data: quota, error: quotaError } = await supabase
@@ -1165,11 +1298,37 @@ export class ProfileService implements IProfileService {
       .maybeSingle<UserQuotaRow>();
 
     if (quotaError) {
+      if (isUserQuotaAccessDeniedError(quotaError)) {
+        logProfileService("warn", "ensureProfile.userQuota.query.permissionDenied", {
+          userId,
+          errorCode: quotaError.code ?? null,
+          errorMessage: quotaError.message,
+          upsertPermissionDenied,
+        });
+        logProfileService("info", "ensureProfile.userQuota.fallback.profileOnly", {
+          userId,
+          reason: upsertPermissionDenied ? "upsert-and-query-permission-denied" : "query-permission-denied",
+        });
+        return profile;
+      }
       logProfileService("warn", "ensureProfile.userQuota.query.failed", {
         userId,
         errorMessage: quotaError.message,
       });
       throw new Error(quotaError.message);
+    }
+
+    if (upsertPermissionDenied) {
+      if (quota) {
+        logProfileService("info", "ensureProfile.userQuota.query.recoveredAfterUpsertPermissionDenied", {
+          userId,
+        });
+      } else {
+        logProfileService("info", "ensureProfile.userQuota.fallback.profileOnly", {
+          userId,
+          reason: "quota-row-missing-after-upsert-permission-denied",
+        });
+      }
     }
 
     return mergeProfileWithQuota(profile, quota ?? null);

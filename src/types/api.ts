@@ -311,6 +311,7 @@ export interface HotStoryItem {
   redditUrlHash: string | null;
   sourcePostId: string | null;
   sourceAuthor: string | null;
+  containsSwearing?: boolean;
   generationMode: GenerationMode;
   podcastHostVoiceId: VoiceId | null;
   podcastGuestVoiceId: VoiceId | null;

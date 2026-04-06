@@ -147,6 +147,18 @@ describe("userSlice", () => {
     expect(secondMerge.sessionDiagnosticsEnabled).toBe(!initialToggles.sessionDiagnosticsEnabled);
   });
 
+  it("updates block bad language preference", () => {
+    const store = createTestStore();
+
+    expect(store.getState().blockBadLanguageEnabled).toBe(false);
+
+    store.getState().setBlockBadLanguageEnabled(true);
+    expect(store.getState().blockBadLanguageEnabled).toBe(true);
+
+    store.getState().setBlockBadLanguageEnabled(false);
+    expect(store.getState().blockBadLanguageEnabled).toBe(false);
+  });
+
   it("tracks auth diagnostics counters, guidance, and sign-out reasons", () => {
     const store = createTestStore();
 
@@ -218,5 +230,17 @@ describe("userSlice", () => {
     expect(adPolicy.prerollCounter).toBe(0);
     expect(adPolicy.prerollDailyCount).toBe(1);
     expect(adPolicy.prerollLastDayKey).toBe("2026-02-03");
+  });
+
+  it("tracks configured default voice metadata in the system slice", () => {
+    const store = createTestStore();
+
+    expect(store.getState().configuredDefaultVoiceId).toBe("Puck");
+    expect(store.getState().configuredDefaultVoiceIdRaw).toBeNull();
+
+    store.getState().setConfiguredDefaultVoice("Pulcherrima", "pulcherrima");
+
+    expect(store.getState().configuredDefaultVoiceId).toBe("Pulcherrima");
+    expect(store.getState().configuredDefaultVoiceIdRaw).toBe("pulcherrima");
   });
 });

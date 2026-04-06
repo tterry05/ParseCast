@@ -1,8 +1,8 @@
 import { useCallback, useEffect } from "react";
 
-import { readClientConfigToggles } from "@/src/config";
+import { readClientConfigToggles, readClientConfigVoiceDefaults } from "@/src/config";
 import { audioService, CaptchaService, ProfileService, isCaptchaInitializationFailureMessage } from "@/src/services";
-import { useUserStore } from "@/src/store";
+import { useSystemStore, useUserStore } from "@/src/store";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const profileService = new ProfileService();
@@ -110,6 +110,8 @@ export function useBootstrap(): BootstrapState {
   const recordSessionRefreshOutcome = useUserStore((state) => state.recordSessionRefreshOutcome);
   const setLastSignOutReason = useUserStore((state) => state.setLastSignOutReason);
   const setSafetyToggles = useUserStore((state) => state.setSafetyToggles);
+  const setVoicePreference = useUserStore((state) => state.setVoicePreference);
+  const setConfiguredDefaultVoice = useSystemStore((state) => state.setConfiguredDefaultVoice);
   const captchaEnabled = captchaService.isEnabled();
 
   useEffect(() => {
@@ -193,6 +195,7 @@ export function useBootstrap(): BootstrapState {
             configMap.set(entry.key, entry.value);
           }
           const toggles = readClientConfigToggles(configMap);
+          const voiceDefaults = readClientConfigVoiceDefaults(configMap);
 
           setSafetyToggles({
             hotStoriesEnabled: toggles.hotStoriesEnabled,
@@ -203,6 +206,20 @@ export function useBootstrap(): BootstrapState {
             readOnlyModeEnabled: toggles.readOnlyModeEnabled,
             adsEnabled: toggles.adsEnabled,
           });
+          setConfiguredDefaultVoice(voiceDefaults.defaultVoiceId, voiceDefaults.configuredDefaultVoiceIdRaw);
+          setVoicePreference(voiceDefaults.defaultVoiceId);
+
+          if (voiceDefaults.usedFallback) {
+            logger.warn("bootstrap.config.voice-default.fallback", {
+              configuredDefaultVoiceIdRaw: voiceDefaults.configuredDefaultVoiceIdRaw,
+              appliedDefaultVoiceId: voiceDefaults.defaultVoiceId,
+            });
+          } else {
+            logger.info("bootstrap.config.voice-default.applied", {
+              configuredDefaultVoiceIdRaw: voiceDefaults.configuredDefaultVoiceIdRaw,
+              appliedDefaultVoiceId: voiceDefaults.defaultVoiceId,
+            });
+          }
         } else {
           logger.warn("bootstrap.config.fetch.failed", {
             detail: configResult.error.detail,
@@ -249,9 +266,11 @@ export function useBootstrap(): BootstrapState {
     recordSessionRefreshOutcome,
     setAuthGuidance,
     setBootstrapStatus,
+    setConfiguredDefaultVoice,
     setSafetyToggles,
     setLastSignOutReason,
     setUserSession,
+    setVoicePreference,
   ]);
 
   useEffect(() => {

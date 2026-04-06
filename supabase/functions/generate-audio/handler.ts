@@ -23,8 +23,11 @@ import {
 } from "../_shared/gemini-models.ts";
 import {
   callGeminiAudio,
+  GeminiNsfwBlockedError,
   type GeminiSpeakerVoiceConfig,
+  type GeminiTranscriptSafetyAssessment,
 } from "../_shared/gemini.ts";
+import { refundConsumedEntitlement } from "../_shared/entitlement-refund.ts";
 import {
   GenerationEngine,
   GenerationEngineError,
@@ -202,6 +205,8 @@ interface EpisodeRecord {
   cache_hit_count: number;
   last_accessed_at: string;
   last_cache_hit_at: string | null;
+  contains_swearing?: boolean | null;
+  contains_nsfw?: boolean | null;
   created_at: string;
 }
 
@@ -438,6 +443,14 @@ function buildFallbackUsageQuotaSnapshot(): UsageQuotaSnapshot {
 
 function resolveRequiredCredits(_generationMode: "narration" | "podcast"): 1 | 2 {
   return 1;
+}
+
+function parseEntitlementSource(value: string): EntitlementSource | null {
+  if (value === "subscription_credit" || value === "trial" || value === "credit" || value === "rewarded_ad") {
+    return value;
+  }
+
+  return null;
 }
 
 function toEntitlementProblemReason(reason: EntitlementDenyReason): EntitlementProblemReason {
@@ -1522,6 +1535,10 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     "voice_generation_pro_only",
     false
   );
+  const nsfwAllowed = normalizeBoolean(
+    await getConfigValue<boolean>(authContext.serviceClient, "nsfw_allowed", false),
+    false
+  );
   const configuredGeminiTtsModel = await getConfigValue<string>(
     authContext.serviceClient,
     "gemini_tts_model",
@@ -1650,6 +1667,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     geminiTtsModel,
     voiceGenerationAllowedOnCacheHit,
     voiceGenerationProOnly,
+    nsfwAllowed,
     maxVoiceVariantsPerStory,
     premiumVoiceAllowlistCount: premiumVoiceAllowlist.length,
     storageHotBucket,
@@ -1949,6 +1967,10 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
   })();
 
   let generationStartedAt: number | null = null;
+  let transcriptSafetyAssessment: GeminiTranscriptSafetyAssessment = {
+    containsSwearing: false,
+    isNsfw: false,
+  };
 
   const generationEngine = new GenerationEngine<
     EpisodeRecord,
@@ -2080,7 +2102,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         });
       }
     },
-    generateAudio: async ({ input, selectedVoiceId, geminiApiKey }) => {
+    generateAudio: async ({ input, selectedVoiceId, geminiApiKey, entitlement }) => {
       generationStartedAt = performance.now();
       const effectiveVoiceId = input.generationMode === "podcast"
         ? input.podcastHostVoiceId ?? selectedVoiceId
@@ -2094,9 +2116,86 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
           input.geminiTtsModel,
           input.generationMode,
           input.speakerVoiceConfigs,
-          logger
+          logger,
+          undefined,
+          {
+            nsfwAllowed,
+            onTranscriptSafetyAssessed: (assessment) => {
+              transcriptSafetyAssessment = assessment;
+              logger.info("generation-safety-assessed", {
+                containsSwearing: assessment.containsSwearing,
+                isNsfw: assessment.isNsfw,
+                nsfwAllowed,
+              });
+            },
+          }
         );
       } catch (error) {
+        if (error instanceof GeminiNsfwBlockedError) {
+          transcriptSafetyAssessment = error.assessment;
+          const entitlementSource = parseEntitlementSource(entitlement.source);
+          if (!entitlementSource) {
+            logger.error("request-content-policy-refund-source-invalid", {
+              source: entitlement.source,
+              requiredCredits: entitlement.requiredCredits,
+              canonicalRequestId: input.canonicalRequestId,
+            });
+            throw new GenerateAudioResponseError(problem({
+              type: "urn:parsecast:problems:nsfw-refund-failed",
+              title: "NSFW content blocked",
+              status: 500,
+              detail: "This content was blocked by safety policy, but refund metadata was invalid.",
+              instance: `urn:parsecast:req:${requestId}`,
+            }));
+          }
+
+          let refundResult: Awaited<ReturnType<typeof refundConsumedEntitlement>>;
+          try {
+            refundResult = await refundConsumedEntitlement({
+              authContext,
+              canonicalRequestId: input.canonicalRequestId,
+              source: entitlementSource,
+              requiredCredits: entitlement.requiredCredits,
+              logger,
+            });
+          } catch (refundError) {
+            logger.error("request-content-policy-refund-failed", {
+              source: entitlementSource,
+              requiredCredits: entitlement.requiredCredits,
+              canonicalRequestId: input.canonicalRequestId,
+              error: errorToLog(refundError),
+            });
+            throw new GenerateAudioResponseError(problem({
+              type: "urn:parsecast:problems:nsfw-refund-failed",
+              title: "NSFW content blocked",
+              status: 500,
+              detail: "This content was blocked by safety policy, but the entitlement refund failed.",
+              instance: `urn:parsecast:req:${requestId}`,
+            }));
+          }
+
+          logger.warn("request-content-policy-blocked", {
+            source: entitlementSource,
+            requiredCredits: entitlement.requiredCredits,
+            canonicalRequestId: input.canonicalRequestId,
+            containsSwearing: error.assessment.containsSwearing,
+            isNsfw: error.assessment.isNsfw,
+            refundApplied: refundResult.refunded,
+            refundReason: refundResult.reason,
+          });
+          const detail = refundResult.refunded
+            ? "This request was blocked for NSFW content. Your credit was refunded."
+            : "This request was blocked for NSFW content. No additional credit was consumed.";
+          throw new GenerateAudioResponseError(problem({
+            type: "urn:parsecast:problems:nsfw-content-blocked",
+            title: "NSFW content blocked",
+            status: 422,
+            detail,
+            instance: `urn:parsecast:req:${requestId}`,
+            code: "nsfw-content-blocked",
+          }));
+        }
+
         const detail = error instanceof Error ? error.message : "Unknown Gemini error.";
         logger.error("request-gemini-failed", {
           detail,
@@ -2214,6 +2313,8 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         generation_model: generationModelId,
         generation_prompt_version: effectivePromptVersion,
         content_fingerprint: `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
+        contains_swearing: transcriptSafetyAssessment.containsSwearing,
+        contains_nsfw: transcriptSafetyAssessment.isNsfw,
         storage_tier: generationStorageTier,
         storage_bucket: generationStorageBucket,
         storage_path: storagePath,
@@ -2678,6 +2779,12 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
   }
 
   const generatedEpisode = engineResult.persistedEpisode.episode;
+  if (generatedEpisode.contains_swearing === undefined || generatedEpisode.contains_swearing === null) {
+    generatedEpisode.contains_swearing = transcriptSafetyAssessment.containsSwearing;
+  }
+  if (generatedEpisode.contains_nsfw === undefined || generatedEpisode.contains_nsfw === null) {
+    generatedEpisode.contains_nsfw = transcriptSafetyAssessment.isNsfw;
+  }
   const quotaCommit = engineResult.quotaCommit;
   const response = buildSuccessResponse({
     cache: quotaCommit.cacheResult,

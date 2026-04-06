@@ -41,7 +41,11 @@ interface GeminiModule {
     generationMode: "narration" | "podcast",
     speakerVoiceConfigs: GeminiSpeakerVoiceConfig[] | null,
     logger: LoggerLike,
-    fetchImpl?: typeof fetch
+    fetchImpl?: typeof fetch,
+    options?: {
+      nsfwAllowed?: boolean;
+      onTranscriptSafetyAssessed?: (assessment: { containsSwearing: boolean; isNsfw: boolean }) => void;
+    }
   ) => Promise<{ mimeType: string; bytes: Uint8Array }>;
   extractGeminiTextCandidate: (payload: {
     candidates?: Array<{
@@ -185,6 +189,21 @@ describe("supabase/functions/_shared/gemini", () => {
           candidates: [
             {
               content: {
+                parts: [{ text: '{"containsSwearing": false, "isNsfw": false}' }],
+              },
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }
+      ),
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
                 parts: [{ inlineData: { data: audioBase64, mimeType: "audio/wav" } }],
               },
             },
@@ -220,20 +239,24 @@ describe("supabase/functions/_shared/gemini", () => {
       fetchSpy
     );
 
-    expect(fetchSpy).toHaveBeenCalledTimes(2);
-    const [firstCall, secondCall] = fetchSpy.mock.calls;
-    if (!firstCall || !secondCall) {
-      throw new Error("Expected transcript and tts fetch calls.");
+    expect(fetchSpy).toHaveBeenCalledTimes(3);
+    const [firstCall, secondCall, thirdCall] = fetchSpy.mock.calls;
+    if (!firstCall || !secondCall || !thirdCall) {
+      throw new Error("Expected transcript, safety, and tts fetch calls.");
     }
 
     expect(String(firstCall[0])).toContain("models/gemini-3.1-flash-lite-preview:generateContent");
-    expect(String(secondCall[0])).toContain("models/gemini-2.5-flash-preview-tts:generateContent");
+    expect(String(secondCall[0])).toContain("models/gemini-3.1-flash-lite-preview:generateContent");
+    expect(String(thirdCall[0])).toContain("models/gemini-2.5-flash-preview-tts:generateContent");
     expect((firstCall[1] as RequestInit).headers).toEqual({
       "content-type": "application/json",
       "x-goog-api-key": "test-api-key",
     });
 
-    const ttsRequestBody = JSON.parse(String((secondCall[1] as RequestInit).body));
+    const safetyRequestBody = JSON.parse(String((secondCall[1] as RequestInit).body));
+    expect(String(safetyRequestBody.contents[0].parts[0].text)).toContain('"containsSwearing": boolean');
+
+    const ttsRequestBody = JSON.parse(String((thirdCall[1] as RequestInit).body));
     expect(ttsRequestBody.generationConfig.responseModalities).toEqual(["AUDIO"]);
     expect(ttsRequestBody.generationConfig.speechConfig.multiSpeakerVoiceConfig.speakerVoiceConfigs).toEqual([
       {
@@ -256,5 +279,71 @@ describe("supabase/functions/_shared/gemini", () => {
 
     expect(audio.mimeType).toBe("audio/wav");
     expect(Array.from(audio.bytes)).toEqual([9, 8, 7]);
+  });
+
+  it("blocks NSFW transcripts when policy disallows NSFW generation", async () => {
+    const logger = createLogger();
+    const responses = [
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: "Transcript with explicit content." }],
+              },
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }
+      ),
+      new Response(
+        JSON.stringify({
+          candidates: [
+            {
+              content: {
+                parts: [{ text: '{"containsSwearing": true, "isNsfw": true}' }],
+              },
+            },
+          ],
+        }),
+        {
+          status: 200,
+          headers: { "content-type": "application/json" },
+        }
+      ),
+    ];
+    const fetchSpy = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>(async () => {
+      const next = responses.shift();
+      if (!next) {
+        throw new Error("No mock response available");
+      }
+      return next;
+    });
+
+    await expect(
+      callGeminiAudio(
+        "test-api-key",
+        REDDIT_PAYLOAD,
+        "Kore",
+        "gemini-3.1-flash-lite-preview",
+        "gemini-2.5-flash-preview-tts",
+        "narration",
+        null,
+        logger,
+        fetchSpy,
+        { nsfwAllowed: false }
+      )
+    ).rejects.toMatchObject({
+      name: "GeminiNsfwBlockedError",
+      assessment: {
+        containsSwearing: true,
+        isNsfw: true,
+      },
+    });
+
+    expect(fetchSpy).toHaveBeenCalledTimes(2);
   });
 });

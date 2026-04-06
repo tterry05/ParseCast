@@ -34,15 +34,34 @@ const DEFAULT_USER_AGENT =
 export class SubredditIconService {
   private readonly cache = new Map<string, CachedIconEntry>();
 
-  async getIconUrl(subreddit: string): Promise<string> {
+  getCachedIconUrl(subreddit: string): string | null {
     const normalized = normalizeSubredditName(subreddit);
     if (normalized.length === 0) {
       return DEFAULT_SUBREDDIT_ICON;
     }
 
     const cached = this.cache.get(normalized);
-    if (cached && Date.now() - cached.fetchedAt < CACHE_TTL_MS) {
-      return cached.iconUrl;
+    if (!cached) {
+      return null;
+    }
+
+    if (Date.now() - cached.fetchedAt >= CACHE_TTL_MS) {
+      this.cache.delete(normalized);
+      return null;
+    }
+
+    return cached.iconUrl;
+  }
+
+  async getIconUrl(subreddit: string): Promise<string> {
+    const normalized = normalizeSubredditName(subreddit);
+    if (normalized.length === 0) {
+      return DEFAULT_SUBREDDIT_ICON;
+    }
+
+    const cachedIconUrl = this.getCachedIconUrl(normalized);
+    if (cachedIconUrl) {
+      return cachedIconUrl;
     }
 
     try {

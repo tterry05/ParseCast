@@ -15,8 +15,6 @@ const SCREEN_WIDTH = Dimensions.get("window").width;
 const BACK_BUTTON_HIT_SLOP = 12;
 const PLAY_BUTTON_HIT_SLOP = 14;
 const PLAYER_FALLBACK_ROUTE = "/(tabs)";
-// Navbar height offset to prevent overlap when dismissing player modal
-const MINI_PLAYER_NAVBAR_OFFSET = 49;
 
 function toSubredditLabel(subreddit: string | undefined): string {
   if (!subreddit) {
@@ -60,17 +58,46 @@ export default function PlayerScreen() {
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
 
   useEffect(() => {
+    const loadPlayerIconFont = async (): Promise<void> => {
+      if (typeof Ionicons.loadFont !== "function") {
+        return;
+      }
+
+      try {
+        await Ionicons.loadFont();
+        console.debug("[PlayerScreen] Ionicons font loaded for playback controls");
+      } catch (error) {
+        console.warn("[PlayerScreen] Failed to preload Ionicons font", error);
+      }
+    };
+
+    void loadPlayerIconFont();
+  }, []);
+
+  useEffect(() => {
     if (!episode) {
       setIconUrl(null);
       return;
     }
 
     let isMounted = true;
-    void subredditIconService.getIconUrl(episode.subreddit).then((nextIconUrl) => {
-      if (isMounted) {
-        setIconUrl(nextIconUrl);
-      }
-    });
+    void subredditIconService
+      .getIconUrl(episode.subreddit)
+      .then((nextIconUrl) => {
+        if (isMounted) {
+          setIconUrl(nextIconUrl);
+          console.debug("[PlayerScreen] Loaded subreddit artwork for now playing", {
+            subreddit: episode.subreddit,
+            hasCustomArtwork: Boolean(nextIconUrl),
+          });
+        }
+      })
+      .catch((error) => {
+        console.warn("[PlayerScreen] Failed to load subreddit artwork for now playing", error);
+        if (isMounted) {
+          setIconUrl(null);
+        }
+      });
 
     return () => {
       isMounted = false;
@@ -93,13 +120,17 @@ export default function PlayerScreen() {
   };
 
   const handleDismissPlayer = () => {
-    if (router.canDismiss()) {
+    const canDismiss = router.canDismiss();
+    const canGoBack = router.canGoBack();
+    console.debug("[PlayerScreen] Closing now playing screen", { canDismiss, canGoBack });
+
+    if (canDismiss) {
       router.dismiss();
       return;
     }
 
-    if (router.canGoBack()) {
-      router.back();
+    if (canGoBack) {
+      router.dismissTo(PLAYER_FALLBACK_ROUTE);
       return;
     }
 
@@ -115,7 +146,13 @@ export default function PlayerScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.xxxl + MINI_PLAYER_NAVBAR_OFFSET }]}>
+      <ScrollView
+        testID="player-static-scroll-container"
+        scrollEnabled={false}
+        bounces={false}
+        showsVerticalScrollIndicator={false}
+        contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.lg }]}
+      >
         {/* Artwork */}
         <View style={styles.artworkContainer}>
           <Image 
