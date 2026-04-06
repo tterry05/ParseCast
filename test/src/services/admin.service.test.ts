@@ -1,0 +1,332 @@
+jest.mock("@/src/services/supabase", () => ({
+  supabase: {
+    functions: {
+      invoke: jest.fn(),
+    },
+  },
+}));
+
+jest.mock("@/src/services/anonymous-device.service", () => ({
+  buildAnonymousDeviceHeader: jest.fn(async () => ({})),
+}));
+
+import { AdminService } from "../../../src/services/admin.service";
+
+interface SupabaseMockModule {
+  supabase: {
+    functions: {
+      invoke: jest.Mock;
+    };
+  };
+}
+
+const { supabase: mockSupabase } = jest.requireMock("@/src/services/supabase") as SupabaseMockModule;
+
+describe("AdminService", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    mockSupabase.functions.invoke.mockReset();
+  });
+
+  it("maps invoke failures to function-request-failed problems", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockRejectedValue(new Error("Edge invoke timed out"));
+
+    const result = await service.getLockdownStatus();
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 500,
+        title: "Function request failed",
+        detail: "Edge invoke timed out",
+        type: "urn:parsecast:problems:function-request-failed",
+      },
+    });
+  });
+
+  it("updates admin config through the admin-config-update endpoint", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        success: true,
+        action: "admin-config-update",
+        updatedAt: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const result = await service.updateAdminConfig({
+      key: "hard_daily_limit",
+      value: 20000,
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "admin-config-update",
+      expect.objectContaining({
+        body: {
+          key: "hard_daily_limit",
+          value: 20000,
+        },
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        success: true,
+        action: "admin-config-update",
+        updatedAt: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    });
+  });
+
+  it("keeps invokeAdminConfigUpdate as a compatibility alias for updateAdminConfig", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        success: true,
+        action: "admin-config-update",
+        updatedAt: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const result = await service.invokeAdminConfigUpdate({
+      key: "cache_precedence_mode",
+      value: "match_requested_voice",
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "admin-config-update",
+      expect.objectContaining({
+        body: {
+          key: "cache_precedence_mode",
+          value: "match_requested_voice",
+        },
+      })
+    );
+    expect(result.error).toBeNull();
+    expect(result.data?.success).toBe(true);
+  });
+
+  it("maps empty lockdown payloads to a typed problem", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: null,
+      error: null,
+    });
+
+    const result = await service.getLockdownStatus();
+
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 500,
+        title: "Lockdown status unavailable",
+        detail: "The lockdown status endpoint returned no data.",
+        type: "urn:parsecast:problems:lockdown-status-unavailable",
+      },
+    });
+  });
+
+  it("toggles lockdown through admin-kill-switch-toggle", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        success: true,
+        action: "admin-kill-switch-toggle",
+        updatedAt: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    });
+
+    const result = await service.toggleLockdown({
+      enabled: true,
+      reason: "scheduled-maintenance",
+    });
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "admin-kill-switch-toggle",
+      expect.objectContaining({
+        body: {
+          enabled: true,
+          reason: "scheduled-maintenance",
+        },
+      })
+    );
+    expect(result).toEqual({
+      data: {
+        success: true,
+        action: "admin-kill-switch-toggle",
+        updatedAt: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    });
+  });
+
+  it("normalizes admin dashboard snapshot payloads", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        fetchedAt: "2026-01-05T00:00:00.000Z",
+        remoteConfig: [
+          {
+            key: "hard_daily_limit",
+            value: 20000,
+            description: "Daily generation limit",
+            is_public: false,
+            version: 3,
+            updated_at: "2026-01-05T00:00:00.000Z",
+            effective_at: "2026-01-05T00:00:00.000Z",
+            changed_by: "admin-1",
+          },
+        ],
+        auditLog: [
+          {
+            id: "log-1",
+            actor_user_id: "admin-1",
+            action: "admin-config-update",
+            target: "hard_daily_limit",
+            details: { version: 3 },
+            created_at: "2026-01-05T00:00:00.000Z",
+          },
+        ],
+        lockdown: {
+          id: 1,
+          is_enabled: true,
+          reason: "scheduled-maintenance",
+          updated_at: "2026-01-05T00:00:00.000Z",
+          updated_by: "owner-1",
+        },
+      },
+      error: null,
+    });
+
+    const result = await service.getAdminDashboardSnapshot();
+
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith("admin-dashboard-snapshot", {
+      headers: {},
+    });
+    expect(result).toEqual({
+      data: {
+        fetchedAt: "2026-01-05T00:00:00.000Z",
+        remoteConfig: [
+          {
+            key: "hard_daily_limit",
+            value: 20000,
+            description: "Daily generation limit",
+            isPublic: false,
+            version: 3,
+            updatedAt: "2026-01-05T00:00:00.000Z",
+            effectiveAt: "2026-01-05T00:00:00.000Z",
+            changedBy: "admin-1",
+          },
+        ],
+        auditLog: [
+          {
+            id: "log-1",
+            actorUserId: "admin-1",
+            action: "admin-config-update",
+            target: "hard_daily_limit",
+            details: { version: 3 },
+            createdAt: "2026-01-05T00:00:00.000Z",
+          },
+        ],
+        lockdown: {
+          id: 1,
+          isEnabled: true,
+          reason: "scheduled-maintenance",
+          updatedAt: "2026-01-05T00:00:00.000Z",
+          updatedBy: "owner-1",
+        },
+      },
+      error: null,
+    });
+  });
+
+  it("derives admin config from dashboard snapshots", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        fetchedAt: "2026-01-06T00:00:00.000Z",
+        remoteConfig: [
+          {
+            key: "cache_precedence_mode",
+            value: "prefer_requested_voice_with_budget_guard",
+            description: null,
+            is_public: true,
+            version: 4,
+            updated_at: "2026-01-06T00:00:00.000Z",
+            effective_at: "2026-01-06T00:00:00.000Z",
+            changed_by: "admin-2",
+          },
+        ],
+        auditLog: [],
+        lockdown: null,
+      },
+      error: null,
+    });
+
+    const result = await service.getAdminConfig();
+
+    expect(result).toEqual({
+      data: {
+        fetchedAt: "2026-01-06T00:00:00.000Z",
+        config: [
+          {
+            key: "cache_precedence_mode",
+            value: "prefer_requested_voice_with_budget_guard",
+            description: null,
+            isPublic: true,
+            version: 4,
+            updatedAt: "2026-01-06T00:00:00.000Z",
+            effectiveAt: "2026-01-06T00:00:00.000Z",
+            changedBy: "admin-2",
+          },
+        ],
+      },
+      error: null,
+    });
+  });
+
+  it("derives admin audit logs from dashboard snapshots", async () => {
+    const service = new AdminService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        fetchedAt: "2026-01-07T00:00:00.000Z",
+        remoteConfig: [],
+        auditLog: [
+          {
+            id: "log-2",
+            actor_user_id: "admin-2",
+            action: "admin-kill-switch-toggle",
+            target: "admin_lockdown",
+            details: { enabled: false },
+            created_at: "2026-01-07T00:00:00.000Z",
+          },
+        ],
+        lockdown: null,
+      },
+      error: null,
+    });
+
+    const result = await service.getAdminAuditLogs();
+
+    expect(result).toEqual({
+      data: {
+        fetchedAt: "2026-01-07T00:00:00.000Z",
+        logs: [
+          {
+            id: "log-2",
+            actorUserId: "admin-2",
+            action: "admin-kill-switch-toggle",
+            target: "admin_lockdown",
+            details: { enabled: false },
+            createdAt: "2026-01-07T00:00:00.000Z",
+          },
+        ],
+      },
+      error: null,
+    });
+  });
+});

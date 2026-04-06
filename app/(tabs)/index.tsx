@@ -19,6 +19,12 @@ const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label
   { value: "newest", label: "Newest" },
 ];
 
+const hotStoriesModeOptions: Array<{ value: HotStoriesFilterState["generationMode"]; label: string }> = [
+  { value: "all", label: "All Modes" },
+  { value: "narration", label: "Narration" },
+  { value: "podcast", label: "Podcast" },
+];
+
 const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: string }> = [
   { value: "all", label: "Any time" },
   { value: "24h", label: "24h" },
@@ -50,6 +56,7 @@ export default function HotStoriesScreen() {
     query: searchParams.query ?? "",
     subreddit: searchParams.subreddit ?? "all",
     voiceId: "all",
+    generationMode: "all",
     age: "all",
     sort: (searchParams.sort as HotStoriesFilterState["sort"]) ?? "popular",
   });
@@ -123,6 +130,7 @@ export default function HotStoriesScreen() {
       query: "",
       subreddit: "all",
       voiceId: "all",
+      generationMode: "all",
       age: "all",
       sort: "popular",
     });
@@ -423,6 +431,25 @@ export default function HotStoriesScreen() {
               </View>
             </View>
             
+            <View style={styles.modeFilterRow}>
+              <Text style={styles.filterLabel}>Generation Mode</Text>
+              <View style={styles.modeChips}>
+                {hotStoriesModeOptions.map((option) => (
+                  <Pressable
+                    key={option.value}
+                    onPress={() => {
+                      updateFilter("generationMode", option.value);
+                    }}
+                    style={[styles.modeChip, filters.generationMode === option.value ? styles.modeChipActive : null]}
+                  >
+                    <Text style={[styles.modeChipText, filters.generationMode === option.value ? styles.modeChipTextActive : null]}>
+                      {option.label}
+                    </Text>
+                  </Pressable>
+                ))}
+              </View>
+            </View>
+            
             <Pressable style={styles.resetButton} onPress={clearFilters}>
               <Text style={styles.resetButtonText}>Reset All</Text>
             </Pressable>
@@ -470,6 +497,19 @@ export default function HotStoriesScreen() {
                       <Text style={styles.rankBadge}>#{pick.rank}</Text>
                       <Text style={styles.pickTitle} numberOfLines={2} selectable>
                         {pick.title}
+                      </Text>
+                    </View>
+                    <View style={styles.pickMetadataRow}>
+                      <Text style={styles.pickMetadataLabel}>{pick.subreddit}</Text>
+                      {pick.voiceId ? (
+                        <Text style={styles.pickMetadataLabel}>•</Text>
+                      ) : null}
+                      {pick.voiceId ? (
+                        <Text style={styles.pickMetadataLabel}>{pick.voiceId}</Text>
+                      ) : null}
+                      <Text style={styles.pickMetadataLabel}>•</Text>
+                      <Text style={[styles.pickMetadataLabel, styles.pickModeLabel]}>
+                        {pick.generationMode === "narration" ? "🎙️ Narration" : "🎧 Podcast"}
                       </Text>
                     </View>
                   </View>
@@ -750,6 +790,36 @@ const createStyles = (palette: AppPalette) =>
       color: palette.textPrimary,
       fontWeight: "700",
     },
+    modeFilterRow: {
+      marginBottom: spacing.md,
+    },
+    modeChips: {
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.xs,
+    },
+    modeChip: {
+      alignItems: "center",
+      borderColor: palette.border,
+      borderRadius: 10,
+      borderWidth: 1,
+      minHeight: 32,
+      justifyContent: "center",
+      paddingHorizontal: spacing.sm,
+    },
+    modeChipActive: {
+      backgroundColor: palette.accentMuted,
+      borderColor: palette.accent,
+    },
+    modeChipText: {
+      color: palette.textSecondary,
+      fontSize: 12,
+      fontWeight: "600",
+    },
+    modeChipTextActive: {
+      color: palette.textPrimary,
+      fontWeight: "700",
+    },
     resetButton: {
       alignItems: "center",
       alignSelf: "flex-start",
@@ -804,6 +874,21 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 19,
       fontWeight: "800",
       letterSpacing: -0.2,
+    },
+    pickMetadataRow: {
+      alignItems: "center",
+      flexDirection: "row",
+      flexWrap: "wrap",
+      gap: spacing.xxs,
+      marginTop: spacing.xxs,
+    },
+    pickMetadataLabel: {
+      color: palette.textMuted,
+      fontSize: 11,
+      fontWeight: "600",
+    },
+    pickModeLabel: {
+      fontWeight: "700",
     },
     pickEngagementRow: {
       alignItems: "center",

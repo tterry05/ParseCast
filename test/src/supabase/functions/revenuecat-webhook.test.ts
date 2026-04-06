@@ -20,6 +20,8 @@ interface QueryBuilder<Row> {
 
 interface ServiceClientMock {
   from: jest.MockedFunction<(table: string) => QueryBuilder<any>>;
+  profileUpdatePayloads: Record<string, unknown>[];
+  userQuotaUpdatePayloads: Record<string, unknown>[];
 }
 
 interface SupabaseEnv {
@@ -50,21 +52,28 @@ function createQueryBuilder<Row>(result: QueryResult<Row>): QueryBuilder<Row> {
 
 function createServiceClient(results: {
   remoteConfigUpsert?: QueryResult<{ key: string }>;
-  profileSelect?: QueryResult<{ id: string; credit_balance: number; subscription_credits: number }>;
+  profileSelect?: QueryResult<{ id: string }>;
   profileUpdate?: QueryResult<{ id: string }>;
   profileInsert?: QueryResult<any>;
+  userQuotaSelect?: QueryResult<{ user_id: string; credit_balance: number; subscription_credits: number }>;
+  userQuotaUpdate?: QueryResult<{ user_id: string }>;
+  userQuotaInsert?: QueryResult<any>;
 }): ServiceClientMock {
+  const profileUpdatePayloads: Record<string, unknown>[] = [];
+  const userQuotaUpdatePayloads: Record<string, unknown>[] = [];
+
   return {
     from: jest.fn((table: string) => {
       if (table === "remote_config" && results.remoteConfigUpsert) {
         const builder = createQueryBuilder(results.remoteConfigUpsert);
         return builder;
       }
-      if (table === "profiles" && results.profileSelect) {
-        const builder = createQueryBuilder(results.profileSelect);
+      if (table === "profiles") {
+        const builder = createQueryBuilder(results.profileSelect ?? { data: null, error: null });
         const profileUpdate = results.profileUpdate;
         if (profileUpdate) {
-          builder.update = jest.fn(() => {
+          builder.update = jest.fn((values: Record<string, unknown>) => {
+            profileUpdatePayloads.push(values);
             const updateBuilder = createQueryBuilder(profileUpdate);
             return updateBuilder;
           });
@@ -78,8 +87,29 @@ function createServiceClient(results: {
         }
         return builder;
       }
+      if (table === "user_quotas") {
+        const builder = createQueryBuilder(results.userQuotaSelect ?? { data: null, error: null });
+        const userQuotaUpdate = results.userQuotaUpdate;
+        if (userQuotaUpdate) {
+          builder.update = jest.fn((values: Record<string, unknown>) => {
+            userQuotaUpdatePayloads.push(values);
+            const updateBuilder = createQueryBuilder(userQuotaUpdate);
+            return updateBuilder;
+          });
+        }
+        const userQuotaInsert = results.userQuotaInsert;
+        if (userQuotaInsert) {
+          builder.insert = jest.fn(() => {
+            const insertBuilder = createQueryBuilder(userQuotaInsert);
+            return insertBuilder;
+          });
+        }
+        return builder;
+      }
       return createQueryBuilder({ data: null, error: null });
     }),
+    profileUpdatePayloads,
+    userQuotaUpdatePayloads,
   };
 }
 
@@ -377,8 +407,9 @@ describe("supabase/functions/revenuecat-webhook", () => {
 
       const serviceClient = createServiceClient({
         remoteConfigUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
-        profileSelect: { data: { id: userId, credit_balance: 10, subscription_credits: 0 }, error: null },
-        profileUpdate: { data: { id: userId }, error: null },
+        profileSelect: { data: { id: userId }, error: null },
+        userQuotaSelect: { data: { user_id: userId, credit_balance: 10, subscription_credits: 0 }, error: null },
+        userQuotaUpdate: { data: { user_id: userId }, error: null },
       });
 
       const { handler, readSupabaseEnvMock, createClientMock } = await loadWebhookHandler();
@@ -417,6 +448,12 @@ describe("supabase/functions/revenuecat-webhook", () => {
 
       expect(serviceClient.from).toHaveBeenCalledWith("remote_config");
       expect(serviceClient.from).toHaveBeenCalledWith("profiles");
+      expect(serviceClient.from).toHaveBeenCalledWith("user_quotas");
+      expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
+        expect.objectContaining({
+          credit_balance: 15,
+        })
+      );
     });
 
     it("successfully processes INITIAL_PURCHASE with subscription credits", async () => {
@@ -425,8 +462,10 @@ describe("supabase/functions/revenuecat-webhook", () => {
 
       const serviceClient = createServiceClient({
         remoteConfigUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
-        profileSelect: { data: { id: userId, credit_balance: 0, subscription_credits: 0 }, error: null },
+        profileSelect: { data: { id: userId }, error: null },
         profileUpdate: { data: { id: userId }, error: null },
+        userQuotaSelect: { data: { user_id: userId, credit_balance: 0, subscription_credits: 0 }, error: null },
+        userQuotaUpdate: { data: { user_id: userId }, error: null },
       });
 
       const { handler, readSupabaseEnvMock, createClientMock } = await loadWebhookHandler();
@@ -463,6 +502,74 @@ describe("supabase/functions/revenuecat-webhook", () => {
 
       expect(serviceClient.from).toHaveBeenCalledWith("remote_config");
       expect(serviceClient.from).toHaveBeenCalledWith("profiles");
+      expect(serviceClient.from).toHaveBeenCalledWith("user_quotas");
+      expect(serviceClient.profileUpdatePayloads).toContainEqual(
+        expect.objectContaining({
+          is_premium: true,
+        })
+      );
+      expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
+        expect.objectContaining({
+          subscription_credits: 100,
+        })
+      );
+    });
+
+    it("infers 100 subscription credits for unmapped monthly product ids", async () => {
+      const userId = "550e8400-e29b-41d4-a716-446655440000";
+      const eventId = "evt_sub_monthly_fallback";
+
+      const serviceClient = createServiceClient({
+        remoteConfigUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
+        profileSelect: { data: { id: userId }, error: null },
+        profileUpdate: { data: { id: userId }, error: null },
+        userQuotaSelect: { data: { user_id: userId, credit_balance: 0, subscription_credits: 0 }, error: null },
+        userQuotaUpdate: { data: { user_id: userId }, error: null },
+      });
+
+      const { handler, readSupabaseEnvMock, createClientMock } = await loadWebhookHandler();
+
+      readSupabaseEnvMock.mockReturnValue({
+        supabaseUrl: "https://test.supabase.co",
+        supabaseAnonKey: "test-anon-key",
+        serviceRoleKey: "test-service-key",
+      });
+      createClientMock.mockReturnValue(serviceClient);
+
+      const response = await handler(
+        createWebhookRequest({
+          event: {
+            id: eventId,
+            type: "RENEWAL",
+            app_user_id: userId,
+            product_id: "postcast_premium_monthly_special_intro",
+            expiration_at_ms: 1735689600000,
+            event_timestamp_ms: 1234567890000,
+          },
+        })
+      );
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(payload).toEqual({
+        accepted: true,
+        duplicate: false,
+        event_id: eventId,
+        event_type: "RENEWAL",
+        app_user_id: userId,
+      });
+
+      expect(serviceClient.from).toHaveBeenCalledWith("user_quotas");
+      expect(serviceClient.profileUpdatePayloads).toContainEqual(
+        expect.objectContaining({
+          is_premium: true,
+        })
+      );
+      expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
+        expect.objectContaining({
+          subscription_credits: 100,
+        })
+      );
     });
 
     it("handles duplicate events by checking idempotency marker", async () => {

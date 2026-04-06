@@ -2,15 +2,17 @@ import { act, renderHook, waitFor } from "@testing-library/react-native";
 import * as expoAudio from "expo-audio";
 
 import { usePlayer } from "@/src/features/player/hooks/usePlayer";
-import { audioService } from "@/src/services";
+import { audioService, monetizationService } from "@/src/services";
 import { useAppStore } from "@/src/store";
 import type { Episode } from "@/src/types/episode";
 
 jest.mock("@/src/services", () => ({
   audioService: {
+    recordPlay: jest.fn(),
+  },
+  monetizationService: {
     requestPlaybackAdDecision: jest.fn(),
     trackPlaybackAdEvent: jest.fn(),
-    recordPlay: jest.fn(),
   },
 }));
 
@@ -144,11 +146,11 @@ describe("usePlayer skip seek timeline stability", () => {
     useAppStore.getState().setCurrentEpisode(episodeFixture);
     useAppStore.getState().setStatus("paused");
 
-    const mockRequestPlaybackAdDecision = audioService.requestPlaybackAdDecision as jest.MockedFunction<
-      typeof audioService.requestPlaybackAdDecision
+    const mockRequestPlaybackAdDecision = monetizationService.requestPlaybackAdDecision as jest.MockedFunction<
+      typeof monetizationService.requestPlaybackAdDecision
     >;
-    const mockTrackPlaybackAdEvent = audioService.trackPlaybackAdEvent as jest.MockedFunction<
-      typeof audioService.trackPlaybackAdEvent
+    const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
+      typeof monetizationService.trackPlaybackAdEvent
     >;
     const mockRecordPlay = audioService.recordPlay as jest.MockedFunction<typeof audioService.recordPlay>;
 

@@ -2,7 +2,7 @@ import { deriveHotStoriesFacetOptions, filterHotStoryCards, type HotStoriesFilte
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 import { useHotStoriesFeed } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
-import { audioService, subredditIconService, supabase } from "@/src/services";
+import { audioService, hasActiveSupabaseSession, subredditIconService } from "@/src/services";
 import { useAppStore } from "@/src/store";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
@@ -14,11 +14,7 @@ jest.mock("@/src/services", () => ({
   subredditIconService: {
     getIconUrl: jest.fn(),
   },
-  supabase: {
-    auth: {
-      getSession: jest.fn(),
-    },
-  },
+  hasActiveSupabaseSession: jest.fn(),
 }));
 
 function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
@@ -60,6 +56,7 @@ const defaultFilters: HotStoriesFilterState = {
   query: "",
   subreddit: "all",
   voiceId: "all",
+  generationMode: "all",
   age: "all",
   sort: "popular",
 };
@@ -173,6 +170,7 @@ describe("hot stories filtering helpers", () => {
     expect(deriveHotStoriesFacetOptions(cards)).toEqual({
       subreddits: ["r/expo", "r/reactnative", "r/typescript"],
       voices: ["Kore", "Puck", "Umbriel"],
+      generationModes: ["narration"],
     });
   });
 
@@ -225,6 +223,7 @@ describe("useHotStoriesFeed cache behavior", () => {
     jest.setSystemTime(new Date("2026-04-02T12:30:00.000Z"));
     useAppStore.getState().setBootstrapStatus("ready");
     (subredditIconService.getIconUrl as jest.Mock).mockResolvedValue("https://example.com/icon.png");
+    (hasActiveSupabaseSession as jest.Mock).mockResolvedValue(true);
     (audioService.toggleEpisodeLike as jest.Mock).mockResolvedValue({
       data: {
         episodeId: "ep1",
@@ -232,14 +231,6 @@ describe("useHotStoriesFeed cache behavior", () => {
         likeCount: 10,
         changed: true,
         updatedAt: "2026-04-02T12:30:00.000Z",
-      },
-      error: null,
-    });
-    (supabase.auth.getSession as jest.Mock).mockResolvedValue({
-      data: {
-        session: {
-          access_token: "access-token",
-        },
       },
       error: null,
     });
@@ -448,23 +439,10 @@ describe("useHotStoriesFeed cache behavior", () => {
       limit: 13,
     };
     (audioService.getHotStories as jest.Mock).mockResolvedValue(makeHotStoriesResponse());
-    (supabase.auth.getSession as jest.Mock)
-      .mockResolvedValueOnce({
-        data: { session: null },
-        error: null,
-      })
-      .mockResolvedValueOnce({
-        data: { session: null },
-        error: null,
-      })
-      .mockResolvedValue({
-        data: {
-          session: {
-            access_token: "access-token",
-          },
-        },
-        error: null,
-      });
+    (hasActiveSupabaseSession as jest.Mock)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValueOnce(false)
+      .mockResolvedValue(true);
 
     const { result } = renderHook(() => useHotStoriesFeed());
 
@@ -487,7 +465,7 @@ describe("useHotStoriesFeed cache behavior", () => {
       await refetchPromise;
     });
 
-    expect(supabase.auth.getSession).toHaveBeenCalled();
+    expect(hasActiveSupabaseSession).toHaveBeenCalled();
     expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
     expect(audioService.getHotStories).toHaveBeenCalledWith(request);
   });

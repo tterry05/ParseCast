@@ -41,6 +41,24 @@ describe("resolveRedditShareUrlToCanonicalPostUrl", () => {
     expect(fetchCalls.some((href) => href.includes("www.reddit.com/s/lcVghEfmgc/"))).toBe(true);
   });
 
+  it("handles IMP-14 sample token and probes subreddit-specific /s/ candidate URLs", async () => {
+    const fetchCalls: string[] = [];
+    const fetchImpl: typeof fetch = jest.fn(async (url: URL | RequestInfo) => {
+      const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      fetchCalls.push(href);
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const resolved = await resolveRedditShareUrlToCanonicalPostUrl({
+      postId: "e9RVCJOaNR",
+      subreddit: "r/crimsondesert",
+      fetchImpl,
+    });
+
+    expect(resolved).toBeNull();
+    expect(fetchCalls.some((href) => href.includes("www.reddit.com/r/crimsondesert/s/e9RVCJOaNR/"))).toBe(true);
+  });
+
   it("extracts canonical URL from api/info JSON payload", async () => {
     const infoPayload = {
       kind: "Listing",

@@ -5,7 +5,7 @@
 - Epic: UI/UX Polish & Feature Updates
 - Priority: 2
 - Story Type: Cleanup
-- Status: Pending
+- Status: Completed
 - Depends On: none
 
 ## User Story
@@ -17,12 +17,31 @@ As a user, I want a polished UI where badges don't overlap and screens are clear
 - **Podcast Label**: Add "(Experimental)" label to the Podcast mode selection.
 
 ## Implementation Steps
-1. [ ] Remove `NowPlayingCard` or related component from `src/features/generation/screens/CreateScreen`.
-2. [ ] Redesign the `VoiceItem` layout to use flex or wrapping for badges with long names.
-3. [ ] Add `(Experimental)` text to the Podcast mode toggle/card in the `Generation` feature.
+1. [x] Remove the retired `Now Playing` card and related save/open CTA block from `app/(tabs)/create.tsx`.
+2. [x] Update `Voice Settings` voice-header and badge layout styles in `app/(tabs)/settings.tsx` to prevent long-name collisions.
+3. [x] Keep Podcast mode explicitly labeled as `Podcast Mode (Experimental)` on Create.
 
 ## Acceptance Criteria
-- [ ] `Create` screen is cleaner and more focused.
-- [ ] `Voice Settings` screen handles long names gracefully without overlap.
-- [ ] Users understand Podcast mode is experimental.
-- [ ] UI is polished and professional.
+- [x] `Create` screen is cleaner and more focused.
+- [x] `Voice Settings` screen handles long names gracefully without overlap.
+- [x] Users understand Podcast mode is experimental.
+- [x] UI is polished and professional.
+
+## Changes Made
+- Removed the `Now Playing` card block from Create and deleted now-playing-only state/style wiring.
+- Preserved `Podcast Mode (Experimental)` copy in Create mode options and added test coverage for the exact label.
+- Updated voice option layout styles (`voiceHeader`, `voiceBadges`, `voiceLabel`) to use wrap-friendly behavior for long labels and badge combinations.
+- Added focused regression coverage for:
+  - Create podcast toggle label/paywall trigger + retired now-playing card absence.
+  - Voice settings long-name/badge visibility behavior.
+
+## Validation
+- `npm run --silent typecheck` ✅
+- `npx jest --runInBand --runTestsByPath test\src\app\paywall-route-triggers.test.tsx test\src\app\settings.voice-preview.test.tsx` ✅
+
+## Files Updated
+- `app/(tabs)/create.tsx`
+- `app/(tabs)/settings.tsx`
+- `test/src/app/paywall-route-triggers.test.tsx`
+- `test/src/app/settings.voice-preview.test.tsx`
+- `docs/storys/improvement/5-imp-19-ui-cleanup-and-polish.md`

@@ -211,6 +211,7 @@ function triggerCaptchaSuccess(token: string): void {
 
 describe("Account screen pending verification storage", () => {
   beforeEach(() => {
+    jest.useRealTimers();
     jest.clearAllMocks();
     mockCaptchaState.enabled = false;
     mockCaptchaState.config = {
@@ -228,6 +229,10 @@ describe("Account screen pending verification storage", () => {
       userId: "user-123",
       message: "Check your email.",
     });
+  });
+
+  afterEach(() => {
+    jest.useRealTimers();
   });
 
   it("writes only the email when sign-up requires verification", async () => {
@@ -332,5 +337,62 @@ describe("Account screen pending verification storage", () => {
       );
     });
     await screen.findByText("Verification code sent. Check your inbox and spam folder.");
+  });
+
+  it("moves sign-in to verify-email guidance when the account is not confirmed", async () => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fileSystemMock = require("expo-file-system") as ExpoFileSystemMockModule;
+
+    services.__mockProfileService.signInWithEmail.mockRejectedValue(new Error("Email not confirmed"));
+
+    render(<AccountScreen />);
+
+    fireEvent.changeText(screen.getByPlaceholderText("Email"), "Unverified@example.com");
+    fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
+    fireEvent.press(screen.getByText("Sign In"));
+
+    await screen.findByText("Verify your email");
+
+    const savedContent = fileSystemMock.__getFileContent("document/parsecast/pending-email-verification.json");
+    expect(savedContent).toBe(JSON.stringify({ email: "unverified@example.com" }));
+  });
+
+  it("routes sign-out through captcha and forwards the solved token to bootstrapSession when captcha is enabled", async () => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+
+    mockCaptchaState.enabled = true;
+    mockStores({
+      user: {
+        profile: {
+          id: "signed-in-user",
+          planTier: "free",
+        } as unknown as AppStore["profile"],
+        isAnonymous: false,
+      },
+    });
+    services.__mockProfileService.signOut.mockResolvedValue(undefined);
+    services.__mockProfileService.bootstrapSession.mockResolvedValue({
+      profile: {
+        id: "anon-user",
+      },
+      isAnonymous: true,
+    });
+
+    render(<AccountScreen />);
+
+    fireEvent.press(screen.getByText("Sign Out"));
+
+    await waitFor(() => {
+      expect(mockCaptchaBridge.show).toHaveBeenCalledTimes(1);
+    });
+
+    triggerCaptchaSuccess("signout-captcha-token");
+
+    await waitFor(() => {
+      expect(services.__mockProfileService.signOut).toHaveBeenCalledTimes(1);
+      expect(services.__mockProfileService.bootstrapSession).toHaveBeenCalledWith("signout-captcha-token");
+    });
+    await screen.findByText("Signed out. You're now in anonymous mode.");
   });
 });

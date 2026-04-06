@@ -104,7 +104,7 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - What it does:
   - `submit`: normalizes Reddit URL, enqueues generation, and immediately returns a pending job payload.
   - `list`: returns recent jobs for the caller so clients can poll for completion/failure.
-  - Job processing runs asynchronously in `generation-jobs` and executes `generate-audio` logic through a local in-process handler call; completed jobs include `episodeId`.
+- Job processing runs asynchronously in `generation-jobs` and executes the shared `GenerationEngine` pipeline directly; completed jobs include `episodeId`.
 
 ## `hot-stories-current`
 

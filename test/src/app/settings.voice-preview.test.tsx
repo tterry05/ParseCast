@@ -1,6 +1,6 @@
 import React from "react";
 import { act, fireEvent, render, screen } from "@testing-library/react-native";
-import { Alert, type AlertButton } from "react-native";
+import { Alert, StyleSheet, type AlertButton } from "react-native";
 
 import SettingsScreen from "@/app/(tabs)/settings";
 import { downloadCacheService } from "@/src/services";
@@ -186,6 +186,16 @@ describe("Settings voice preview playback state", () => {
 
     expect(screen.queryByText("Loading...")).toBeNull();
     expect(screen.getByLabelText("Stop Puck preview")).toBeTruthy();
+  });
+
+  it("keeps long voice labels and badges visible", () => {
+    render(<SettingsScreen />);
+
+    const longVoiceLabel = screen.getByText("Pulcherrima");
+    const voiceLabelStyle = StyleSheet.flatten(longVoiceLabel.props.style);
+    expect(voiceLabelStyle.flexShrink).toBe(1);
+    expect(screen.getAllByText("PRO").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("LOCKED").length).toBeGreaterThan(0);
   });
 
   it("does not overlap streams when switching previews quickly", async () => {

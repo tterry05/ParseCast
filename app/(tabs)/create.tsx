@@ -16,11 +16,10 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlbumCard } from "@/src/components/ui/AlbumCard";
 import { useGenerateAudio } from "@/src/features/generation";
-import { useLibrary, useSaveToLibrary } from "@/src/features/library";
+import { useLibrary } from "@/src/features/library";
 import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { audioService, subredditIconService } from "@/src/services";
-import { showRewardedAd } from "@/src/services/monetization";
+import { adminService, audioService, subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore, useSystemStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type {
@@ -35,8 +34,8 @@ import { normalizeRedditUrl } from "@/src/utils";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const logger = createClientLogger("home-screen");
-const GENERATION_REWARD_FALLBACK_CHARS = 5000;
-const GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS = 5000;
+const PRO_MONTHLY_GENERATION_LIMIT = 100;
+const LIFETIME_GENERATION_LIMIT = 3;
 export const HOME_AUTO_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
 type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/index" | "/player" | "/(modals)/paywall";
 const PAYWALL_ROUTE: HomeRoute = "/(modals)/paywall";
@@ -48,11 +47,10 @@ interface JobNotificationTracker {
 
 const generationModeOptions: Array<{ value: GenerationMode; label: string }> = [
   { value: "narration", label: "Narration" },
-  { value: "podcast", label: "Podcast Mode" },
+  { value: "podcast", label: "Podcast Mode (Experimental)" },
 ];
 
 const podcastVoices: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
-const PODCAST_UNLOCK_WINDOW_MS = 60 * 60 * 1000;
 
 function sanitizeInput(value: string): string {
   return value.trim();
@@ -81,10 +79,6 @@ function resolveGreetingByLocalHour(date: Date = new Date()): string {
     return "Good evening";
   }
   return "Good night";
-}
-
-function buildGenerationRewardRequestId(): string {
-  return `generation-reward-${Date.now()}-${Math.round(Math.random() * 1000)}`;
 }
 
 export function shouldRunAutoRefresh(lastAutoRefreshAtMs: number | null, nowMs: number): boolean {
@@ -133,9 +127,6 @@ export default function HomeScreen() {
 
   const [redditUrl, setRedditUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [rewardMessage, setRewardMessage] = useState<string | null>(null);
-  const [rewardLoading, setRewardLoading] = useState(false);
-  const [podcastUnlockExpiresAtMs, setPodcastUnlockExpiresAtMs] = useState<number | null>(null);
   const [generationMode, setGenerationMode] = useState<GenerationMode>("narration");
   const [podcastHostVoice, setPodcastHostVoice] = useState<VoiceId>("Puck");
   const [podcastGuestVoice, setPodcastGuestVoice] = useState<VoiceId>("Kore");
@@ -148,7 +139,6 @@ export default function HomeScreen() {
 
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
-  const setProfile = useUserStore((state) => state.setProfile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
@@ -167,30 +157,23 @@ export default function HomeScreen() {
 
   const { loading, problem, statusMessage, generate } = useGenerateAudio();
   const { episodes, refresh: refreshLibrary } = useLibrary();
-  const { saveCurrentEpisode, isSaving, saveError } = useSaveToLibrary();
-
-  const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
 
   const featuredEpisodes = episodes.slice(0, 5);
-  const activeErrorMessage = errorMessage ?? saveError ?? (rewardMessage ? null : problem?.detail ?? null);
+  const activeErrorMessage = errorMessage ?? problem?.detail ?? null;
   const greetingMessage = resolveGreetingByLocalHour();
-
-  const remainingGenerationChars = profile?.quota.remainingChars ?? 0;
-  const nearGenerationLimit = remainingGenerationChars <= GENERATION_REWARD_NEAR_LIMIT_THRESHOLD_CHARS;
-  const hasQuotaReachedError = problem?.code === "quota-char-budget-reached";
-  const showGenerationRewardCta = Boolean(profile) && (nearGenerationLimit || (hasQuotaReachedError && !rewardMessage));
-  const canWatchRewardAd = showGenerationRewardCta && !rewardLoading && !loading;
-  const podcastUnlockActive = Boolean(
-    podcastUnlockExpiresAtMs !== null && podcastUnlockExpiresAtMs > Date.now()
-  );
   const isProUser = profile?.planTier === "pro";
-  const podcastLocked = generationMode === "podcast" && !isProUser && !podcastUnlockActive;
-  const showLifetimeGenerationQuota =
-    isAnonymous ||
-    ((profile?.trialGenerationsRemaining ?? 0) >= 3 &&
-      (profile?.dailyCount ?? 0) === 0 &&
-      (profile?.dailyCharsUsed ?? 0) === 0);
+
+  const trialGenerationsRemaining = Math.max(0, profile?.trialGenerationsRemaining ?? 0);
+  const proMonthlyGenerationsRemaining = Math.max(
+    0,
+    profile?.subscriptionCredits ?? PRO_MONTHLY_GENERATION_LIMIT
+  );
+  const generationSummaryText = isProUser
+    ? `Pro ${proMonthlyGenerationsRemaining}/${PRO_MONTHLY_GENERATION_LIMIT} generations left this month`
+    : isAnonymous
+      ? `${LIFETIME_GENERATION_LIMIT} lifetime generations`
+      : `${trialGenerationsRemaining} trial generation${trialGenerationsRemaining === 1 ? "" : "s"} remaining`;
 
   useEffect(() => {
     if (!problem) {
@@ -214,18 +197,13 @@ export default function HomeScreen() {
   const handleGenerationModeSelection = useCallback(
     (nextMode: GenerationMode) => {
       setGenerationMode(nextMode);
-      if (nextMode === "podcast" && !isProUser && !podcastUnlockActive) {
-        setErrorMessage("Podcast Mode is premium. Watch an ad to unlock one session or upgrade.");
-        openPaywall("create.mode-toggle.podcast");
-        return;
-      }
       setErrorMessage(null);
     },
-    [isProUser, openPaywall, podcastUnlockActive]
+    []
   );
 
   const checkLockdownStatus = useCallback(async () => {
-    const result = await audioService.getLockdownStatus();
+    const result = await adminService.getLockdownStatus();
     if (result.error) {
       return;
     }
@@ -337,154 +315,6 @@ export default function HomeScreen() {
     };
   }, [refreshLibrary]);
 
-  const handleWatchRewardAdForCharacters = useCallback(async () => {
-    if (!profile || rewardLoading) {
-      return;
-    }
-
-    setRewardLoading(true);
-    setErrorMessage(null);
-    setRewardMessage(null);
-
-    const rewardRequestId = buildGenerationRewardRequestId();
-    const rewardPlacement = "home-generation-budget";
-
-    await audioService.trackPlaybackAdEvent({
-      requestId: rewardRequestId,
-      eventName: "generation_reward_ad_requested",
-      rewardRequestId,
-      rewardChars: GENERATION_REWARD_FALLBACK_CHARS,
-      placement: rewardPlacement,
-    });
-
-    try {
-      const rewardOutcome = await showRewardedAd();
-      if (!rewardOutcome.completed) {
-        const failureReason = rewardOutcome.errorReason ?? "Rewarded ad did not complete.";
-        await audioService.trackPlaybackAdEvent({
-          requestId: rewardRequestId,
-          eventName: "generation_reward_ad_failed",
-          rewardRequestId,
-          rewardChars: GENERATION_REWARD_FALLBACK_CHARS,
-          adNetwork: rewardOutcome.adNetwork,
-          adUnitId: rewardOutcome.adUnitId,
-          placement: rewardPlacement,
-          reason: failureReason,
-        });
-        setErrorMessage(failureReason);
-        return;
-      }
-
-      const rewardResult = await audioService.claimGenerationReward({
-        rewardRequestId,
-        rewardChars: GENERATION_REWARD_FALLBACK_CHARS,
-        adNetwork: rewardOutcome.adNetwork,
-        adUnitId: rewardOutcome.adUnitId,
-        placement: rewardPlacement,
-      });
-
-      if (rewardResult.error) {
-        setErrorMessage(rewardResult.error.detail ?? rewardResult.error.title);
-        return;
-      }
-
-      const updatedQuota = rewardResult.data.quota;
-      if (updatedQuota) {
-        setProfile({
-          ...profile,
-          dailyCharsUsed: updatedQuota.charsUsedToday,
-          dailyCharLimit: updatedQuota.baseCharLimit,
-          adRewardChars: updatedQuota.adRewardChars,
-          lastResetAt: updatedQuota.resetAt,
-          quota: {
-            charsUsedToday: updatedQuota.charsUsedToday,
-            baseCharLimit: updatedQuota.baseCharLimit,
-            adRewardChars: updatedQuota.adRewardChars,
-            totalBudgetChars: updatedQuota.totalBudgetChars,
-            remainingChars: updatedQuota.remainingChars,
-            resetAt: updatedQuota.resetAt,
-          },
-        });
-      }
-
-      if (rewardResult.data.rewardApplied) {
-        setRewardMessage(`Reward applied: +${GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} characters.`);
-      } else {
-        setRewardMessage("Reward already applied for this ad view.");
-      }
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to apply ad reward right now.");
-    } finally {
-      setRewardLoading(false);
-    }
-  }, [profile, rewardLoading, setProfile]);
-
-  const handleWatchRewardAdForPodcast = useCallback(async () => {
-    if (rewardLoading) {
-      return;
-    }
-
-    setRewardLoading(true);
-    setErrorMessage(null);
-    setRewardMessage(null);
-
-    const rewardRequestId = buildGenerationRewardRequestId();
-    const rewardPlacement = "podcast-mode-unlock";
-
-    await audioService.trackPlaybackAdEvent({
-      requestId: rewardRequestId,
-      eventName: "generation_reward_ad_requested",
-      rewardRequestId,
-      placement: rewardPlacement,
-      reason: "podcast-mode-unlock",
-    });
-
-    try {
-      const rewardOutcome = await showRewardedAd();
-      if (!rewardOutcome.completed) {
-        const failureReason = rewardOutcome.errorReason ?? "Rewarded ad did not complete.";
-        await audioService.trackPlaybackAdEvent({
-          requestId: rewardRequestId,
-          eventName: "generation_reward_ad_failed",
-          rewardRequestId,
-          adNetwork: rewardOutcome.adNetwork,
-          adUnitId: rewardOutcome.adUnitId,
-          placement: rewardPlacement,
-          reason: failureReason,
-        });
-        setErrorMessage(failureReason);
-        return;
-      }
-
-      const rewardResult = await audioService.trackPlaybackAdEvent({
-        requestId: rewardRequestId,
-        eventName: "generation_reward_ad_completed",
-        rewardRequestId,
-        adNetwork: rewardOutcome.adNetwork,
-        adUnitId: rewardOutcome.adUnitId,
-        placement: rewardPlacement,
-        reason: "podcast-mode-unlock",
-      });
-
-      if (rewardResult.error) {
-        setErrorMessage(rewardResult.error.detail ?? rewardResult.error.title);
-        return;
-      }
-
-      if (rewardResult.data.rewardApplied) {
-        const unlockExpiresAt = Date.now() + PODCAST_UNLOCK_WINDOW_MS;
-        setPodcastUnlockExpiresAtMs(unlockExpiresAt);
-        setRewardMessage("Podcast Mode unlocked for 60 minutes.");
-      } else {
-        setRewardMessage("Podcast unlock already active.");
-      }
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Unable to unlock Podcast Mode right now.");
-    } finally {
-      setRewardLoading(false);
-    }
-  }, [rewardLoading]);
-
   const handleGeneratePress = useCallback(async () => {
     const trimmedUrl = sanitizeInput(redditUrl);
     if (trimmedUrl.length === 0) {
@@ -512,13 +342,7 @@ export default function HomeScreen() {
       return;
     }
 
-    if (generationMode === "podcast" && podcastLocked) {
-      setErrorMessage("Podcast Mode is locked. Watch an ad or upgrade to continue.");
-      return;
-    }
-
     setErrorMessage(null);
-    setRewardMessage(null);
     const requestPayload: GenerateAudioRequest = {
       redditUrl: trimmedUrl,
       voiceId: voicePreference,
@@ -543,7 +367,6 @@ export default function HomeScreen() {
     lockdownReason,
     podcastGuestVoice,
     podcastHostVoice,
-    podcastLocked,
     redditUrl,
     voicePreference,
   ]);
@@ -587,10 +410,10 @@ export default function HomeScreen() {
 
         <View style={styles.createSection}>
           <Text style={styles.createTitle}>Turn Reddit into audio</Text>
-            <View style={styles.modeToggleRow}>
-              {generationModeOptions.map((option) => {
-                const active = generationMode === option.value;
-                return (
+          <View style={styles.modeToggleRow}>
+            {generationModeOptions.map((option) => {
+              const active = generationMode === option.value;
+              return (
                 <Pressable
                   key={option.value}
                   style={[styles.modeToggleButton, active ? styles.modeToggleButtonActive : null]}
@@ -600,7 +423,6 @@ export default function HomeScreen() {
                 >
                   <Text style={[styles.modeToggleLabel, active ? styles.modeToggleLabelActive : null]}>
                     {option.label}
-                    {option.value === "podcast" ? " • Premium" : ""}
                   </Text>
                 </Pressable>
               );
@@ -613,7 +435,8 @@ export default function HomeScreen() {
                 Podcast Mode rewrites the post into a two-speaker episode with an AI host and guest storyteller.
               </Text>
               <Text style={styles.podcastInfoBody}>
-                Access requires ParseCast Pro, or unlock one Podcast Mode session by watching a rewarded ad.
+                Podcast Mode is experimental and available without an ad unlock. Generation limits still follow your
+                account entitlement.
               </Text>
               <View style={styles.voiceSelectorRow}>
                 <Text style={styles.voiceSelectorLabel}>Host</Text>
@@ -649,43 +472,6 @@ export default function HomeScreen() {
                   })}
                 </ScrollView>
               </View>
-              {podcastLocked ? (
-                <View style={styles.podcastUnlockCard}>
-                  <Text style={styles.podcastUnlockText}>
-                    Podcast Mode is locked. Watch a 1 minute ad to unlock one session, or upgrade to Pro.
-                  </Text>
-                  <Pressable
-                    style={[styles.podcastUnlockButton, rewardLoading ? styles.podcastUnlockButtonDisabled : null]}
-                    disabled={rewardLoading}
-                    onPress={() => {
-                      void handleWatchRewardAdForPodcast();
-                    }}
-                  >
-                    {rewardLoading ? (
-                      <ActivityIndicator size="small" color="#000000" />
-                    ) : (
-                      <Text style={styles.podcastUnlockButtonLabel}>Watch ad to unlock Podcast Mode</Text>
-                    )}
-                  </Pressable>
-                  <Pressable
-                    style={styles.podcastUpgradeButton}
-                    onPress={() => {
-                      openPaywall("home.podcast-lock.go-premium");
-                    }}
-                  >
-                    <Text style={styles.podcastUpgradeButtonLabel}>Go Premium</Text>
-                  </Pressable>
-                </View>
-              ) : (
-                <Text style={styles.podcastUnlockedText}>
-                  {isProUser
-                    ? "Podcast Mode unlocked with Pro."
-                    : `Podcast unlock active until ${new Date(podcastUnlockExpiresAtMs ?? Date.now()).toLocaleTimeString([], {
-                        hour: "numeric",
-                        minute: "2-digit",
-                      })}.`}
-                </Text>
-              )}
             </View>
           ) : null}
           <KeyboardAvoidingView
@@ -724,77 +510,14 @@ export default function HomeScreen() {
             Works with full links, short `redd.it` links, `/r/.../s/...`, or just the post ID.
           </Text>
 
-            <View style={styles.metaRow}>
-              <Text style={styles.metaChip}>Voice {voicePreference}</Text>
-              <Text style={styles.metaChip}>
-                {showLifetimeGenerationQuota
-                  ? "3 lifetime generations"
-                  : `Chars ${profile?.quota.remainingChars ?? 0}/${profile?.quota.totalBudgetChars ?? 20000} left`}
-              </Text>
-            </View>
+          <View style={styles.metaRow}>
+            <Text style={styles.metaChip}>Voice {voicePreference}</Text>
+            <Text style={styles.metaChip}>{generationSummaryText}</Text>
+          </View>
 
           {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
-          {rewardMessage ? <Text style={styles.rewardSuccessText}>{rewardMessage}</Text> : null}
           {activeErrorMessage ? <Text style={styles.errorText}>{activeErrorMessage}</Text> : null}
-          {showGenerationRewardCta ? (
-            <View style={styles.rewardCtaContainer}>
-              <Text style={styles.rewardCtaText}>
-                {hasQuotaReachedError
-                  ? `You are out of characters for now. Watch a video ad to unlock +${GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} characters.`
-                  : `Only ${remainingGenerationChars.toLocaleString()} characters left. Watch a video ad to add +${GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} more.`}
-              </Text>
-              <Pressable
-                style={[styles.rewardCtaButton, !canWatchRewardAd ? styles.rewardCtaButtonDisabled : null]}
-                onPress={() => {
-                  void handleWatchRewardAdForCharacters();
-                }}
-                disabled={!canWatchRewardAd}
-              >
-                {rewardLoading ? (
-                  <ActivityIndicator size="small" color="#000000" />
-                ) : (
-                  <Text style={styles.rewardCtaButtonLabel}>
-                    Watch video for +{GENERATION_REWARD_FALLBACK_CHARS.toLocaleString()} chars
-                  </Text>
-                )}
-              </Pressable>
-            </View>
-          ) : null}
         </View>
-
-        {currentEpisode ? (
-          <View style={styles.nowPlayingCard}>
-            <View style={styles.nowPlayingTextWrap}>
-              <Text style={styles.nowPlayingLabel}>Now Playing</Text>
-              <Text style={styles.nowPlayingTitle} numberOfLines={1}>
-                {truncateTitle(currentEpisode.title)}
-              </Text>
-            </View>
-            <View style={styles.nowPlayingActions}>
-              <Pressable
-                style={styles.nowPlayingButton}
-                onPress={() => {
-                  navigateWithLogging("/player", "home.now-playing.open");
-                }}
-              >
-                <Text style={styles.nowPlayingButtonText}>Open</Text>
-              </Pressable>
-              <Pressable
-                style={[styles.nowPlayingButton, isSaving ? styles.nowPlayingButtonDisabled : null]}
-                onPress={() => {
-                  if (isAnonymous) {
-                    navigateToAccountFlow();
-                    return;
-                  }
-                  void saveCurrentEpisode(currentEpisode.id);
-                }}
-                disabled={isSaving}
-              >
-                <Text style={styles.nowPlayingButtonText}>{isAnonymous ? "Sign in" : isSaving ? "Saving…" : "Save"}</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
 
         <Text style={styles.inlineSectionTitle}>Featured from your library</Text>
         <ScrollView horizontal contentContainerStyle={styles.horizontalList} showsHorizontalScrollIndicator={false}>
@@ -1029,60 +752,6 @@ const createStyles = (palette: AppPalette) =>
     voiceChipLabelActive: {
       color: palette.textPrimary,
     },
-    podcastUnlockCard: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.accent,
-      borderRadius: 10,
-      borderWidth: 1,
-      marginTop: spacing.sm,
-      padding: spacing.sm,
-    },
-    podcastUnlockText: {
-      color: palette.textPrimary,
-      fontSize: 12,
-      lineHeight: 18,
-    },
-    podcastUnlockButton: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      justifyContent: "center",
-      marginTop: spacing.sm,
-      minHeight: 38,
-      paddingHorizontal: spacing.sm,
-    },
-    podcastUnlockButtonDisabled: {
-      opacity: 0.65,
-    },
-    podcastUnlockButtonLabel: {
-      color: "#000000",
-      fontSize: 12,
-      fontWeight: "800",
-      textAlign: "center",
-      textTransform: "uppercase",
-    },
-    podcastUpgradeButton: {
-      alignItems: "center",
-      borderColor: palette.border,
-      borderRadius: 10,
-      borderWidth: 1,
-      justifyContent: "center",
-      marginTop: spacing.xs,
-      minHeight: 34,
-      paddingHorizontal: spacing.sm,
-    },
-    podcastUpgradeButtonLabel: {
-      color: palette.textPrimary,
-      fontSize: 11,
-      fontWeight: "800",
-      textAlign: "center",
-      textTransform: "uppercase",
-    },
-    podcastUnlockedText: {
-      color: palette.success,
-      fontSize: 12,
-      marginTop: spacing.sm,
-    },
     inputContainer: {
       alignItems: "center",
       backgroundColor: palette.background,
@@ -1134,11 +803,6 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 12,
       marginTop: spacing.sm,
     },
-    rewardSuccessText: {
-      color: palette.success,
-      fontSize: 12,
-      marginTop: spacing.xs,
-    },
     loadingOverlay: {
       ...StyleSheet.absoluteFillObject,
       alignItems: "center",
@@ -1187,85 +851,6 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 12,
       marginTop: spacing.xs,
-    },
-    rewardCtaContainer: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.accent,
-      borderRadius: 12,
-      borderWidth: 1,
-      marginTop: spacing.sm,
-      padding: spacing.sm,
-    },
-    rewardCtaText: {
-      color: palette.textPrimary,
-      fontSize: 12,
-      lineHeight: 18,
-    },
-    rewardCtaButton: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      justifyContent: "center",
-      marginTop: spacing.sm,
-      minHeight: 38,
-      paddingHorizontal: spacing.sm,
-    },
-    rewardCtaButtonDisabled: {
-      opacity: 0.65,
-    },
-    rewardCtaButtonLabel: {
-      color: "#000000",
-      fontSize: 12,
-      fontWeight: "800",
-      textAlign: "center",
-      textTransform: "uppercase",
-    },
-    nowPlayingCard: {
-      alignItems: "center",
-      backgroundColor: palette.surface,
-      borderRadius: 14,
-      flexDirection: "row",
-      justifyContent: "space-between",
-      marginBottom: spacing.md,
-      padding: spacing.md,
-    },
-    nowPlayingTextWrap: {
-      flex: 1,
-      paddingRight: spacing.sm,
-    },
-    nowPlayingLabel: {
-      color: palette.textMuted,
-      fontSize: 11,
-      fontWeight: "700",
-      marginBottom: spacing.xxs,
-      textTransform: "uppercase",
-    },
-    nowPlayingTitle: {
-      color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: "700",
-    },
-    nowPlayingActions: {
-      flexDirection: "row",
-      gap: spacing.xs,
-    },
-    nowPlayingButton: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      justifyContent: "center",
-      minHeight: 36,
-      minWidth: 62,
-      paddingHorizontal: spacing.sm,
-    },
-    nowPlayingButtonDisabled: {
-      opacity: 0.6,
-    },
-    nowPlayingButtonText: {
-      color: "#000000",
-      fontSize: 12,
-      fontWeight: "800",
-      textTransform: "uppercase",
     },
     blockHint: {
       color: palette.textSecondary,

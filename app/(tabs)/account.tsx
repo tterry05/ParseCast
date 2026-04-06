@@ -95,6 +95,10 @@ interface PendingResendCodeRequest {
   emailDomain: string;
 }
 
+interface PendingSessionTransitionRequest {
+  mode: "signout" | "delete-account";
+}
+
 interface PendingEmailVerificationState {
   email: string;
 }
@@ -125,7 +129,7 @@ function inferFriendlyAuthError(error: unknown): string {
     return "Invalid email or password. Double-check your credentials and retry.";
   }
   if (normalized.includes("email not confirmed")) {
-    return "Check your inbox and confirm your email address before signing in.";
+    return "Check your inbox for a verification code. If you don't see it, tap 'Resend code' below to get a new one.";
   }
   if (normalized.includes("user already registered")) {
     return "An account already exists for this email. Try Sign In instead.";
@@ -170,6 +174,7 @@ export default function AccountScreen() {
   const [captchaErrorMessage, setCaptchaErrorMessage] = useState<string | null>(null);
   const [pendingAuthRequest, setPendingAuthRequest] = useState<PendingAuthRequest | null>(null);
   const [pendingResendCodeRequest, setPendingResendCodeRequest] = useState<PendingResendCodeRequest | null>(null);
+  const [pendingSessionTransitionRequest, setPendingSessionTransitionRequest] = useState<PendingSessionTransitionRequest | null>(null);
 
   const captchaRef = useRef<ConfirmHcaptchaRef | null>(null);
 
@@ -365,6 +370,18 @@ export default function AccountScreen() {
           captchaFailure,
         });
         recordAuthFunnelEvent("auth_failure");
+        if (
+          request.mode === "signin" &&
+          (normalizedMessage.includes("email not confirmed") || normalizedMessage.includes("email_not_confirmed"))
+        ) {
+          const nextPendingVerification: PendingEmailVerificationState = {
+            email: request.email,
+          };
+          setPendingVerification(nextPendingVerification);
+          savePendingVerification(nextPendingVerification);
+          setAuthStep("verify-email");
+          setVerificationCode("");
+        }
         setAuthMessage(inferFriendlyAuthError(error));
       } finally {
         setAuthLoading(false);
@@ -443,6 +460,53 @@ export default function AccountScreen() {
     [inferCaptchaTokenStatus]
   );
 
+  const executeSessionTransition = useCallback(
+    async (request: PendingSessionTransitionRequest, captchaToken?: string) => {
+      setAuthLoading(true);
+      setAuthMessage(null);
+
+      try {
+        if (request.mode === "delete-account") {
+          await profileService.deleteAccount();
+        }
+
+        try {
+          await profileService.signOut();
+        } catch (signOutError) {
+          logger.warn("auth.sign-out.failed", {
+            reason: signOutError instanceof Error ? signOutError.message : "unknown",
+            mode: request.mode,
+          });
+        }
+
+        const anonymousSession = await profileService.bootstrapSession(captchaToken);
+        resetAudioState();
+        setUserSession({
+          userId: anonymousSession.profile.id,
+          isAnonymous: anonymousSession.isAnonymous,
+          profile: anonymousSession.profile,
+        });
+        setLastSignOutReason("manual");
+        setAuthGuidance(null);
+        setAuthPassword("");
+        setAuthStep("credentials");
+        setPendingVerification(null);
+        setVerificationCode("");
+        savePendingVerification(null);
+        setAuthMessage(
+          request.mode === "delete-account"
+            ? "Your account has been deleted. You're now in anonymous mode."
+            : "Signed out. You're now in anonymous mode."
+        );
+      } catch (error) {
+        setAuthMessage(inferFriendlyAuthError(error));
+      } finally {
+        setAuthLoading(false);
+      }
+    },
+    [resetAudioState, savePendingVerification, setAuthGuidance, setLastSignOutReason, setUserSession]
+  );
+
   const startCaptchaChallenge = useCallback((request: PendingAuthRequest): boolean => {
     if (!captchaEnabled) {
       const reason = !captchaConfigured
@@ -462,6 +526,7 @@ export default function AccountScreen() {
     setCaptchaErrorMessage(null);
     setCaptchaPending(true);
     setPendingResendCodeRequest(null);
+    setPendingSessionTransitionRequest(null);
     setPendingAuthRequest(request);
     captchaRef.current?.show();
     return true;
@@ -486,14 +551,40 @@ export default function AccountScreen() {
     setCaptchaErrorMessage(null);
     setCaptchaPending(true);
     setPendingAuthRequest(null);
+    setPendingSessionTransitionRequest(null);
     setPendingResendCodeRequest(request);
+    captchaRef.current?.show();
+    return true;
+  }, [captchaConfig.message, captchaConfig.valid, captchaConfigured, captchaEnabled]);
+
+  const startSessionTransitionCaptchaChallenge = useCallback((request: PendingSessionTransitionRequest): boolean => {
+    if (!captchaEnabled) {
+      const reason = !captchaConfigured
+        ? "captcha-disabled"
+        : !captchaConfig.valid
+          ? "captcha-config-invalid"
+          : "captcha-module-unavailable";
+      logger.warn("auth.captcha.challenge.start.blocked", { mode: request.mode, reason });
+      setCaptchaErrorMessage(captchaConfig.message ?? "Verification is temporarily unavailable. Please try again.");
+      return false;
+    }
+
+    logger.info("auth.captcha.challenge.start", {
+      mode: request.mode,
+      emailDomain: "unknown",
+    });
+    setCaptchaErrorMessage(null);
+    setCaptchaPending(true);
+    setPendingAuthRequest(null);
+    setPendingResendCodeRequest(null);
+    setPendingSessionTransitionRequest(request);
     captchaRef.current?.show();
     return true;
   }, [captchaConfig.message, captchaConfig.valid, captchaConfigured, captchaEnabled]);
 
   const handleCaptchaMessage = useCallback((event: HCaptchaMessageEvent) => {
     const payload = event.nativeEvent.data;
-    const pendingRequest = pendingAuthRequest ?? pendingResendCodeRequest;
+    const pendingRequest = pendingAuthRequest ?? pendingResendCodeRequest ?? pendingSessionTransitionRequest;
     const payloadTag =
       payload === "open" || payload === "challenge-expired" || payload === "cancel" || payload === "challenge-closed"
         ? payload
@@ -526,7 +617,7 @@ export default function AccountScreen() {
       if (token.length === 0) {
         logger.warn("auth.captcha.token.invalid", {
           mode: pendingRequest.mode,
-          emailDomain: pendingRequest.emailDomain,
+          emailDomain: "emailDomain" in pendingRequest ? pendingRequest.emailDomain : "unknown",
           reason: "empty-token",
         });
         setCaptchaPending(false);
@@ -537,13 +628,21 @@ export default function AccountScreen() {
 
       captchaRef.current?.hide();
       event.markUsed?.();
-      setAuthMessage(pendingAuthRequest ? "Verifying..." : "Requesting a new code...");
+      setAuthMessage(
+        pendingAuthRequest
+          ? "Verifying..."
+          : pendingResendCodeRequest
+            ? "Requesting a new code..."
+            : "Completing account transition..."
+      );
       setCaptchaPending(false);
       setCaptchaErrorMessage(null);
       if (pendingAuthRequest) {
         void executeAuth(pendingAuthRequest, token);
       } else if (pendingResendCodeRequest) {
         void executeResendCode(pendingResendCodeRequest, token);
+      } else if (pendingSessionTransitionRequest) {
+        void executeSessionTransition(pendingSessionTransitionRequest, token);
       } else {
         logger.warn("auth.captcha.message.ignored", {
           reason: "pending-request-cleared-before-success",
@@ -552,6 +651,7 @@ export default function AccountScreen() {
       }
       setPendingAuthRequest(null);
       setPendingResendCodeRequest(null);
+      setPendingSessionTransitionRequest(null);
       return;
     }
 
@@ -561,14 +661,22 @@ export default function AccountScreen() {
     captchaRef.current?.hide();
     logger.warn("auth.captcha.verify.request.failure", {
       mode: pendingRequest.mode,
-      emailDomain: pendingRequest.emailDomain,
+      emailDomain: "emailDomain" in pendingRequest ? pendingRequest.emailDomain : "unknown",
       code: payload,
     });
     setCaptchaPending(false);
     setPendingAuthRequest(null);
     setPendingResendCodeRequest(null);
+    setPendingSessionTransitionRequest(null);
     setCaptchaErrorMessage(toUserFriendlyCaptchaErrorMessage(payload));
-  }, [executeAuth, executeResendCode, pendingAuthRequest, pendingResendCodeRequest]);
+  }, [
+    executeAuth,
+    executeResendCode,
+    executeSessionTransition,
+    pendingAuthRequest,
+    pendingResendCodeRequest,
+    pendingSessionTransitionRequest,
+  ]);
 
   useFocusEffect(
     useCallback(() => {
@@ -605,66 +713,23 @@ export default function AccountScreen() {
   };
 
   const handleSignOut = async () => {
-    setAuthLoading(true);
-    setAuthMessage(null);
-
-    try {
-      await profileService.signOut();
-      const anonymousSession = await profileService.bootstrapSession();
-      resetAudioState();
-      setUserSession({
-        userId: anonymousSession.profile.id,
-        isAnonymous: anonymousSession.isAnonymous,
-        profile: anonymousSession.profile,
-      });
-      setLastSignOutReason("manual");
-      setAuthGuidance(null);
-      setAuthPassword("");
-      setAuthStep("credentials");
-      setPendingVerification(null);
-      setVerificationCode("");
-      savePendingVerification(null);
-      setAuthMessage("Signed out. You're now in anonymous mode.");
-    } catch (error) {
-      setAuthMessage(inferFriendlyAuthError(error));
-    } finally {
-      setAuthLoading(false);
+    if (captchaConfigured) {
+      setAuthMessage(null);
+      startSessionTransitionCaptchaChallenge({ mode: "signout" });
+      return;
     }
+
+    await executeSessionTransition({ mode: "signout" });
   };
 
   const handleDeleteAccount = async () => {
-    setAuthLoading(true);
-    setAuthMessage(null);
-
-    try {
-      await profileService.deleteAccount();
-      try {
-        await profileService.signOut();
-      } catch (error) {
-        logger.warn("auth.delete-account.signout.failed", {
-          reason: error instanceof Error ? error.message : "unknown",
-        });
-      }
-      const anonymousSession = await profileService.bootstrapSession();
-      resetAudioState();
-      setUserSession({
-        userId: anonymousSession.profile.id,
-        isAnonymous: anonymousSession.isAnonymous,
-        profile: anonymousSession.profile,
-      });
-      setLastSignOutReason("manual");
-      setAuthGuidance(null);
-      setAuthPassword("");
-      setAuthStep("credentials");
-      setPendingVerification(null);
-      setVerificationCode("");
-      savePendingVerification(null);
-      setAuthMessage("Your account has been deleted. You're now in anonymous mode.");
-    } catch (error) {
-      setAuthMessage(inferFriendlyAuthError(error));
-    } finally {
-      setAuthLoading(false);
+    if (captchaConfigured) {
+      setAuthMessage(null);
+      startSessionTransitionCaptchaChallenge({ mode: "delete-account" });
+      return;
     }
+
+    await executeSessionTransition({ mode: "delete-account" });
   };
 
   const confirmDeleteAccount = () => {

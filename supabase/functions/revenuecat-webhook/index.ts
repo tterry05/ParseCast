@@ -28,18 +28,22 @@ interface RevenueCatEventPayload {
   event_timestamp_ms: number | null;
 }
 
-interface ProfileBalanceRow {
-  id: string;
+interface UserQuotaBalanceRow {
+  user_id: string;
   credit_balance: number;
 }
 
-interface ProfileSubscriptionRow {
-  id: string;
+interface UserQuotaSubscriptionRow {
+  user_id: string;
   subscription_credits: number;
 }
 
 interface ProfileExistsRow {
   id: string;
+}
+
+interface UserQuotaExistsRow {
+  user_id: string;
 }
 
 interface IdempotencyMarkerRow {
@@ -57,12 +61,12 @@ const CREDIT_PACK_UNITS: Record<string, number> = {
   "postcast.credits.10": 10,
 };
 const SUBSCRIPTION_CREDIT_ALLOTMENTS: Record<string, number> = {
-  postcast_premium_monthly_25: 25,
-  "postcast.premium.monthly.25": 25,
+  postcast_premium_monthly_25: 100,
+  "postcast.premium.monthly.25": 100,
   postcast_premium_monthly_100: 100,
   "postcast.premium.monthly.100": 100,
-  postcast_premium_launch: 25,
-  postcast_premium_monthly: 25,
+  postcast_premium_launch: 100,
+  postcast_premium_monthly: 100,
 };
 
 function readOptionalString(value: unknown): string | null {
@@ -136,6 +140,8 @@ function resolveSubscriptionCredits(productIdRaw: string | null): number {
   const normalized = productIdRaw.trim().toLowerCase();
   if (
     normalized.includes("100") ||
+    normalized.includes("monthly") ||
+    normalized.includes("launch") ||
     normalized.includes("annual") ||
     normalized.includes("yearly") ||
     normalized.includes("plus")
@@ -143,12 +149,7 @@ function resolveSubscriptionCredits(productIdRaw: string | null): number {
     return 100;
   }
 
-  if (
-    normalized.includes("25") ||
-    normalized.includes("monthly") ||
-    normalized.includes("launch") ||
-    normalized.includes("basic")
-  ) {
+  if (normalized.includes("25") || normalized.includes("basic")) {
     return 25;
   }
 
@@ -267,33 +268,33 @@ async function applyCreditIncrement(params: {
   incrementBy: number;
 }): Promise<string | null> {
   for (let attempt = 0; attempt < MAX_CREDIT_INCREMENT_RETRIES; attempt += 1) {
-    const { data: profile, error: profileError } = await params.serviceClient
-      .from("profiles")
-      .select("id, credit_balance")
-      .eq("id", params.appUserId)
+    const { data: quota, error: quotaError } = await params.serviceClient
+      .from("user_quotas")
+      .select("user_id, credit_balance")
+      .eq("user_id", params.appUserId)
       .limit(1)
-      .maybeSingle<ProfileBalanceRow>();
+      .maybeSingle<UserQuotaBalanceRow>();
 
-    if (profileError || !profile) {
-      return profileError?.message ?? "Could not load profile for credit increment.";
+    if (quotaError || !quota) {
+      return quotaError?.message ?? "Could not load user quota for credit increment.";
     }
 
-    const { data: updatedProfile, error: updateError } = await params.serviceClient
-      .from("profiles")
+    const { data: updatedQuota, error: updateError } = await params.serviceClient
+      .from("user_quotas")
       .update({
-        credit_balance: profile.credit_balance + params.incrementBy,
+        credit_balance: quota.credit_balance + params.incrementBy,
       })
-      .eq("id", params.appUserId)
-      .eq("credit_balance", profile.credit_balance)
-      .select("id")
+      .eq("user_id", params.appUserId)
+      .eq("credit_balance", quota.credit_balance)
+      .select("user_id")
       .limit(1)
-      .maybeSingle<ProfileExistsRow>();
+      .maybeSingle<UserQuotaExistsRow>();
 
     if (updateError) {
       return updateError.message;
     }
 
-    if (updatedProfile) {
+    if (updatedQuota) {
       return null;
     }
   }
@@ -307,36 +308,46 @@ async function setSubscriptionCredits(params: {
   subscriptionCredits: number;
   premiumExpiresAt: string | null;
 }): Promise<string | null> {
-  const { data: profile, error: profileError } = await params.serviceClient
-    .from("profiles")
-    .select("id, subscription_credits")
-    .eq("id", params.appUserId)
+  const { data: quota, error: quotaError } = await params.serviceClient
+    .from("user_quotas")
+    .select("user_id, subscription_credits")
+    .eq("user_id", params.appUserId)
     .limit(1)
-    .maybeSingle<ProfileSubscriptionRow>();
+    .maybeSingle<UserQuotaSubscriptionRow>();
 
-  if (profileError || !profile) {
-    return profileError?.message ?? "Could not load profile for subscription credit update.";
+  if (quotaError || !quota) {
+    return quotaError?.message ?? "Could not load user quota for subscription credit update.";
   }
 
-  const { data: updatedProfile, error: updateError } = await params.serviceClient
+  const { data: updatedQuota, error: quotaUpdateError } = await params.serviceClient
+    .from("user_quotas")
+    .update({
+      subscription_credits: params.subscriptionCredits,
+    })
+    .eq("user_id", params.appUserId)
+    .eq("subscription_credits", quota.subscription_credits)
+    .select("user_id")
+    .limit(1)
+    .maybeSingle<UserQuotaExistsRow>();
+
+  if (quotaUpdateError) {
+    return quotaUpdateError.message;
+  }
+
+  if (!updatedQuota) {
+    return "Could not update subscription credits due to concurrent updates.";
+  }
+
+  const { error: profileUpdateError } = await params.serviceClient
     .from("profiles")
     .update({
       is_premium: true,
       premium_expires_at: params.premiumExpiresAt,
-      subscription_credits: params.subscriptionCredits,
     })
-    .eq("id", params.appUserId)
-    .eq("subscription_credits", profile.subscription_credits)
-    .select("id")
-    .limit(1)
-    .maybeSingle<ProfileExistsRow>();
+    .eq("id", params.appUserId);
 
-  if (updateError) {
-    return updateError.message;
-  }
-
-  if (!updatedProfile) {
-    return "Could not update subscription credits due to concurrent updates.";
+  if (profileUpdateError) {
+    return profileUpdateError.message;
   }
 
   return null;
@@ -363,6 +374,36 @@ async function ensureProfileExists(params: {
 
   const { error: insertError } = await params.serviceClient.from("profiles").insert({
     id: params.appUserId,
+  });
+
+  if (insertError) {
+    return insertError.message;
+  }
+
+  return null;
+}
+
+async function ensureUserQuotaExists(params: {
+  serviceClient: SupabaseClient;
+  appUserId: string;
+}): Promise<string | null> {
+  const { data: existingQuota, error: lookupError } = await params.serviceClient
+    .from("user_quotas")
+    .select("user_id")
+    .eq("user_id", params.appUserId)
+    .limit(1)
+    .maybeSingle<UserQuotaExistsRow>();
+
+  if (lookupError) {
+    return lookupError.message;
+  }
+
+  if (existingQuota) {
+    return null;
+  }
+
+  const { error: insertError } = await params.serviceClient.from("user_quotas").insert({
+    user_id: params.appUserId,
   });
 
   return insertError?.message ?? null;
@@ -590,6 +631,30 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
         title: "Profile update failed",
         status: 500,
         detail: profileEnsureError,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  const userQuotaEnsureError = await ensureUserQuotaExists({
+    serviceClient,
+    appUserId,
+  });
+  if (userQuotaEnsureError) {
+    await cleanupIdempotencyMarker("user_quota_ensure_failed");
+    logger.error("revenuecat-user-quota-ensure-failed", {
+      eventId: eventPayload.id,
+      eventType,
+      appUserId,
+      error: userQuotaEnsureError,
+    });
+    return problem(
+      {
+        type: "urn:parsecast:problems:profile-update-failed",
+        title: "Profile update failed",
+        status: 500,
+        detail: userQuotaEnsureError,
         instance: `urn:parsecast:req:${requestId}`,
       },
       request

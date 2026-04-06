@@ -3,7 +3,7 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import PlayerScreen from "@/app/player";
 import { usePlayer } from "@/src/features/player";
-import { useAudioStore } from "@/src/store";
+import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import { router } from "expo-router";
 
@@ -45,13 +45,16 @@ jest.mock("@/src/features/player", () => ({
 
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
+  useUserStore: jest.fn(),
 }));
 
 jest.mock("@/src/services", () => ({
   audioService: {
+    recordPlay: jest.fn(),
+  },
+  monetizationService: {
     requestPlaybackAdDecision: jest.fn(),
     trackPlaybackAdEvent: jest.fn(),
-    recordPlay: jest.fn(),
   },
   subredditIconService: {
     getIconUrl: jest.fn(),
@@ -60,6 +63,7 @@ jest.mock("@/src/services", () => ({
 
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUsePlayer = usePlayer as jest.MockedFunction<typeof usePlayer>;
+const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockRouterCanDismiss = router.canDismiss as jest.MockedFunction<typeof router.canDismiss>;
 const mockRouterDismiss = router.dismiss as jest.MockedFunction<typeof router.dismiss>;
 const mockRouterCanGoBack = router.canGoBack as jest.MockedFunction<typeof router.canGoBack>;
@@ -108,6 +112,12 @@ describe("Player error recovery behavior", () => {
       skipPrevious: jest.fn(),
       handlePlayerExit: jest.fn(async () => undefined),
     });
+    mockUseUserStore.mockReturnValue(
+      (selector: (state: any) => any) => selector({
+        isAnonymous: true,
+        monetization: { planTier: "free" },
+      })
+    );
   });
 
   it("renders the Go Back recovery action when audioError exists", () => {
