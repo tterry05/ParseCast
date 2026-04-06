@@ -71,11 +71,7 @@ export function createAppUiStyles(palette: AppPalette) {
       minHeight: 52,
       justifyContent: "center",
       paddingHorizontal: spacing.xl,
-      shadowColor: palette.accent,
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.2,
-      shadowRadius: 8,
-      elevation: 4,
+      boxShadow: `0px 4px 8px ${palette.accent}33`, // 33 is ~20% opacity
     },
     primaryButtonText: {
       color: "#000000", // Dark text on green button for contrast

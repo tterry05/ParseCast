@@ -152,14 +152,14 @@ function parseDeleteOperationResponse(
 }
 
 export interface IProfileService {
-  bootstrapAnonymousProfile(captchaToken?: string): Promise<UserProfile>;
-  bootstrapSession(captchaToken?: string): Promise<BootstrapSessionResult>;
+  bootstrapAnonymousProfile(): Promise<UserProfile>;
+  bootstrapSession(): Promise<BootstrapSessionResult>;
   repairSession(maxAttempts?: number): Promise<SessionRepairResult>;
   refreshProfile(userId: string): Promise<UserProfile>;
-  signInWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile>;
-  signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<SignUpWithEmailResult>;
-  verifyEmailCode(email: string, code: string, captchaToken?: string): Promise<UserProfile>;
-  resendSignUpCode(email: string, captchaToken?: string): Promise<void>;
+  signInWithEmail(email: string, password: string): Promise<UserProfile>;
+  signUpWithEmail(email: string, password: string): Promise<SignUpWithEmailResult>;
+  verifyEmailCode(email: string, code: string): Promise<UserProfile>;
+  resendSignUpCode(email: string): Promise<void>;
   deleteAccount(): Promise<void>;
   deleteData(): Promise<void>;
   signOut(): Promise<void>;
@@ -204,7 +204,6 @@ const BOOTSTRAP_USER_SAFE_MESSAGES = {
   networkFailure: "We couldn't connect while starting ParseCast. Check your connection and try again.",
   sessionFailure: "We couldn't restore your session right now. Please try again.",
   anonymousSignInFailure: "We couldn't start anonymous mode right now. Please try again.",
-  captchaFailure: "Captcha verification failed. Please complete the check and try again.",
   profileFailure: "We couldn't load your profile right now. Please try again.",
 } as const;
 
@@ -215,7 +214,6 @@ type BootstrapUserSafeErrorKind =
   | "network-failure"
   | "session-failure"
   | "anonymous-sign-in-failure"
-  | "captcha-failure"
   | "profile-failure";
 
 function logProfileService(level: ProfileServiceLogLevel, event: string, data: ProfileServiceLogData = {}): void {
@@ -235,34 +233,6 @@ function logProfileService(level: ProfileServiceLogLevel, event: string, data: P
   }
 }
 
-type CaptchaTokenStatus = "missing" | "invalid" | "received";
-
-function resolveCaptchaToken(captchaToken?: string): { token: string | null; status: CaptchaTokenStatus } {
-  if (typeof captchaToken !== "string") {
-    return {
-      token: null,
-      status: "missing",
-    };
-  }
-
-  const trimmedToken = captchaToken.trim();
-  if (trimmedToken.length === 0) {
-    return {
-      token: null,
-      status: "invalid",
-    };
-  }
-
-  return {
-    token: trimmedToken,
-    status: "received",
-  };
-}
-
-function hasCaptchaToken(captchaToken?: string): boolean {
-  return resolveCaptchaToken(captchaToken).status === "received";
-}
-
 function resolveEmailDomain(email: string): string | null {
   const normalizedEmail = email.trim().toLowerCase();
   if (normalizedEmail.length === 0) {
@@ -275,17 +245,6 @@ function resolveEmailDomain(email: string): string | null {
   }
 
   return normalizedEmail.slice(atIndex + 1);
-}
-
-function isCaptchaRelatedError(message: string): boolean {
-  const normalized = message.trim().toLowerCase();
-  return (
-    normalized.includes("captcha") ||
-    normalized.includes("hcaptcha") ||
-    normalized.includes("challenge expired") ||
-    normalized.includes("challenge required") ||
-    normalized.includes("challenge has expired")
-  );
 }
 
 function isDuplicateEmailSignUpResponse(user: User, session: unknown): boolean {
@@ -315,8 +274,6 @@ function getBootstrapUserSafeMessage(kind: BootstrapUserSafeErrorKind): string {
       return BOOTSTRAP_USER_SAFE_MESSAGES.sessionFailure;
     case "anonymous-sign-in-failure":
       return BOOTSTRAP_USER_SAFE_MESSAGES.anonymousSignInFailure;
-    case "captcha-failure":
-      return BOOTSTRAP_USER_SAFE_MESSAGES.captchaFailure;
     case "profile-failure":
       return BOOTSTRAP_USER_SAFE_MESSAGES.profileFailure;
     default:
@@ -414,14 +371,13 @@ function delay(ms: number): Promise<void> {
 }
 
 export class ProfileService implements IProfileService {
-  async bootstrapAnonymousProfile(captchaToken?: string): Promise<UserProfile> {
-    const bootstrap = await this.bootstrapSession(captchaToken);
+  async bootstrapAnonymousProfile(): Promise<UserProfile> {
+    const bootstrap = await this.bootstrapSession();
     return bootstrap.profile;
   }
 
-  async bootstrapSession(captchaToken?: string): Promise<BootstrapSessionResult> {
+  async bootstrapSession(): Promise<BootstrapSessionResult> {
     logProfileService("info", "bootstrapSession.start", {
-      hasCaptchaToken: hasCaptchaToken(captchaToken),
       hasSupabaseUrl: runtimeConfig.supabaseUrl.length > 0,
       hasSupabaseAnonKey: runtimeConfig.supabaseAnonKey.length > 0,
     });
@@ -546,11 +502,10 @@ export class ProfileService implements IProfileService {
 
     let anonymousSession: { profile: UserProfile };
     try {
-      anonymousSession = await this.bootstrapAnonymousSession(captchaToken);
+      anonymousSession = await this.bootstrapAnonymousSession();
     } catch (error) {
       const signInFailureMessage = getErrorMessage(error, "Unable to initialize anonymous session.");
       logProfileService("error", "bootstrapSession.anonymousSignIn.failed", {
-        hasCaptchaToken: hasCaptchaToken(captchaToken),
         errorMessage: signInFailureMessage,
       });
 
@@ -702,65 +657,25 @@ export class ProfileService implements IProfileService {
     return this.ensureProfile(userId, userIsAnonymous);
   }
 
-  async signInWithEmail(email: string, password: string, captchaToken?: string): Promise<UserProfile> {
+  async signInWithEmail(email: string, password: string): Promise<UserProfile> {
     const trimmedEmail = email.trim().toLowerCase();
     const emailDomain = resolveEmailDomain(trimmedEmail);
-    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
-    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
-    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
 
     logProfileService("info", "signInWithEmail.request.start", {
       hasPassword: password.length > 0,
       emailDomain: emailDomain ?? "unknown",
-      captchaConfigured,
-      captchaTokenStatus,
-      hasCaptchaToken: hasResolvedCaptchaToken,
     });
 
-    if (captchaConfigured) {
-      logProfileService("info", "signInWithEmail.captcha.verify.request.start", {
-        emailDomain: emailDomain ?? "unknown",
-        captchaTokenStatus,
-      });
-      logProfileService("info", "signInWithEmail.captcha.verify.request.result", {
-        emailDomain: emailDomain ?? "unknown",
-        result:
-          captchaTokenStatus === "received"
-            ? "token-attached"
-            : captchaTokenStatus === "invalid"
-              ? "token-invalid"
-              : "token-missing",
-      });
-    }
-
-    const signInCredentials = resolvedCaptchaToken
-      ? {
-          email: trimmedEmail,
-          password,
-          options: { captchaToken: resolvedCaptchaToken },
-        }
-      : {
-          email: trimmedEmail,
-          password,
-        };
+    const signInCredentials = {
+      email: trimmedEmail,
+      password,
+    };
     const { data, error } = await supabase.auth.signInWithPassword(signInCredentials);
 
     if (error || !data.user) {
       const signInFailureMessage = error?.message ?? "Unable to sign in.";
-      const captchaFailure = isCaptchaRelatedError(signInFailureMessage);
-
-      if (captchaFailure) {
-        logProfileService("error", "signInWithEmail.captcha.verify.request.failure", {
-          emailDomain: emailDomain ?? "unknown",
-          captchaTokenStatus,
-          errorMessage: signInFailureMessage,
-        });
-      }
       logProfileService("error", "signInWithEmail.request.failure", {
         emailDomain: emailDomain ?? "unknown",
-        hasCaptchaToken: hasResolvedCaptchaToken,
-        captchaTokenStatus,
-        captchaFailure,
         errorMessage: signInFailureMessage,
       });
       throw new Error(signInFailureMessage);
@@ -769,71 +684,29 @@ export class ProfileService implements IProfileService {
     logProfileService("info", "signInWithEmail.request.success", {
       userId: data.user.id,
       emailDomain: emailDomain ?? "unknown",
-      hasCaptchaToken: hasResolvedCaptchaToken,
-      captchaTokenStatus,
     });
     return this.ensureProfile(data.user.id, false);
   }
 
-  async signUpWithEmail(email: string, password: string, captchaToken?: string): Promise<SignUpWithEmailResult> {
+  async signUpWithEmail(email: string, password: string): Promise<SignUpWithEmailResult> {
     const trimmedEmail = email.trim().toLowerCase();
     const emailDomain = resolveEmailDomain(trimmedEmail);
-    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
-    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
-    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
 
     logProfileService("info", "signUpWithEmail.request.start", {
       hasPassword: password.length > 0,
       emailDomain: emailDomain ?? "unknown",
-      captchaConfigured,
-      captchaTokenStatus,
-      hasCaptchaToken: hasResolvedCaptchaToken,
     });
 
-    if (captchaConfigured) {
-      logProfileService("info", "signUpWithEmail.captcha.verify.request.start", {
-        emailDomain: emailDomain ?? "unknown",
-        captchaTokenStatus,
-      });
-      logProfileService("info", "signUpWithEmail.captcha.verify.request.result", {
-        emailDomain: emailDomain ?? "unknown",
-        result:
-          captchaTokenStatus === "received"
-            ? "token-attached"
-            : captchaTokenStatus === "invalid"
-              ? "token-invalid"
-              : "token-missing",
-      });
-    }
-
-    const signUpCredentials = resolvedCaptchaToken
-      ? {
-          email: trimmedEmail,
-          password,
-          options: { captchaToken: resolvedCaptchaToken },
-        }
-      : {
-          email: trimmedEmail,
-          password,
-        };
+    const signUpCredentials = {
+      email: trimmedEmail,
+      password,
+    };
     const { data, error } = await supabase.auth.signUp(signUpCredentials);
 
     if (error || !data.user) {
       const signUpFailureMessage = error?.message ?? "Unable to create account.";
-      const captchaFailure = isCaptchaRelatedError(signUpFailureMessage);
-
-      if (captchaFailure) {
-        logProfileService("error", "signUpWithEmail.captcha.verify.request.failure", {
-          emailDomain: emailDomain ?? "unknown",
-          captchaTokenStatus,
-          errorMessage: signUpFailureMessage,
-        });
-      }
       logProfileService("error", "signUpWithEmail.request.failure", {
         emailDomain: emailDomain ?? "unknown",
-        hasCaptchaToken: hasResolvedCaptchaToken,
-        captchaTokenStatus,
-        captchaFailure,
         errorMessage: signUpFailureMessage,
       });
       throw new Error(signUpFailureMessage);
@@ -844,8 +717,6 @@ export class ProfileService implements IProfileService {
       logProfileService("warn", "signUpWithEmail.request.duplicateEmail", {
         userId: data.user.id,
         emailDomain: emailDomain ?? "unknown",
-        hasCaptchaToken: hasResolvedCaptchaToken,
-        captchaTokenStatus,
         identitiesCount,
       });
       throw new Error(DUPLICATE_EMAIL_SIGN_UP_MESSAGE);
@@ -855,7 +726,6 @@ export class ProfileService implements IProfileService {
       logProfileService("warn", "signUpWithEmail.request.emailConfirmationRequired", {
         userId: data.user.id,
         emailDomain: emailDomain ?? "unknown",
-        hasCaptchaToken: hasResolvedCaptchaToken,
       });
       return {
         status: "verification_required",
@@ -868,8 +738,6 @@ export class ProfileService implements IProfileService {
     logProfileService("info", "signUpWithEmail.request.success", {
       userId: data.user.id,
       emailDomain: emailDomain ?? "unknown",
-      hasCaptchaToken: hasResolvedCaptchaToken,
-      captchaTokenStatus,
     });
     return {
       status: "signed_in",
@@ -877,58 +745,31 @@ export class ProfileService implements IProfileService {
     };
   }
 
-  async verifyEmailCode(email: string, code: string, captchaToken?: string): Promise<UserProfile> {
+  async verifyEmailCode(email: string, code: string): Promise<UserProfile> {
     const trimmedEmail = email.trim().toLowerCase();
     const trimmedCode = code.trim();
     const emailDomain = resolveEmailDomain(trimmedEmail);
-    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
-    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
-    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
 
     logProfileService("info", "verifyEmailCode.request.start", {
       emailDomain: emailDomain ?? "unknown",
       codeLength: trimmedCode.length,
-      captchaConfigured,
-      captchaTokenStatus,
-      hasCaptchaToken: hasResolvedCaptchaToken,
     });
 
     const verifyParams: {
       email: string;
       token: string;
       type: "signup";
-      options?: {
-        captchaToken: string;
-      };
     } = {
       email: trimmedEmail,
       token: trimmedCode,
       type: "signup",
     };
 
-    if (resolvedCaptchaToken) {
-      verifyParams.options = {
-        captchaToken: resolvedCaptchaToken,
-      };
-    }
-
     const { data, error } = await supabase.auth.verifyOtp(verifyParams);
     if (error || !data.user) {
       const verifyFailureMessage = error?.message ?? "Unable to verify email code.";
-      const captchaFailure = isCaptchaRelatedError(verifyFailureMessage);
-
-      if (captchaFailure) {
-        logProfileService("error", "verifyEmailCode.captcha.verify.request.failure", {
-          emailDomain: emailDomain ?? "unknown",
-          captchaTokenStatus,
-          errorMessage: verifyFailureMessage,
-        });
-      }
       logProfileService("error", "verifyEmailCode.request.failure", {
         emailDomain: emailDomain ?? "unknown",
-        hasCaptchaToken: hasResolvedCaptchaToken,
-        captchaTokenStatus,
-        captchaFailure,
         errorMessage: verifyFailureMessage,
       });
       throw new Error(verifyFailureMessage);
@@ -937,58 +778,31 @@ export class ProfileService implements IProfileService {
     logProfileService("info", "verifyEmailCode.request.success", {
       userId: data.user.id,
       emailDomain: emailDomain ?? "unknown",
-      hasCaptchaToken: hasResolvedCaptchaToken,
-      captchaTokenStatus,
     });
     return this.ensureProfile(data.user.id, false);
   }
 
-  async resendSignUpCode(email: string, captchaToken?: string): Promise<void> {
+  async resendSignUpCode(email: string): Promise<void> {
     const trimmedEmail = email.trim().toLowerCase();
     const emailDomain = resolveEmailDomain(trimmedEmail);
-    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
-    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
-    const hasResolvedCaptchaToken = captchaTokenStatus === "received";
 
     logProfileService("info", "resendSignUpCode.request.start", {
       emailDomain: emailDomain ?? "unknown",
-      captchaConfigured,
-      hasCaptchaToken: hasResolvedCaptchaToken,
-      captchaTokenStatus,
     });
 
     const resendParams: {
       type: "signup";
       email: string;
-      options?: {
-        captchaToken: string;
-      };
     } = {
       type: "signup",
       email: trimmedEmail,
     };
-    if (resolvedCaptchaToken) {
-      resendParams.options = {
-        captchaToken: resolvedCaptchaToken,
-      };
-    }
 
     const { error } = await supabase.auth.resend(resendParams);
     if (error) {
       const resendFailureMessage = error.message || "Unable to resend verification code.";
-      const captchaFailure = isCaptchaRelatedError(resendFailureMessage);
-      if (captchaFailure) {
-        logProfileService("error", "resendSignUpCode.captcha.verify.request.failure", {
-          emailDomain: emailDomain ?? "unknown",
-          captchaTokenStatus,
-          errorMessage: resendFailureMessage,
-        });
-      }
       logProfileService("error", "resendSignUpCode.request.failure", {
         emailDomain: emailDomain ?? "unknown",
-        hasCaptchaToken: hasResolvedCaptchaToken,
-        captchaTokenStatus,
-        captchaFailure,
         errorMessage: resendFailureMessage,
       });
       throw new Error(resendFailureMessage);
@@ -996,8 +810,6 @@ export class ProfileService implements IProfileService {
 
     logProfileService("info", "resendSignUpCode.request.success", {
       emailDomain: emailDomain ?? "unknown",
-      hasCaptchaToken: hasResolvedCaptchaToken,
-      captchaTokenStatus,
     });
   }
 
@@ -1076,45 +888,14 @@ export class ProfileService implements IProfileService {
     });
   }
 
-  private async bootstrapAnonymousSession(captchaToken?: string): Promise<{ profile: UserProfile }> {
-    const { token: resolvedCaptchaToken, status: captchaTokenStatus } = resolveCaptchaToken(captchaToken);
-    const captchaConfigured = runtimeConfig.hcaptchaSiteKey.length > 0;
-    if (captchaConfigured) {
-      logProfileService("info", "bootstrapAnonymousSession.captcha.verify.request.start", {
-        captchaTokenStatus,
-      });
-      logProfileService("info", "bootstrapAnonymousSession.captcha.verify.request.result", {
-        result:
-          captchaTokenStatus === "received"
-            ? "token-attached"
-            : captchaTokenStatus === "invalid"
-              ? "token-invalid"
-              : "token-missing",
-      });
-    }
-
-    const anonymousCredentials = resolvedCaptchaToken
-      ? {
-          options: { captchaToken: resolvedCaptchaToken },
-        }
-      : undefined;
-    logProfileService("info", "bootstrapAnonymousSession.signIn.start", {
-      hasCaptchaToken: captchaTokenStatus === "received",
-      captchaTokenStatus,
-    });
+  private async bootstrapAnonymousSession(): Promise<{ profile: UserProfile }> {
+    const anonymousCredentials = undefined;
+    logProfileService("info", "bootstrapAnonymousSession.signIn.start", {});
 
     const { data: signInData, error: signInError } = await supabase.auth.signInAnonymously(anonymousCredentials);
     if (signInError || !signInData.user) {
       const signInErrorMessage = signInError?.message ?? "Unable to initialize anonymous session.";
-      if (isCaptchaRelatedError(signInErrorMessage)) {
-        logProfileService("error", "bootstrapAnonymousSession.captcha.verify.request.failure", {
-          captchaTokenStatus,
-          errorMessage: signInErrorMessage,
-        });
-      }
       logProfileService("error", "bootstrapAnonymousSession.signIn.failed", {
-        hasCaptchaToken: captchaTokenStatus === "received",
-        captchaTokenStatus,
         errorMessage: signInErrorMessage,
       });
 
@@ -1122,17 +903,11 @@ export class ProfileService implements IProfileService {
         throw new BootstrapUserSafeError("anonymous-sign-in-failure");
       }
 
-      if (isCaptchaRelatedError(signInErrorMessage)) {
-        throw new BootstrapUserSafeError("captcha-failure");
-      }
-
       throw new BootstrapUserSafeError("anonymous-sign-in-failure");
     }
 
     logProfileService("info", "bootstrapAnonymousSession.signIn.success", {
       userId: signInData.user.id,
-      hasCaptchaToken: captchaTokenStatus === "received",
-      captchaTokenStatus,
     });
 
     let profile: UserProfile;
@@ -1334,4 +1109,3 @@ export class ProfileService implements IProfileService {
     return mergeProfileWithQuota(profile, quota ?? null);
   }
 }
-

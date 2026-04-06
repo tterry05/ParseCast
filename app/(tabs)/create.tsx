@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useReducer } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -22,13 +22,14 @@ import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { adminService, audioService, subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore, useSystemStore } from "@/src/store";
-import { colors, spacing, type AppPalette } from "@/src/theme";
+import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type {
   Episode,
   GenerateAudioRequest,
-  ProblemDetails,
+  GenerationJobCacheReusedResponse,
   GenerationJobListItem,
   GenerationMode,
+  ProblemDetails,
   VoiceId,
 } from "@/src/types";
 import {
@@ -46,6 +47,43 @@ const LIFETIME_GENERATION_LIMIT = 3;
 export const HOME_AUTO_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
 type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/index" | "/player" | "/(modals)/paywall";
 const PAYWALL_ROUTE: HomeRoute = "/(modals)/paywall";
+
+interface GenerationState {
+  redditUrl: string;
+  errorMessage: string | null;
+  generationFailureNotice: GenerationFailureNotice | null;
+  cacheReuseNotice: GenerationJobCacheReusedResponse | null;
+  generationMode: GenerationMode;
+  podcastHostVoiceId: VoiceId;
+  podcastGuestVoiceId: VoiceId;
+  isAutoRefreshing: boolean;
+}
+
+type GenerationAction =
+  | { type: "SET_REDDIT_URL"; payload: string }
+  | { type: "SET_ERROR_MESSAGE"; payload: string | null }
+  | { type: "SET_FAILURE_NOTICE"; payload: GenerationFailureNotice | null }
+  | { type: "SET_CACHE_REUSE_NOTICE"; payload: GenerationJobCacheReusedResponse | null }
+  | { type: "SET_GENERATION_MODE"; payload: GenerationMode }
+  | { type: "SET_HOST_VOICE"; payload: VoiceId }
+  | { type: "SET_GUEST_VOICE"; payload: VoiceId }
+  | { type: "SET_AUTO_REFRESHING"; payload: boolean }
+  | { type: "RESET_FORM" };
+
+function generationReducer(state: GenerationState, action: GenerationAction): GenerationState {
+  switch (action.type) {
+    case "SET_REDDIT_URL": return { ...state, redditUrl: action.payload };
+    case "SET_ERROR_MESSAGE": return { ...state, errorMessage: action.payload };
+    case "SET_FAILURE_NOTICE": return { ...state, generationFailureNotice: action.payload };
+    case "SET_CACHE_REUSE_NOTICE": return { ...state, cacheReuseNotice: action.payload };
+    case "SET_GENERATION_MODE": return { ...state, generationMode: action.payload };
+    case "SET_HOST_VOICE": return { ...state, podcastHostVoiceId: action.payload };
+    case "SET_GUEST_VOICE": return { ...state, podcastGuestVoiceId: action.payload };
+    case "SET_AUTO_REFRESHING": return { ...state, isAutoRefreshing: action.payload };
+    case "RESET_FORM": return { ...state, redditUrl: "", errorMessage: null, generationFailureNotice: null, cacheReuseNotice: null };
+    default: return state;
+  }
+}
 
 interface JobNotificationTracker {
   status: GenerationJobListItem["status"];
@@ -72,6 +110,7 @@ function buildGenerationRequestKey(request: GenerateAudioRequest): string {
     request.voiceId,
     request.podcastHostVoiceId ?? "none",
     request.podcastGuestVoiceId ?? "none",
+    request.confirmVoiceVariant === true ? "confirm" : "default",
     request.redditUrl.trim().toLowerCase(),
   ].join(":");
 }
@@ -93,12 +132,34 @@ function buildRetryRequestFromGenerationJob(job: GenerationJobListItem): Generat
       requestId: `mobile-job-retry-${Date.now()}`,
     };
   }
-
   return {
     redditUrl: job.canonicalUrl,
     voiceId: job.requestedVoiceId,
     mode: "narration",
     requestId: `mobile-job-retry-${Date.now()}`,
+  };
+}
+
+function mapCacheReusedResponseToEpisode(response: GenerationJobCacheReusedResponse): Episode {
+  const episode = response.episode;
+  return {
+    id: episode.id,
+    redditUrl: episode.canonicalUrl,
+    redditUrlHash: episode.redditUrlHash,
+    subreddit: episode.subreddit,
+    title: episode.title,
+    sourcePostId: episode.sourcePostId,
+    sourceAuthor: episode.sourceAuthor,
+    audioUrl: episode.audioUrl,
+    audioMimeType: episode.audioMimeType,
+    durationSeconds: episode.durationSeconds,
+    voiceId: episode.voiceId,
+    generationMode: episode.generationMode,
+    podcastHostVoiceId: episode.podcastHostVoiceId,
+    podcastGuestVoiceId: episode.podcastGuestVoiceId,
+    generationModel: episode.generationModel,
+    generationPromptVersion: episode.generationPromptVersion,
+    createdAt: episode.createdAt,
   };
 }
 
@@ -111,991 +172,312 @@ function truncateTitle(title: string): string {
 }
 
 function trimSubredditLabel(subreddit: string): string {
-  if (!subreddit) {
-    return "r/unknown";
-  }
+  if (!subreddit) return "r/unknown";
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
 }
 
 function resolveGreetingByLocalHour(date: Date = new Date()): string {
   const hour = date.getHours();
-  if (hour >= 5 && hour < 12) {
-    return "Good morning";
-  }
-  if (hour >= 12 && hour < 17) {
-    return "Good afternoon";
-  }
-  if (hour >= 17 && hour < 21) {
-    return "Good evening";
-  }
+  if (hour >= 5 && hour < 12) return "Good morning";
+  if (hour >= 12 && hour < 17) return "Good afternoon";
+  if (hour >= 17 && hour < 21) return "Good evening";
   return "Good night";
 }
 
 export function shouldRunAutoRefresh(lastAutoRefreshAtMs: number | null, nowMs: number): boolean {
-  if (lastAutoRefreshAtMs === null) {
-    return true;
-  }
+  if (lastAutoRefreshAtMs === null) return true;
   return nowMs - lastAutoRefreshAtMs >= HOME_AUTO_REFRESH_COOLDOWN_MS;
 }
 
 function navigateWithLogging(route: HomeRoute | string, source: string): void {
-  logger.debug("navigation.tap", {
-    source,
-    targetRoute: route,
-  });
+  logger.debug("navigation.tap", { source, targetRoute: route });
   router.push(route as never);
 }
 
 function isEntitlementPaywallProblem(problem: ProblemDetails | null): boolean {
-  if (!problem || problem.status !== 402) {
-    return false;
-  }
+  if (!problem || problem.status !== 402) return false;
   const reason = problem.entitlement?.reason;
-  if (
-    reason === "no_trial" ||
-    reason === "no_credits" ||
-    reason === "not_premium" ||
-    reason === "device_trial_exhausted"
-  ) {
-    return true;
-  }
-  const normalizedMessage = `${problem.title} ${problem.detail ?? ""} ${problem.type}`.toLowerCase();
-  return (
-    normalizedMessage.includes("premium") ||
-    normalizedMessage.includes("credit") ||
-    normalizedMessage.includes("trial") ||
-    normalizedMessage.includes("entitlement") ||
-    normalizedMessage.includes("paywall")
-  );
+  if (reason === "no_trial" || reason === "no_credits" || reason === "not_premium" || reason === "device_trial_exhausted") return true;
+  const normalized = `${problem.title} ${problem.detail ?? ""} ${problem.type}`.toLowerCase();
+  return normalized.includes("premium") || normalized.includes("credit") || normalized.includes("trial") || normalized.includes("entitlement") || normalized.includes("paywall");
 }
 
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
-  const styles = useMemo(() => createStyles(palette), [palette]);
-
-  const [redditUrl, setRedditUrl] = useState("");
-  const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [generationFailureNotice, setGenerationFailureNotice] = useState<GenerationFailureNotice | null>(null);
-  const [generationMode, setGenerationMode] = useState<GenerationMode>("narration");
-  const [podcastHostVoice, setPodcastHostVoice] = useState<VoiceId>("Puck");
-  const [podcastGuestVoice, setPodcastGuestVoice] = useState<VoiceId>("Kore");
-
-  const lastAutoRefreshAtRef = useRef<number | null>(null);
-  const pendingNotificationsRef = useRef<Map<string, JobNotificationTracker>>(new Map());
-  const latestJobsPollRef = useRef<string | null>(null);
-  const hasHydratedJobTrackerRef = useRef(false);
-  const lastPaywallProblemRef = useRef<string | null>(null);
-  const generationRetryAttemptsRef = useRef<Map<string, number>>(new Map());
-  const lastSubmittedGenerateRequestRef = useRef<GenerateAudioRequest | null>(null);
-
+  const ui = useMemo(() => createAppUiStyles(palette), [palette]);
+  
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const isGenerationLocked = useSystemStore((state) => state.isGenerationLocked);
-  const lockdownReason = useSystemStore((state) => state.lockdownReason);
-  const setGenerationLockdown = useSystemStore((state) => state.setGenerationLockdown);
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
 
-  const navigateToAccountFlow = useCallback(() => {
-    navigateWithLogging(accountRoute, "home.auth-cta");
-  }, [accountRoute]);
+  const { episodes, refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
+  const { loading: isGenerating, generate } = useGenerateAudio();
 
-  const openPaywall = useCallback((source: string) => {
-    navigateWithLogging(PAYWALL_ROUTE, source);
+  const [state, dispatch] = useReducer(generationReducer, {
+    redditUrl: "",
+    errorMessage: null,
+    generationFailureNotice: null,
+    cacheReuseNotice: null,
+    generationMode: "narration",
+    podcastHostVoiceId: voicePreference,
+    podcastGuestVoiceId: voicePreference === "Kore" ? "Puck" : "Kore",
+    isAutoRefreshing: false,
+  });
+
+  const lastSubmittedGenerateRequestRef = useRef<GenerateAudioRequest | null>(null);
+  const generationRetryAttemptsRef = useRef<Map<string, number>>(new Map());
+  const jobNotificationStateRef = useRef<Map<string, JobNotificationTracker>>(new Map());
+  const submitGenerationRequestRef = useRef<((payload: GenerateAudioRequest, isRetry: boolean) => Promise<boolean>) | null>(null);
+
+  const submitGenerationRequest = useCallback(async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
+    if (submitGenerationRequestRef.current) {
+      return await submitGenerationRequestRef.current(requestPayload, isRetry);
+    }
+    return false;
   }, []);
 
-  const { loading, problem, statusMessage, generate } = useGenerateAudio();
-  const { episodes, refresh: refreshLibrary } = useLibrary();
-  const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
-
-  const featuredEpisodes = episodes.slice(0, 5);
-  const activeValidationErrorMessage = errorMessage;
-  const greetingMessage = resolveGreetingByLocalHour();
-  const isProUser = profile?.planTier === "pro";
-
-  const trialGenerationsRemaining = Math.max(0, profile?.trialGenerationsRemaining ?? 0);
-  const proMonthlyGenerationsRemaining = Math.max(
-    0,
-    profile?.subscriptionCredits ?? PRO_MONTHLY_GENERATION_LIMIT
-  );
-  const generationSummaryText = isProUser
-    ? `Pro ${proMonthlyGenerationsRemaining}/${PRO_MONTHLY_GENERATION_LIMIT} generations left this month`
-    : isAnonymous
-      ? `${LIFETIME_GENERATION_LIMIT} lifetime generations`
-      : `${trialGenerationsRemaining} trial generation${trialGenerationsRemaining === 1 ? "" : "s"} remaining`;
-
   useEffect(() => {
-    if (!problem) {
-      lastPaywallProblemRef.current = null;
-      return;
-    }
-
-    if (!isEntitlementPaywallProblem(problem)) {
-      return;
-    }
-
-    const problemKey = `${problem.type}:${problem.status}:${problem.entitlement?.reason ?? "none"}:${problem.detail ?? ""}`;
-    if (lastPaywallProblemRef.current === problemKey) {
-      return;
-    }
-
-    lastPaywallProblemRef.current = problemKey;
-    openPaywall("home.generate.entitlement-denied");
-  }, [openPaywall, problem]);
-
-  const handleGenerationModeSelection = useCallback(
-    (nextMode: GenerationMode) => {
-      setGenerationMode(nextMode);
-      setErrorMessage(null);
-      setGenerationFailureNotice(null);
-    },
-    []
-  );
-
-  const submitGenerationRequest = useCallback(
-    async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
+    submitGenerationRequestRef.current = async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
       const requestKey = buildGenerationRequestKey(requestPayload);
       lastSubmittedGenerateRequestRef.current = requestPayload;
-      if (!isRetry) {
-        generationRetryAttemptsRef.current.set(requestKey, 0);
-      }
+      if (!isRetry) generationRetryAttemptsRef.current.set(requestKey, 0);
 
-      setGenerationFailureNotice(null);
-      const success = await generate(requestPayload);
-      if (success) {
-        if (!isRetry) {
-          generationRetryAttemptsRef.current.delete(requestKey);
-        }
+      dispatch({ type: "SET_ERROR_MESSAGE", payload: null });
+      dispatch({ type: "SET_FAILURE_NOTICE", payload: null });
+      dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
+
+      const result = await generate(requestPayload);
+      if (result.outcome === "enqueued") {
+        dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
         lastSubmittedGenerateRequestRef.current = null;
-        logger.info("generation.request.completed", {
-          requestKey,
-          isRetry,
-        });
-        setRedditUrl("");
+        logger.info("generation.request.completed", { requestKey, isRetry });
+        dispatch({ type: "SET_REDDIT_URL", payload: "" });
         router.push("/(tabs)/library");
-      } else {
-        logger.warn("generation.request.failed", {
-          requestKey,
-          isRetry,
-        });
+        return true;
       }
 
-      return success;
-    },
-    [generate]
-  );
-
-  useEffect(() => {
-    if (!problem || isEntitlementPaywallProblem(problem)) {
-      return;
-    }
-
-    const requestPayload = lastSubmittedGenerateRequestRef.current;
-    const requestKey = requestPayload ? buildGenerationRequestKey(requestPayload) : `${problem.type}:${problem.status}`;
-    const retryAttempts = generationRetryAttemptsRef.current.get(requestKey) ?? 0;
-    const presentation = presentGenerationProblem(problem);
-    const uiState = createGenerationErrorUiState(presentation, {
-      retryAttempted: retryAttempts > 0,
-      retryable: true,
-    });
-
-    logger.warn("generation.submit.failure.notice", {
-      requestKey,
-      retryAttempts,
-      status: problem.status,
-      problemType: problem.type,
-      errorKind: presentation.kind,
-    });
-    if (uiState.showReportIssue) {
-      logger.warn("generation.submit.failure.retry-exhausted", {
-        requestKey,
-        retryAttempts,
-        status: problem.status,
-        problemType: problem.type,
-        errorKind: presentation.kind,
-      });
-    }
-
-    setGenerationFailureNotice({
-      requestKey,
-      requestPayload,
-      source: "submit",
-      uiState,
-    });
-  }, [problem]);
-
-  const handleRetryGenerationFailure = useCallback(async () => {
-    const activeNotice = generationFailureNotice;
-    if (!activeNotice) {
-      logger.debug("generation.retry.ignored", {
-        reason: "missing-active-notice",
-      });
-      return;
-    }
-
-    if (!activeNotice.uiState.canRetry) {
-      logger.debug("generation.retry.ignored", {
-        reason: "retry-not-allowed",
-        source: activeNotice.source,
-        requestKey: activeNotice.requestKey,
-      });
-      return;
-    }
-
-    if (!activeNotice.requestPayload) {
-      logger.warn("generation.retry.ignored", {
-        reason: "missing-request-payload",
-        source: activeNotice.source,
-        requestKey: activeNotice.requestKey,
-      });
-      return;
-    }
-
-    const currentAttempts = generationRetryAttemptsRef.current.get(activeNotice.requestKey) ?? 0;
-    if (currentAttempts >= 1) {
-      logger.debug("generation.retry.ignored", {
-        reason: "retry-limit-reached",
-        source: activeNotice.source,
-        requestKey: activeNotice.requestKey,
-        currentAttempts,
-      });
-      return;
-    }
-
-    generationRetryAttemptsRef.current.set(activeNotice.requestKey, currentAttempts + 1);
-    logger.info("generation.retry.requested", {
-      source: activeNotice.source,
-      requestKey: activeNotice.requestKey,
-      previousAttempts: currentAttempts,
-    });
-
-    await submitGenerationRequest(
-      {
-        ...activeNotice.requestPayload,
-        requestId: `mobile-retry-${Date.now()}`,
-      },
-      true
-    );
-  }, [generationFailureNotice, submitGenerationRequest]);
-
-  const handleReportIssuePress = useCallback(() => {
-    logger.info("generation.report-issue.tap", {
-      source: generationFailureNotice?.source ?? "unknown",
-      requestKey: generationFailureNotice?.requestKey ?? null,
-      errorKind: generationFailureNotice?.uiState.kind ?? null,
-    });
-    navigateWithLogging("/(modals)/report-issue?source=generation_error", "home.generate.report-issue");
-  }, [generationFailureNotice]);
-
-  const checkLockdownStatus = useCallback(async () => {
-    const result = await adminService.getLockdownStatus();
-    if (result.error) {
-      return;
-    }
-
-    const { isLocked, reason } = result.data;
-    if (isLocked) {
-      setGenerationLockdown(true, reason);
-      logger.warn("generation.lockdown.active", {
-        reason: reason ?? "no-reason-provided",
-      });
-    } else {
-      setGenerationLockdown(false);
-    }
-  }, [setGenerationLockdown]);
-
-  useFocusEffect(
-    useCallback(() => {
-      const nowMs = Date.now();
-      if (!shouldRunAutoRefresh(lastAutoRefreshAtRef.current, nowMs)) {
-        return;
+      if (result.outcome === "cache_reused" && result.response?.outcome === "cache_reused") {
+        if (!isRetry) generationRetryAttemptsRef.current.delete(requestKey);
+        lastSubmittedGenerateRequestRef.current = null;
+        dispatch({ type: "SET_FAILURE_NOTICE", payload: null });
+        dispatch({ type: "SET_ERROR_MESSAGE", payload: null });
+        dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: result.response });
+        dispatch({ type: "SET_REDDIT_URL", payload: "" });
+        return true;
       }
 
-      lastAutoRefreshAtRef.current = nowMs;
-      void refreshLibrary();
-      void checkLockdownStatus();
-    }, [checkLockdownStatus, refreshLibrary])
-  );
-
-  useEffect(() => {
-    let cancelled = false;
-    const pollJobs = async () => {
-      const requestToken = `jobs-${Date.now()}`;
-      latestJobsPollRef.current = requestToken;
-      const result = await audioService.listGenerationJobs({
-        statuses: ["pending", "in_progress", "succeeded", "failed"],
-        limit: 25,
-      });
-
-      if (cancelled || latestJobsPollRef.current !== requestToken || result.error) {
-        return;
+      if (result.outcome === "voice_variant_confirmation_required" && result.response?.outcome === "voice_variant_confirmation_required") {
+        const confirmationResponse = result.response;
+        Alert.alert("Generate a new voice variant?", `${confirmationResponse.detail}`, [
+          { text: "Cancel", style: "cancel" },
+          {
+            text: "Generate",
+            onPress: () => {
+              const confirmed = { ...requestPayload, confirmVoiceVariant: true, requestId: `mobile-confirm-${Date.now()}` };
+              void submitGenerationRequest(confirmed, true);
+            },
+          },
+        ]);
+        return false;
       }
 
-      const jobs = result.data.jobs;
-      const isInitialJobHydration = !hasHydratedJobTrackerRef.current;
-      const seenJobIds = new Set<string>();
-      for (const job of jobs) {
-        seenJobIds.add(job.id);
-        const tracker = pendingNotificationsRef.current.get(job.id);
-        if (!tracker) {
-          const suppressTerminalAlert =
-            isInitialJobHydration && (job.status === "succeeded" || job.status === "failed");
-          pendingNotificationsRef.current.set(job.id, {
-            status: job.status,
-            shownForStatus: suppressTerminalAlert,
-          });
-          continue;
-        }
-
-        if (tracker.status === job.status) {
-          continue;
-        }
-
-        tracker.status = job.status;
-        tracker.shownForStatus = false;
-        pendingNotificationsRef.current.set(job.id, tracker);
-      }
-
-      for (const trackedJobId of pendingNotificationsRef.current.keys()) {
-        if (!seenJobIds.has(trackedJobId)) {
-          pendingNotificationsRef.current.delete(trackedJobId);
-        }
-      }
-
-      hasHydratedJobTrackerRef.current = true;
-
-      for (const job of jobs) {
-        const tracker = pendingNotificationsRef.current.get(job.id);
-        if (!tracker || tracker.shownForStatus) {
-          continue;
-        }
-
-        if (job.status === "succeeded" && job.episodeId) {
-          tracker.shownForStatus = true;
-          pendingNotificationsRef.current.set(job.id, tracker);
-          Alert.alert(
-            "Episode ready",
-            `Your ${job.generationMode === "podcast" ? "Podcast Mode" : "narration"} episode is ready in Library.`
-          );
-          void refreshLibrary();
-          continue;
-        }
-
-        if (job.status === "failed") {
-          tracker.shownForStatus = true;
-          pendingNotificationsRef.current.set(job.id, tracker);
-          const retryRequestPayload = buildRetryRequestFromGenerationJob(job);
-          const requestKey = buildGenerationRequestKey(retryRequestPayload);
-          const retryAttempts = generationRetryAttemptsRef.current.get(requestKey) ?? 0;
-          const presentation = presentGenerationJobFailure(job.errorMessage);
-          const uiState = createGenerationErrorUiState(presentation, {
-            retryAttempted: retryAttempts > 0,
-            retryable: job.retryable,
-          });
-
-          logger.warn("generation.job.failed.notice", {
-            jobId: job.id,
-            requestKey,
-            retryable: job.retryable,
-            retryAttempts,
-            errorKind: presentation.kind,
-            rawDetail: presentation.rawDetail,
-          });
-          if (uiState.showReportIssue) {
-            logger.warn("generation.job.failed.retry-exhausted", {
-              jobId: job.id,
-              requestKey,
-              retryable: job.retryable,
-              retryAttempts,
-              errorKind: presentation.kind,
-            });
-          }
-
-          setGenerationFailureNotice({
-            requestKey,
-            requestPayload: retryRequestPayload,
-            source: "job",
-            uiState,
-          });
-        }
-      }
+      logger.warn("generation.request.failed", { requestKey, isRetry, outcome: result.outcome });
+      return false;
     };
-
-    void pollJobs();
-    const interval = setInterval(() => {
-      void pollJobs();
-    }, 10_000);
-
-    return () => {
-      cancelled = true;
-      clearInterval(interval);
-    };
-  }, [refreshLibrary]);
+  }, [generate, submitGenerationRequest]);
 
   const handleGeneratePress = useCallback(async () => {
-    const trimmedUrl = sanitizeInput(redditUrl);
-    setGenerationFailureNotice(null);
-    if (trimmedUrl.length === 0) {
-      setErrorMessage("Paste a Reddit link, /r/... path, or a post ID to continue.");
+    const cleanUrl = state.redditUrl.trim();
+    if (cleanUrl.length === 0) {
+      dispatch({ type: "SET_ERROR_MESSAGE", payload: "Please enter a valid Reddit URL." });
       return;
     }
-
-    if (isGenerationLocked) {
-      const message = lockdownReason
-        ? `Audio generation is temporarily paused. ${lockdownReason}`
-        : "Audio generation is temporarily paused. Please try again later.";
-      setErrorMessage(message);
-      return;
-    }
-
-    try {
-      normalizeRedditUrl(trimmedUrl);
-    } catch (error) {
-      setErrorMessage(error instanceof Error ? error.message : "Invalid Reddit URL.");
-      return;
-    }
-
-    if (generationMode === "podcast" && podcastHostVoice === podcastGuestVoice) {
-      setErrorMessage("Choose different voices for host and guest.");
-      return;
-    }
-
-    setErrorMessage(null);
     const requestPayload: GenerateAudioRequest = {
-      redditUrl: trimmedUrl,
+      redditUrl: cleanUrl,
       voiceId: voicePreference,
-      mode: generationMode,
-      ...(generationMode === "podcast"
-        ? {
-            podcastHostVoiceId: podcastHostVoice,
-            podcastGuestVoiceId: podcastGuestVoice,
-          }
-        : {}),
-      requestId: `mobile-${Date.now()}`,
+      mode: state.generationMode,
+      podcastHostVoiceId: state.generationMode === "podcast" ? state.podcastHostVoiceId : undefined,
+      podcastGuestVoiceId: state.generationMode === "podcast" ? state.podcastGuestVoiceId : undefined,
+      requestId: `mobile-submit-${Date.now()}`,
     };
     await submitGenerationRequest(requestPayload, false);
-  }, [
-    generationMode,
-    isGenerationLocked,
-    lockdownReason,
-    podcastGuestVoice,
-    podcastHostVoice,
-    redditUrl,
-    submitGenerationRequest,
-    voicePreference,
-  ]);
+  }, [state.redditUrl, state.generationMode, state.podcastHostVoiceId, state.podcastGuestVoiceId, voicePreference, submitGenerationRequest]);
 
   return (
-    <View style={styles.screen}>
+    <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
       <ScrollView
-        contentContainerStyle={[
-          styles.scrollContent,
-          {
-            paddingTop: insets.top + spacing.sm,
-            paddingBottom: insets.bottom + 146,
-          },
-        ]}
-        keyboardShouldPersistTaps="handled"
-        keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
+        style={ui.screen}
+        contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}
+        contentInsetAdjustmentBehavior="automatic"
       >
-        <View style={styles.header}>
-          <View>
-            <Text style={styles.greeting}>{greetingMessage}</Text>
-            <Text style={styles.subGreeting}>
-              {isAnonymous ? "Sign in to save your stories." : "Your stories are synced to your account."}
-            </Text>
-          </View>
-        </View>
+        <GreetingHeader profile={profile} ui={ui} />
 
-        {isAnonymous && !readOnlyModeEnabled ? (
-          <View style={styles.authCtaSection}>
-            <Text style={styles.authCtaTitle}>Sign in to keep your stories synced</Text>
-            <Text style={styles.authCtaBody}>Create an account to keep your stories synced across devices.</Text>
-            <View style={styles.authCtaActionRow}>
-              <Pressable style={styles.authCtaPrimaryButton} onPress={navigateToAccountFlow}>
-                <Text style={styles.authCtaPrimaryButtonLabel}>Sign In</Text>
-              </Pressable>
-              <Pressable style={styles.authCtaSecondaryButton} onPress={navigateToAccountFlow}>
-                <Text style={styles.authCtaSecondaryButtonLabel}>Create Account</Text>
-              </Pressable>
-            </View>
-          </View>
-        ) : null}
+        {isAnonymous && !readOnlyModeEnabled && (
+          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
+        )}
 
-        <View style={styles.createSection}>
-          <Text style={styles.createTitle}>Turn Reddit into audio</Text>
-          <View style={styles.modeToggleRow}>
-            {generationModeOptions.map((option) => {
-              const active = generationMode === option.value;
-              return (
-                <Pressable
-                  key={option.value}
-                  style={[styles.modeToggleButton, active ? styles.modeToggleButtonActive : null]}
-                  onPress={() => {
-                    handleGenerationModeSelection(option.value);
-                  }}
-                >
-                  <Text style={[styles.modeToggleLabel, active ? styles.modeToggleLabelActive : null]}>
-                    {option.label}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
-          {generationMode === "podcast" ? (
-            <View style={styles.podcastInfoCard}>
-              <Text style={styles.podcastInfoTitle}>What is Podcast Mode?</Text>
-              <Text style={styles.podcastInfoBody}>
-                Podcast Mode rewrites the post into a two-speaker episode with an AI host and guest storyteller.
-              </Text>
-              <Text style={styles.podcastInfoBody}>
-                Podcast Mode is experimental and available without an ad unlock. Generation limits still follow your
-                account entitlement.
-              </Text>
-              <View style={styles.voiceSelectorRow}>
-                <Text style={styles.voiceSelectorLabel}>Host</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.voiceChipRow}>
-                  {podcastVoices.map((voice) => {
-                    const active = podcastHostVoice === voice;
-                    return (
-                      <Pressable
-                        key={`host-${voice}`}
-                        style={[styles.voiceChip, active ? styles.voiceChipActive : null]}
-                        onPress={() => setPodcastHostVoice(voice)}
-                      >
-                        <Text style={[styles.voiceChipLabel, active ? styles.voiceChipLabelActive : null]}>{voice}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-              <View style={styles.voiceSelectorRow}>
-                <Text style={styles.voiceSelectorLabel}>Guest</Text>
-                <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.voiceChipRow}>
-                  {podcastVoices.map((voice) => {
-                    const active = podcastGuestVoice === voice;
-                    return (
-                      <Pressable
-                        key={`guest-${voice}`}
-                        style={[styles.voiceChip, active ? styles.voiceChipActive : null]}
-                        onPress={() => setPodcastGuestVoice(voice)}
-                      >
-                        <Text style={[styles.voiceChipLabel, active ? styles.voiceChipLabelActive : null]}>{voice}</Text>
-                      </Pressable>
-                    );
-                  })}
-                </ScrollView>
-              </View>
-            </View>
-          ) : null}
-          <KeyboardAvoidingView
-            behavior={Platform.OS === "ios" ? "padding" : undefined}
-            keyboardVerticalOffset={insets.bottom + 92}
-          >
-            <View style={styles.inputContainer}>
-              <TextInput
-                placeholder="Reddit URL, /r/subreddit/s/id, or post ID"
-                placeholderTextColor={palette.textMuted}
-                style={styles.input}
-                value={redditUrl}
-                onChangeText={(value) => {
-                  setRedditUrl(value);
-                  setErrorMessage(null);
-                }}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="url"
-                returnKeyType="go"
-                blurOnSubmit={false}
-                onSubmitEditing={() => void handleGeneratePress()}
-              />
-              <Pressable
-                style={[styles.goButton, loading ? styles.goButtonDisabled : null]}
-                onPress={() => void handleGeneratePress()}
-                disabled={loading}
-              >
-                {loading ? (
-                  <ActivityIndicator color="#000000" size="small" />
-                ) : (
-                  <Text style={styles.goButtonText}>Go</Text>
-                )}
-              </Pressable>
-            </View>
-          </KeyboardAvoidingView>
+        <GenerationForm
+          redditUrl={state.redditUrl}
+          setRedditUrl={(val) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
+          isGenerating={isGenerating}
+          onGenerate={handleGeneratePress}
+          errorMessage={state.errorMessage}
+          generationMode={state.generationMode}
+          setGenerationMode={(val) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
+          podcastHostVoiceId={state.podcastHostVoiceId}
+          setHostVoice={(val) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
+          podcastGuestVoiceId={state.podcastGuestVoiceId}
+          setGuestVoice={(val) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
+          palette={palette}
+          ui={ui}
+        />
 
-          <Text style={styles.inputHint}>
-            Works with full links, short `redd.it` links, `/r/.../s/...`, or just the post ID.
-          </Text>
+        {state.cacheReuseNotice && (
+          <CacheReuseNotice
+            notice={state.cacheReuseNotice}
+            onOpenLibrary={() => router.push("/(tabs)/library")}
+            onDismiss={() => dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null })}
+            palette={palette}
+            ui={ui}
+          />
+        )}
 
-          <View style={styles.metaRow}>
-            <Text style={styles.metaChip}>Voice {voicePreference}</Text>
-            <Text style={styles.metaChip}>{generationSummaryText}</Text>
-          </View>
-
-          {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
-          {activeValidationErrorMessage ? <Text style={styles.errorText}>{activeValidationErrorMessage}</Text> : null}
-          {generationFailureNotice ? (
-            <GenerationErrorNotice
-              title={generationFailureNotice.uiState.title}
-              message={generationFailureNotice.uiState.message}
-              canRetry={generationFailureNotice.uiState.canRetry}
-              showReportIssue={generationFailureNotice.uiState.showReportIssue}
-              onRetry={() => {
-                void handleRetryGenerationFailure();
-              }}
-              onReportIssue={handleReportIssuePress}
-              retryBusy={loading}
-            />
-          ) : null}
-        </View>
-
-        <Text style={styles.inlineSectionTitle}>Featured from your library</Text>
-        <ScrollView horizontal contentContainerStyle={styles.horizontalList} showsHorizontalScrollIndicator={false}>
-          {featuredEpisodes.length === 0 ? (
-            <Text style={styles.blockHint}>Generate and save an episode to build this section.</Text>
-          ) : (
-            featuredEpisodes.map((episode) => (
-              <HomeAlbumCard
-                key={episode.id}
-                episode={episode}
-                onPress={() => {
-                  setCurrentEpisode(episode);
-                  router.push("/player");
-                }}
-              />
-            ))
-          )}
-        </ScrollView>
-
+        <ActiveJobsSection activeJobs={activeJobs} ui={ui} />
       </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
 
-      {loading && (
-        <View style={styles.loadingOverlay}>
-          <View style={styles.loadingCard}>
-            <ActivityIndicator size="large" color={palette.accent} />
-            <Text style={styles.loadingTitle}>Generating Audio</Text>
-            <Text style={styles.loadingStatus}>{statusMessage}</Text>
-          </View>
-        </View>
-      )}
+function GreetingHeader({ profile, ui }: any) {
+  const greeting = useMemo(() => resolveGreetingByLocalHour(), []);
+  return (
+    <View style={ui.heroCard}>
+      <Text style={ui.heroTitle}>{greeting}{profile?.email ? `, ${profile.email.split("@")[0]}` : ""}</Text>
+      <Text style={ui.heroSubtitle}>Paste a Reddit link to generate a new audio episode.</Text>
     </View>
   );
 }
 
-interface HomeAlbumCardProps {
-  episode: Episode;
-  onPress: () => void;
-}
-
-function HomeAlbumCard({ episode, onPress }: HomeAlbumCardProps) {
-  const [iconUrl, setIconUrl] = useState<string | undefined>(undefined);
-
-  useFocusEffect(
-    useCallback(() => {
-      let isMounted = true;
-      void subredditIconService.getIconUrl(episode.subreddit).then((url) => {
-        if (isMounted) {
-          setIconUrl(url);
-        }
-      });
-      return () => {
-        isMounted = false;
-      };
-    }, [episode.subreddit])
-  );
-
+function AuthCtaCard({ accountRoute, ui }: any) {
   return (
-    <AlbumCard
-      title={truncateTitle(episode.title)}
-      subtitle={trimSubredditLabel(episode.subreddit)}
-      imageUrl={iconUrl}
-      onPress={onPress}
-      size={136}
-    />
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Sync your library</Text>
+      <Text style={ui.bodyText}>Sign in to access your episodes on any device.</Text>
+      <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
+        <Text style={ui.primaryButtonText}>Sign In</Text>
+      </Pressable>
+    </View>
   );
 }
 
-const createStyles = (palette: AppPalette) =>
-  StyleSheet.create({
-    screen: {
-      backgroundColor: palette.background,
-      flex: 1,
-    },
-    scrollContent: {
-      paddingHorizontal: spacing.md,
-    },
-    header: {
-      alignItems: "center",
-      flexDirection: "row",
-      justifyContent: "space-between",
-      marginBottom: spacing.md,
-    },
-    greeting: {
-      color: palette.textPrimary,
-      fontSize: 28,
-      fontWeight: "800",
-      letterSpacing: -0.6,
-    },
-    subGreeting: {
-      color: palette.textSecondary,
-      fontSize: 13,
-      marginTop: spacing.xxs,
-    },
-    authCtaSection: {
-      backgroundColor: palette.surface,
-      borderRadius: 14,
-      marginBottom: spacing.md,
-      padding: spacing.md,
-    },
-    authCtaTitle: {
-      color: palette.textPrimary,
-      fontSize: 16,
-      fontWeight: "700",
-    },
-    authCtaBody: {
-      color: palette.textSecondary,
-      fontSize: 13,
-      marginTop: spacing.xxs,
-    },
-    authCtaActionRow: {
-      flexDirection: "row",
-      gap: spacing.xs,
-      marginTop: spacing.sm,
-    },
-    authCtaPrimaryButton: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 40,
-      paddingHorizontal: spacing.sm,
-    },
-    authCtaPrimaryButtonLabel: {
-      color: "#000000",
-      fontSize: 13,
-      fontWeight: "800",
-    },
-    authCtaSecondaryButton: {
-      alignItems: "center",
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 10,
-      borderWidth: 1,
-      flex: 1,
-      justifyContent: "center",
-      minHeight: 40,
-      paddingHorizontal: spacing.sm,
-    },
-    authCtaSecondaryButtonLabel: {
-      color: palette.textPrimary,
-      fontSize: 13,
-      fontWeight: "700",
-    },
-    createSection: {
-      backgroundColor: palette.surfaceElevated,
-      borderRadius: 16,
-      marginBottom: spacing.lg,
-      padding: spacing.md,
-    },
-    createTitle: {
-      color: palette.textPrimary,
-      fontSize: 18,
-      fontWeight: "700",
-      marginBottom: spacing.sm,
-    },
-    modeToggleRow: {
-      flexDirection: "row",
-      gap: spacing.xs,
-      marginBottom: spacing.sm,
-    },
-    modeToggleButton: {
-      borderColor: palette.border,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-    modeToggleButtonActive: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.accent,
-    },
-    modeToggleLabel: {
-      color: palette.textSecondary,
-      fontSize: 12,
-      fontWeight: "700",
-      textTransform: "uppercase",
-    },
-    modeToggleLabelActive: {
-      color: palette.textPrimary,
-    },
-    podcastInfoCard: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 12,
-      borderWidth: 1,
-      marginBottom: spacing.sm,
-      padding: spacing.sm,
-    },
-    podcastInfoTitle: {
-      color: palette.textPrimary,
-      fontSize: 14,
-      fontWeight: "800",
-    },
-    podcastInfoBody: {
-      color: palette.textSecondary,
-      fontSize: 12,
-      lineHeight: 18,
-      marginTop: spacing.xxs,
-    },
-    voiceSelectorRow: {
-      marginTop: spacing.sm,
-    },
-    voiceSelectorLabel: {
-      color: palette.textSecondary,
-      fontSize: 12,
-      fontWeight: "700",
-      marginBottom: spacing.xxs,
-      textTransform: "uppercase",
-    },
-    voiceChipRow: {
-      gap: spacing.xs,
-      paddingVertical: spacing.xxs,
-    },
-    voiceChip: {
-      backgroundColor: palette.surfaceElevated,
-      borderColor: palette.border,
-      borderRadius: 999,
-      borderWidth: 1,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xs,
-    },
-    voiceChipActive: {
-      backgroundColor: palette.accentMuted,
-      borderColor: palette.accent,
-    },
-    voiceChipLabel: {
-      color: palette.textSecondary,
-      fontSize: 12,
-      fontWeight: "700",
-    },
-    voiceChipLabelActive: {
-      color: palette.textPrimary,
-    },
-    inputContainer: {
-      alignItems: "center",
-      backgroundColor: palette.background,
-      borderRadius: 12,
-      flexDirection: "row",
-      padding: spacing.xxs,
-    },
-    input: {
-      color: palette.textPrimary,
-      flex: 1,
-      fontSize: 14,
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.sm,
-    },
-    goButton: {
-      alignItems: "center",
-      backgroundColor: palette.accent,
-      borderRadius: 10,
-      height: 40,
-      justifyContent: "center",
-      width: 52,
-    },
-    goButtonDisabled: {
-      opacity: 0.55,
-    },
-    goButtonText: {
-      color: "#000000",
-      fontSize: 13,
-      fontWeight: "800",
-      textTransform: "uppercase",
-    },
-    metaRow: {
-      flexDirection: "row",
-      gap: spacing.xs,
-      marginTop: spacing.sm,
-    },
-    metaChip: {
-      backgroundColor: palette.accentMuted,
-      borderRadius: 999,
-      color: palette.textPrimary,
-      fontSize: 12,
-      fontWeight: "700",
-      overflow: "hidden",
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xxs,
-    },
-    statusText: {
-      color: palette.textSecondary,
-      fontSize: 12,
-      marginTop: spacing.sm,
-    },
-    loadingOverlay: {
-      ...StyleSheet.absoluteFillObject,
-      alignItems: "center",
-      backgroundColor: "rgba(0,0,0,0.5)",
-      justifyContent: "center",
-      zIndex: 1000,
-    },
-    loadingCard: {
-      alignItems: "center",
-      backgroundColor: palette.surface,
-      borderRadius: 20,
-      gap: spacing.md,
-      padding: spacing.xl,
-      shadowColor: "#000",
-      shadowOffset: { height: 4, width: 0 },
-      shadowOpacity: 0.3,
-      shadowRadius: 8,
-      width: "80%",
-    },
-    loadingTitle: {
-      color: palette.textPrimary,
-      fontSize: 18,
-      fontWeight: "800",
-      textAlign: "center",
-    },
-    loadingStatus: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      fontWeight: "500",
-      textAlign: "center",
-    },
-    inputHint: {
-      color: palette.textMuted,
-      fontSize: 12,
-      lineHeight: 18,
-      marginTop: spacing.xs,
-    },
-    inlineSectionTitle: {
-      color: palette.textPrimary,
-      fontSize: 15,
-      fontWeight: "800",
-      marginBottom: spacing.xs,
-      marginTop: spacing.md,
-    },
-    errorText: {
-      color: palette.danger,
-      fontSize: 12,
-      marginTop: spacing.xs,
-    },
-    blockHint: {
-      color: palette.textSecondary,
-      fontSize: 14,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.md,
-    },
-    horizontalList: {
-      alignItems: "center",
-      minHeight: 164,
-      paddingHorizontal: spacing.md,
-      paddingVertical: spacing.xs,
-    },
-  });
+function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Reddit Link</Text>
+      <TextInput
+        style={[styles.input, { color: palette.textPrimary, borderColor: palette.border }]}
+        placeholder="https://reddit.com/r/..."
+        placeholderTextColor={palette.textMuted}
+        value={redditUrl}
+        onChangeText={setRedditUrl}
+        autoCapitalize="none"
+        autoCorrect={false}
+        editable={!isGenerating}
+      />
+      {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
+      
+      <View style={{ marginTop: spacing.md }}>
+        <Text style={ui.sectionTitle}>Mode</Text>
+        <View style={styles.modeRow}>
+          {generationModeOptions.map(opt => (
+            <Pressable
+              key={opt.value}
+              style={[styles.modeChip, generationMode === opt.value && { backgroundColor: palette.accent }]}
+              onPress={() => setGenerationMode(opt.value)}
+            >
+              <Text style={[styles.modeChipText, generationMode === opt.value && { color: "#000" }]}>{opt.label}</Text>
+            </Pressable>
+          ))}
+        </View>
+      </View>
+
+      <Pressable style={[ui.primaryButton, { marginTop: spacing.lg }, isGenerating && { opacity: 0.7 }]} onPress={onGenerate} disabled={isGenerating}>
+        {isGenerating ? <ActivityIndicator color="#000" /> : <Text style={ui.primaryButtonText}>Generate Episode</Text>}
+      </Pressable>
+    </View>
+  );
+}
+
+function CacheReuseNotice({ notice, onOpenLibrary, onDismiss, palette, ui }: any) {
+  return (
+    <View style={[ui.card, { borderColor: palette.success }]}>
+      <Text style={[ui.sectionTitle, { color: palette.success }]}>Already Generated</Text>
+      <Text style={ui.bodyText}>This post was already turned into an episode! You can find it in your library.</Text>
+      <Pressable style={[ui.primaryButton, { marginTop: spacing.md }]} onPress={onOpenLibrary}>
+        <Text style={ui.primaryButtonText}>View Library</Text>
+      </Pressable>
+      <Pressable style={[ui.secondaryButton, { marginTop: spacing.sm }]} onPress={onDismiss}>
+        <Text style={ui.secondaryButtonText}>Dismiss</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function ActiveJobsSection({ activeJobs, ui }: any) {
+  if (!activeJobs || activeJobs.length === 0) return null;
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Active Generations</Text>
+      {activeJobs.map((job: any) => (
+        <View key={job.id} style={styles.jobRow}>
+          <ActivityIndicator size="small" color={colors.dark.accent} />
+          <Text style={ui.bodyText} numberOfLines={1}>{job.canonicalUrl}</Text>
+        </View>
+      ))}
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  input: {
+    borderWidth: 1,
+    borderRadius: 12,
+    fontSize: 16,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  errorText: {
+    color: colors.dark.danger,
+    fontSize: 13,
+    marginTop: spacing.xs,
+  },
+  modeRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  modeChip: {
+    borderWidth: 1,
+    borderColor: colors.dark.border,
+    borderRadius: 8,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 6,
+  },
+  modeChipText: {
+    fontSize: 12,
+    fontWeight: "600",
+    color: colors.dark.textPrimary,
+  },
+  jobRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+});

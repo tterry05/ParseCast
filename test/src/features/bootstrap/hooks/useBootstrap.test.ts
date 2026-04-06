@@ -6,19 +6,14 @@ import type { AppStore } from "@/src/store/store.types";
 import type { UserProfile } from "@/src/types/profile";
 
 const mockBootstrapSession = jest.fn();
-const mockCaptchaIsEnabled = jest.fn(() => true);
 
 jest.mock("@/src/services", () => ({
   audioService: {
     getClientConfig: jest.fn(),
   },
-  CaptchaService: jest.fn().mockImplementation(() => ({
-    isEnabled: mockCaptchaIsEnabled,
-  })),
   ProfileService: jest.fn().mockImplementation(() => ({
     bootstrapSession: mockBootstrapSession,
   })),
-  isCaptchaInitializationFailureMessage: jest.fn(() => false),
 }));
 
 jest.mock("@/src/store", () => ({
@@ -124,7 +119,7 @@ function mockStoreState(overrides?: Partial<BootstrapUserState>, systemOverrides
 function renderBootstrapHook() {
   const hookModule = require("@/src/features/bootstrap/hooks/useBootstrap") as {
     useBootstrap: () => {
-      bootstrapWithCaptcha: (captchaToken: string | null) => void;
+      bootstrap: () => void;
     };
   };
 
@@ -167,7 +162,7 @@ describe("useBootstrap voice defaults", () => {
     const { result } = renderBootstrapHook();
 
     act(() => {
-      result.current.bootstrapWithCaptcha("captcha-token");
+      result.current.bootstrap();
     });
 
     await waitFor(() => {
@@ -195,7 +190,7 @@ describe("useBootstrap voice defaults", () => {
     const { result } = renderBootstrapHook();
 
     act(() => {
-      result.current.bootstrapWithCaptcha("captcha-token");
+      result.current.bootstrap();
     });
 
     await waitFor(() => {

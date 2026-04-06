@@ -1,8 +1,6 @@
 export interface PublicRuntimeConfig {
   supabaseUrl: string;
   supabaseAnonKey: string;
-  hcaptchaSiteKey: string;
-  hcaptchaBaseUrl: string;
   admobAndroidAppId: string;
   admobIosAppId: string;
   admobAndroidBannerId: string;
@@ -27,8 +25,6 @@ function readValue(key: string): string {
 export const runtimeConfig: PublicRuntimeConfig = {
   supabaseUrl: readValue("EXPO_PUBLIC_SUPABASE_URL"),
   supabaseAnonKey: readValue("EXPO_PUBLIC_SUPABASE_ANON_KEY"),
-  hcaptchaSiteKey: readValue("EXPO_PUBLIC_HCAPTCHA_SITE_KEY"),
-  hcaptchaBaseUrl: readValue("EXPO_PUBLIC_HCAPTCHA_BASE_URL"),
   admobAndroidAppId: readValue("EXPO_PUBLIC_ADMOB_ANDROID_APP_ID"),
   admobIosAppId: readValue("EXPO_PUBLIC_ADMOB_IOS_APP_ID"),
   admobAndroidBannerId: readValue("EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID"),

@@ -46,12 +46,20 @@ export function ensureReactNativeVersionCompat(): void {
     return;
   }
 
+  // Use optional chaining and nullish coalescing for safety
+  const currentVersion = runtimeVersion.version;
   if (
-    runtimeVersion.version &&
-    typeof runtimeVersion.version.major === "number" &&
-    typeof runtimeVersion.version.minor === "number" &&
-    typeof runtimeVersion.version.patch === "number"
+    currentVersion &&
+    typeof currentVersion.major === "number" &&
+    typeof currentVersion.minor === "number" &&
+    typeof currentVersion.patch === "number"
   ) {
+    compatibilityApplied = true;
+    return;
+  }
+
+  // Check if we even have the flat properties to copy from
+  if (typeof runtimeVersion.major !== "number") {
     compatibilityApplied = true;
     return;
   }
@@ -60,7 +68,7 @@ export function ensureReactNativeVersionCompat(): void {
     major: runtimeVersion.major,
     minor: runtimeVersion.minor,
     patch: runtimeVersion.patch,
-    prerelease: runtimeVersion.prerelease,
+    prerelease: runtimeVersion.prerelease ?? null,
   };
   compatibilityApplied = true;
 }

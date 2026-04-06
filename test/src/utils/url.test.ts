@@ -132,4 +132,47 @@ describe("canonicalizeAndHashRedditUrl", () => {
       hash: hashResult,
     });
   });
+
+  it("resolves csharp-style direct token URLs before hashing", async () => {
+    const normalizedTokenPath: redditUrlUtils.NormalizedRedditUrl = {
+      canonicalUrl: "https://www.reddit.com/r/csharp/comments/clugowmpzu/",
+      subreddit: "r/csharp",
+      postId: "cLUgowmPzu",
+      isShareLink: false,
+    };
+    const normalizedResolved: redditUrlUtils.NormalizedRedditUrl = {
+      canonicalUrl: "https://www.reddit.com/r/csharp/comments/1sdydbv/",
+      subreddit: "r/csharp",
+      postId: "1sdydbv",
+      isShareLink: false,
+    };
+    const hashResult: hashUtils.UrlHashResult = {
+      algorithm: "SHA-256",
+      value: "hash-csharp-resolved",
+    };
+
+    const normalizeSpy = jest
+      .spyOn(redditUrlUtils, "normalizeRedditUrl")
+      .mockReturnValueOnce(normalizedTokenPath)
+      .mockReturnValueOnce(normalizedResolved);
+    const shareResolveSpy = jest
+      .spyOn(redditShareUtils, "resolveRedditShareUrlToCanonicalPostUrl")
+      .mockResolvedValueOnce("https://www.reddit.com/r/csharp/comments/1sdydbv/");
+    const hashSpy = jest.spyOn(hashUtils, "hashRedditCanonicalUrl").mockResolvedValueOnce(hashResult);
+
+    const result = await canonicalizeAndHashRedditUrl("www.reddit.com/r/csharp/cLUgowmPzu");
+
+    expect(normalizeSpy).toHaveBeenCalledTimes(2);
+    expect(shareResolveSpy).toHaveBeenCalledTimes(1);
+    expect(shareResolveSpy).toHaveBeenCalledWith({
+      postId: "cLUgowmPzu",
+      subreddit: "r/csharp",
+    });
+    expect(hashSpy).toHaveBeenCalledTimes(1);
+    expect(hashSpy).toHaveBeenCalledWith(normalizedResolved.canonicalUrl);
+    expect(result).toEqual({
+      normalized: normalizedResolved,
+      hash: hashResult,
+    });
+  });
 });

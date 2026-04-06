@@ -690,6 +690,7 @@ export class AudioService implements IAudioService {
       mode: request.mode ?? "narration",
       podcastHostVoiceId: request.podcastHostVoiceId ?? null,
       podcastGuestVoiceId: request.podcastGuestVoiceId ?? null,
+      confirmVoiceVariant: request.confirmVoiceVariant ?? false,
       triggerSource: request.triggerSource ?? "home",
       redditInputLength: sanitizedInput.inputLength,
       redditInputHost: sanitizedInput.host,
@@ -704,6 +705,7 @@ export class AudioService implements IAudioService {
         generationMode: request.mode ?? "narration",
         podcastHostVoiceId: request.podcastHostVoiceId,
         podcastGuestVoiceId: request.podcastGuestVoiceId,
+        confirmVoiceVariant: request.confirmVoiceVariant,
         triggerSource: request.triggerSource ?? "home",
         requestId: request.requestId,
       },
@@ -736,12 +738,33 @@ export class AudioService implements IAudioService {
       };
     }
 
-    audioServiceLogger.info("generation-job.submit.success", {
-      requestId,
-      jobId: data.job.id,
-      status: data.job.status,
-      mode: data.job.generationMode,
-    });
+    if (data.outcome === "queued") {
+      audioServiceLogger.info("generation-job.submit.success", {
+        requestId,
+        outcome: data.outcome,
+        jobId: data.job.id,
+        status: data.job.status,
+        mode: data.job.generationMode,
+      });
+    } else if (data.outcome === "cache_reused") {
+      audioServiceLogger.info("generation-job.submit.reused", {
+        requestId,
+        outcome: data.outcome,
+        canonicalUrl: data.resolvedReddit.canonicalUrl,
+        redditUrlHashPrefix: data.resolvedReddit.redditUrlHash.slice(0, 12),
+        episodeId: data.episode.id,
+        episodeVoiceId: data.episode.voiceId,
+      });
+    } else if (data.outcome === "voice_variant_confirmation_required") {
+      audioServiceLogger.info("generation-job.submit.confirmation-required", {
+        requestId,
+        outcome: data.outcome,
+        canonicalUrl: data.resolvedReddit.canonicalUrl,
+        redditUrlHashPrefix: data.resolvedReddit.redditUrlHash.slice(0, 12),
+        requestedVoiceId: data.requestedVoiceId,
+        existingVoices: data.existingVoices,
+      });
+    }
 
     return {
       data,

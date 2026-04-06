@@ -1,8 +1,7 @@
-import React from "react";
-import { View, Text, StyleSheet, Pressable, Image, Platform } from "react-native";
+import React, { useEffect, useState } from "react";
+import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
-import { useEffect, useState } from "react";
-import { Ionicons } from "@expo/vector-icons";
+import { SymbolView } from "expo-symbols";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme, useKeyboardVisible } from "@/src/hooks";
@@ -33,58 +32,38 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const overlayBottomOffset = (MINI_PLAYER_TAB_BAR_OFFSET ?? 49) + bottomInset;
 
   useEffect(() => {
-    const loadMiniPlayerIconFont = async (): Promise<void> => {
-      if (typeof Ionicons.loadFont !== "function") {
-        return;
-      }
-
-      try {
-        await Ionicons.loadFont();
-        console.debug("[MiniPlayer] Ionicons font loaded");
-      } catch (error) {
-        console.warn("[MiniPlayer] Failed to preload Ionicons font", error);
-      }
-    };
-
-    void loadMiniPlayerIconFont();
-  }, []);
-
-  useEffect(() => {
-    if (!currentEpisode) {
-      setIconUrl(null);
-      return;
-    }
-
     let isMounted = true;
-    void subredditIconService
-      .getIconUrl(currentEpisode.subreddit)
-      .then((url) => {
-        if (isMounted) {
-          setIconUrl(url);
+
+    const loadIcon = async () => {
+      let url: string | null = null;
+      if (currentEpisode) {
+        try {
+          url = await subredditIconService.getIconUrl(currentEpisode.subreddit);
+        } catch (error) {
+          console.warn("[MiniPlayer] Failed to load artwork", error);
+        }
+      }
+      
+      if (isMounted) {
+        setIconUrl(url);
+        if (currentEpisode) {
           console.debug("[MiniPlayer] Updated artwork and position", {
             subreddit: currentEpisode.subreddit,
             hasCustomArtwork: Boolean(url),
             overlayBottomOffset,
           });
         }
-      })
-      .catch((error) => {
-        console.warn("[MiniPlayer] Failed to load artwork", error);
-        if (isMounted) {
-          setIconUrl(null);
-        }
-      });
+      }
+    };
+
+    void loadIcon();
 
     return () => {
       isMounted = false;
     };
   }, [currentEpisode, overlayBottomOffset]);
 
-  if (!currentEpisode) {
-    return null;
-  }
-
-  if (keyboardVisible) {
+  if (!currentEpisode || keyboardVisible) {
     return null;
   }
 
@@ -131,11 +110,11 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
           accessibilityLabel={isPlaying ? "Pause playback" : "Play playback"}
           hitSlop={8}
         >
-          <Ionicons
+          <SymbolView
             testID="mini-player-play-icon"
-            name={isPlaying ? "pause" : "play"}
+            name={isPlaying ? "pause.fill" : "play.fill"}
             size={MINI_PLAYER_PLAY_ICON_SIZE}
-            color={palette.textPrimary}
+            tintColor={palette.textPrimary}
             style={!isPlaying ? styles.playIconOffset : undefined}
           />
         </Pressable>
@@ -151,7 +130,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 0,
     zIndex: 30,
-    elevation: 30,
+    boxShadow: "0px -2px 10px rgba(0,0,0,0.15)",
   },
   progressTrack: {
     backgroundColor: "rgba(255,255,255,0.08)",

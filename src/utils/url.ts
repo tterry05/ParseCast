@@ -1,6 +1,6 @@
 import { hashRedditCanonicalUrl, type UrlHashResult } from "@/src/utils/hash";
 import { normalizeRedditUrl, type NormalizedRedditUrl } from "@/src/utils/reddit-url";
-import { resolveRedditShareUrlToCanonicalPostUrl } from "@/src/utils/reddit-share";
+import { looksLikeRedditShareToken, resolveRedditShareUrlToCanonicalPostUrl } from "@/src/utils/reddit-share";
 
 export interface CanonicalRedditInput {
   normalized: NormalizedRedditUrl;
@@ -10,7 +10,10 @@ export interface CanonicalRedditInput {
 export async function canonicalizeAndHashRedditUrl(inputUrl: string): Promise<CanonicalRedditInput> {
   const normalized = normalizeRedditUrl(inputUrl);
   let resolvedNormalized = normalized;
-  if (normalized.isShareLink && normalized.postId) {
+  const shouldAttemptShareResolution = Boolean(
+    normalized.postId && (normalized.isShareLink || looksLikeRedditShareToken(normalized.postId))
+  );
+  if (shouldAttemptShareResolution && normalized.postId) {
     const resolvedCanonicalUrl = await resolveRedditShareUrlToCanonicalPostUrl({
       postId: normalized.postId,
       subreddit: normalized.subreddit,

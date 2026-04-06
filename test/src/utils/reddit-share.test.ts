@@ -59,6 +59,24 @@ describe("resolveRedditShareUrlToCanonicalPostUrl", () => {
     expect(fetchCalls.some((href) => href.includes("www.reddit.com/r/crimsondesert/s/e9RVCJOaNR/"))).toBe(true);
   });
 
+  it("probes subreddit direct token URLs for csharp-style share variants", async () => {
+    const fetchCalls: string[] = [];
+    const fetchImpl: typeof fetch = jest.fn(async (url: URL | RequestInfo) => {
+      const href = typeof url === "string" ? url : url instanceof URL ? url.href : url.url;
+      fetchCalls.push(href);
+      return new Response("not found", { status: 404 });
+    }) as unknown as typeof fetch;
+
+    const resolved = await resolveRedditShareUrlToCanonicalPostUrl({
+      postId: "cLUgowmPzu",
+      subreddit: "r/csharp",
+      fetchImpl,
+    });
+
+    expect(resolved).toBeNull();
+    expect(fetchCalls.some((href) => href.includes("www.reddit.com/r/csharp/cLUgowmPzu/"))).toBe(true);
+  });
+
   it("extracts canonical URL from api/info JSON payload", async () => {
     const infoPayload = {
       kind: "Listing",

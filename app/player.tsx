@@ -1,9 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
 import { Image } from "expo-image";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, Dimensions } from "react-native";
+import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { SymbolView } from "expo-symbols";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -11,7 +11,6 @@ import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 
-const SCREEN_WIDTH = Dimensions.get("window").width;
 const BACK_BUTTON_HIT_SLOP = 12;
 const PLAY_BUTTON_HIT_SLOP = 14;
 const PLAYER_FALLBACK_ROUTE = "/(tabs)";
@@ -26,11 +25,12 @@ function toSubredditLabel(subreddit: string | undefined): string {
 const speedOptions = [0.5, 1.0, 1.25, 1.5, 2.0];
 
 export default function PlayerScreen() {
+  const { width: screenWidth } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
-  const styles = useMemo(() => createStyles(palette), [palette]);
+  const styles = useMemo(() => createStyles(palette, screenWidth), [palette, screenWidth]);
   
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
@@ -58,46 +58,28 @@ export default function PlayerScreen() {
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
 
   useEffect(() => {
-    const loadPlayerIconFont = async (): Promise<void> => {
-      if (typeof Ionicons.loadFont !== "function") {
-        return;
-      }
-
-      try {
-        await Ionicons.loadFont();
-        console.debug("[PlayerScreen] Ionicons font loaded for playback controls");
-      } catch (error) {
-        console.warn("[PlayerScreen] Failed to preload Ionicons font", error);
-      }
-    };
-
-    void loadPlayerIconFont();
-  }, []);
-
-  useEffect(() => {
-    if (!episode) {
-      setIconUrl(null);
-      return;
-    }
-
     let isMounted = true;
-    void subredditIconService
-      .getIconUrl(episode.subreddit)
-      .then((nextIconUrl) => {
-        if (isMounted) {
-          setIconUrl(nextIconUrl);
+
+    const loadIcon = async () => {
+      let nextIconUrl: string | null = null;
+      if (episode) {
+        try {
+          nextIconUrl = await subredditIconService.getIconUrl(episode.subreddit);
           console.debug("[PlayerScreen] Loaded subreddit artwork for now playing", {
             subreddit: episode.subreddit,
             hasCustomArtwork: Boolean(nextIconUrl),
           });
+        } catch (error) {
+          console.warn("[PlayerScreen] Failed to load subreddit artwork for now playing", error);
         }
-      })
-      .catch((error) => {
-        console.warn("[PlayerScreen] Failed to load subreddit artwork for now playing", error);
-        if (isMounted) {
-          setIconUrl(null);
-        }
-      });
+      }
+      
+      if (isMounted) {
+        setIconUrl(nextIconUrl);
+      }
+    };
+
+    void loadIcon();
 
     return () => {
       isMounted = false;
@@ -142,7 +124,7 @@ export default function PlayerScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
         <Pressable onPress={handleDismissPlayer} style={styles.headerButton} hitSlop={BACK_BUTTON_HIT_SLOP}>
-          <Ionicons name="chevron-down" size={32} color={palette.textPrimary} />
+          <SymbolView name="chevron.down" size={32} tintColor={palette.textPrimary} />
         </Pressable>
       </View>
 
@@ -206,13 +188,13 @@ export default function PlayerScreen() {
           <View style={styles.actionsContainer}>
             {!isAnonymous && (
               <Pressable style={styles.actionButton} onPress={() => {}} accessibilityRole="button">
-                <Ionicons name="bookmark" size={18} color={palette.textPrimary} />
+                <SymbolView name="bookmark.fill" size={18} tintColor={palette.textPrimary} />
                 <Text style={styles.actionButtonText}>Save to Playlist</Text>
               </Pressable>
             )}
             {monetization.planTier === "pro" && (
               <Pressable style={styles.actionButton} onPress={() => {}} accessibilityRole="button">
-                <Ionicons name="download" size={18} color={palette.textPrimary} />
+                <SymbolView name="arrow.down.circle" size={18} tintColor={palette.textPrimary} />
                 <Text style={styles.actionButtonText}>Download</Text>
               </Pressable>
             )}
@@ -222,11 +204,11 @@ export default function PlayerScreen() {
         {/* Primary Controls */}
         <View style={styles.controlsContainer}>
           <Pressable onPress={() => skipPrevious()} style={styles.secondaryControl}>
-            <Ionicons name="play-skip-back" size={32} color={palette.textPrimary} />
+            <SymbolView name="backward.end.fill" size={32} tintColor={palette.textPrimary} />
           </Pressable>
 
           <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
-             <Ionicons name="play-back" size={36} color={palette.textPrimary} />
+             <SymbolView name="gobackward.15" size={36} tintColor={palette.textPrimary} />
           </Pressable>
           
           <Pressable 
@@ -238,21 +220,21 @@ export default function PlayerScreen() {
             {loading ? (
               <ActivityIndicator color={palette.background} />
             ) : (
-              <Ionicons 
-                name={isPlaying ? "pause" : "play"} 
+              <SymbolView 
+                name={isPlaying ? "pause.fill" : "play.fill"} 
                 size={40} 
-                color={palette.background} 
+                tintColor={palette.background} 
                 style={!isPlaying ? { marginLeft: 4 } : null}
               />
             )}
           </Pressable>
 
           <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
-            <Ionicons name="play-forward" size={36} color={palette.textPrimary} />
+            <SymbolView name="goforward.15" size={36} tintColor={palette.textPrimary} />
           </Pressable>
 
           <Pressable onPress={() => skipNext()} style={styles.secondaryControl}>
-            <Ionicons name="play-skip-forward" size={32} color={palette.textPrimary} />
+            <SymbolView name="forward.end.fill" size={32} tintColor={palette.textPrimary} />
           </Pressable>
         </View>
 
@@ -267,7 +249,7 @@ export default function PlayerScreen() {
   );
 }
 
-const createStyles = (palette: AppPalette) =>
+const createStyles = (palette: AppPalette, screenWidth: number) =>
   StyleSheet.create({
     header: {
       flexDirection: "row",
@@ -296,15 +278,11 @@ const createStyles = (palette: AppPalette) =>
     artworkContainer: {
       marginTop: spacing.md,
       alignItems: "center",
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 12 },
-      shadowOpacity: 0.4,
-      shadowRadius: 16,
-      elevation: 15,
+      boxShadow: "0px 12px 16px rgba(0,0,0,0.4)",
     },
     artwork: {
-      width: SCREEN_WIDTH - spacing.xl * 2,
-      height: SCREEN_WIDTH - spacing.xl * 2,
+      width: screenWidth - spacing.xl * 2,
+      height: screenWidth - spacing.xl * 2,
       borderRadius: 8,
       backgroundColor: palette.surfaceElevated,
     },
@@ -437,11 +415,7 @@ const createStyles = (palette: AppPalette) =>
       backgroundColor: palette.textPrimary,
       alignItems: "center",
       justifyContent: "center",
-      shadowColor: "#000",
-      shadowOffset: { width: 0, height: 4 },
-      shadowOpacity: 0.2,
-      shadowRadius: 8,
-      elevation: 5,
+      boxShadow: "0px 4px 8px rgba(0,0,0,0.2)",
     },
     footerControls: {
       flexDirection: "row",

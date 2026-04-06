@@ -2,7 +2,7 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { audioService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
-import type { GenerateAudioRequest, ProblemDetails } from "@/src/types";
+import type { GenerateAudioRequest, GenerationJobCreateResponse, ProblemDetails } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 import { presentGenerationProblem } from "@/src/utils/generation-error";
 
@@ -32,7 +32,13 @@ export interface GenerationState {
   loading: boolean;
   problem: ProblemDetails | null;
   statusMessage: string;
-  generate: (request: GenerateAudioRequest) => Promise<boolean>;
+  generate: (request: GenerateAudioRequest) => Promise<GenerateRequestResult>;
+}
+
+export interface GenerateRequestResult {
+  outcome: GenerationJobCreateResponse["outcome"] | "error";
+  response?: GenerationJobCreateResponse;
+  problem?: ProblemDetails;
 }
 
 export function useGenerateAudio(): GenerationState {
@@ -44,8 +50,8 @@ export function useGenerateAudio(): GenerationState {
   const setAudioError = useAudioStore((state) => state.setAudioError);
 
   const generate = useCallback(
-    async (request: GenerateAudioRequest) => {
-      const requestKey = `${request.mode ?? "narration"}:${request.voiceId}:${request.podcastHostVoiceId ?? "none"}:${request.podcastGuestVoiceId ?? "none"}:${request.redditUrl.trim().toLowerCase()}`;
+    async (request: GenerateAudioRequest): Promise<GenerateRequestResult> => {
+      const requestKey = `${request.mode ?? "narration"}:${request.voiceId}:${request.podcastHostVoiceId ?? "none"}:${request.podcastGuestVoiceId ?? "none"}:${request.confirmVoiceVariant === true ? "confirm" : "default"}:${request.redditUrl.trim().toLowerCase()}`;
       const inputLog = sanitizeUrlForLog(request.redditUrl);
       logger.info("generation.start", {
         requestId: request.requestId ?? null,
@@ -64,7 +70,9 @@ export function useGenerateAudio(): GenerationState {
           voiceId: request.voiceId,
         });
         setStatusMessage("Generation already in progress for this URL.");
-        return false;
+        return {
+          outcome: "error",
+        };
       }
 
       activeGenerateRequest.current = requestKey;
@@ -86,6 +94,11 @@ export function useGenerateAudio(): GenerationState {
                 podcastGuestVoiceId: request.podcastGuestVoiceId,
               }
             : {}),
+          ...(request.confirmVoiceVariant !== undefined
+            ? {
+                confirmVoiceVariant: request.confirmVoiceVariant,
+              }
+            : {}),
           triggerSource: "home",
           ...(request.requestId ? { requestId: request.requestId } : {}),
         });
@@ -104,7 +117,42 @@ export function useGenerateAudio(): GenerationState {
           setAudioError(presentation.message);
           setStatus("error");
           setStatusMessage(presentation.title);
-          return false;
+          return {
+            outcome: "error",
+            problem: result.error,
+          };
+        }
+
+        if (result.data.outcome === "cache_reused") {
+          logger.info("generation.job.cache-reused", {
+            requestId: request.requestId ?? null,
+            canonicalUrl: result.data.resolvedReddit.canonicalUrl,
+            episodeId: result.data.episode.id,
+            voiceId: result.data.episode.voiceId,
+          });
+          setStatus("idle");
+          setStatusMessage("This story already exists for the selected voice. No credit was used.");
+          return {
+            outcome: result.data.outcome,
+            response: result.data,
+          };
+        }
+
+        if (result.data.outcome === "voice_variant_confirmation_required") {
+          logger.info("generation.job.confirmation-required", {
+            requestId: request.requestId ?? null,
+            canonicalUrl: result.data.resolvedReddit.canonicalUrl,
+            requestedVoiceId: result.data.requestedVoiceId,
+            existingVoices: result.data.existingVoices,
+          });
+          setProblem(null);
+          setAudioError(null);
+          setStatus("idle");
+          setStatusMessage("Confirm to generate a new voice variant for this story.");
+          return {
+            outcome: result.data.outcome,
+            response: result.data,
+          };
         }
 
         logger.info("generation.job.submit.success", {
@@ -121,7 +169,10 @@ export function useGenerateAudio(): GenerationState {
         });
         setStatus("idle");
         setStatusMessage("Submitted successfully. Track progress in Library.");
-        return true;
+        return {
+          outcome: result.data.outcome,
+          response: result.data,
+        };
       } catch (error) {
         logger.error("generation.result.exception", error, {
           requestId: request.requestId ?? null,
@@ -137,7 +188,10 @@ export function useGenerateAudio(): GenerationState {
         setAudioError(presentation.message);
         setStatus("error");
         setStatusMessage(presentation.title);
-        return false;
+        return {
+          outcome: "error",
+          problem: problemDetail,
+        };
       } finally {
         activeGenerateRequest.current = null;
         setLoading(false);

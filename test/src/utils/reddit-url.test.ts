@@ -30,7 +30,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "https://old.reddit.com/r/ReactNative/comments/AbC123/example-title/?utm_source=share#fragment",
       expected: {
-        canonicalUrl: "https://www.reddit.com/r/reactnative/comments/AbC123/",
+        canonicalUrl: "https://www.reddit.com/r/reactnative/comments/abc123/",
         subreddit: "r/reactnative",
         postId: "AbC123",
         isShareLink: false,
@@ -39,7 +39,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "m.reddit.com/comments/Def456/?utm=1",
       expected: {
-        canonicalUrl: "https://www.reddit.com/comments/Def456/",
+        canonicalUrl: "https://www.reddit.com/comments/def456/",
         subreddit: null,
         postId: "Def456",
         isShareLink: false,
@@ -57,7 +57,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "r/Expo/s/ZxY321?share=1",
       expected: {
-        canonicalUrl: "https://www.reddit.com/r/expo/comments/ZxY321/",
+        canonicalUrl: "https://www.reddit.com/r/expo/comments/zxy321/",
         subreddit: "r/expo",
         postId: "ZxY321",
         isShareLink: true,
@@ -66,7 +66,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "reddit.com/r/ClaudeCode/s/ZN33IMTBqa",
       expected: {
-        canonicalUrl: "https://www.reddit.com/r/claudecode/comments/ZN33IMTBqa/",
+        canonicalUrl: "https://www.reddit.com/r/claudecode/comments/zn33imtbqa/",
         subreddit: "r/claudecode",
         postId: "ZN33IMTBqa",
         isShareLink: true,
@@ -75,7 +75,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "https://www.reddit.com/s/Qwe987?utm=share",
       expected: {
-        canonicalUrl: "https://www.reddit.com/comments/Qwe987/",
+        canonicalUrl: "https://www.reddit.com/comments/qwe987/",
         subreddit: null,
         postId: "Qwe987",
         isShareLink: true,
@@ -93,7 +93,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "www.redd.it/AbC123",
       expected: {
-        canonicalUrl: "https://www.reddit.com/comments/AbC123/",
+        canonicalUrl: "https://www.reddit.com/comments/abc123/",
         subreddit: null,
         postId: "AbC123",
         isShareLink: false,
@@ -102,7 +102,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "t3_A1b2C3",
       expected: {
-        canonicalUrl: "https://www.reddit.com/comments/A1b2C3/",
+        canonicalUrl: "https://www.reddit.com/comments/a1b2c3/",
         subreddit: null,
         postId: "A1b2C3",
         isShareLink: false,
@@ -111,7 +111,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "/r/javascript/AbC456",
       expected: {
-        canonicalUrl: "https://www.reddit.com/r/javascript/comments/AbC456/",
+        canonicalUrl: "https://www.reddit.com/r/javascript/comments/abc456/",
         subreddit: "r/javascript",
         postId: "AbC456",
         isShareLink: false,
@@ -120,7 +120,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "/s/KlM654",
       expected: {
-        canonicalUrl: "https://www.reddit.com/comments/KlM654/",
+        canonicalUrl: "https://www.reddit.com/comments/klm654/",
         subreddit: null,
         postId: "KlM654",
         isShareLink: true,
@@ -129,7 +129,7 @@ describe("normalizeRedditUrl", () => {
     {
       input: "/s/lcVghEfmgc",
       expected: {
-        canonicalUrl: "https://www.reddit.com/comments/lcVghEfmgc/",
+        canonicalUrl: "https://www.reddit.com/comments/lcvghefmgc/",
         subreddit: null,
         postId: "lcVghEfmgc",
         isShareLink: true,
@@ -138,10 +138,28 @@ describe("normalizeRedditUrl", () => {
     {
       input: "https://www.reddit.com/r/CrimsonDesert/s/e9RVCJOaNR",
       expected: {
-        canonicalUrl: "https://www.reddit.com/r/crimsondesert/comments/e9RVCJOaNR/",
+        canonicalUrl: "https://www.reddit.com/r/crimsondesert/comments/e9rvcjoanr/",
         subreddit: "r/crimsondesert",
         postId: "e9RVCJOaNR",
         isShareLink: true,
+      },
+    },
+    {
+      input: "https://www.reddit.com/r/csharp/s/PCqjxlzHdl",
+      expected: {
+        canonicalUrl: "https://www.reddit.com/r/csharp/comments/pcqjxlzhdl/",
+        subreddit: "r/csharp",
+        postId: "PCqjxlzHdl",
+        isShareLink: true,
+      },
+    },
+    {
+      input: "www.reddit.com/r/csharp/cLUgowmPzu",
+      expected: {
+        canonicalUrl: "https://www.reddit.com/r/csharp/comments/clugowmpzu/",
+        subreddit: "r/csharp",
+        postId: "cLUgowmPzu",
+        isShareLink: false,
       },
     },
   ])("normalizes $input", ({ input, expected }) => {

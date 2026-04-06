@@ -233,17 +233,7 @@ function mapHotStoryCards(
 }
 
 function readCachedSubredditIconUrl(subreddit: string): string | null {
-  const cacheReader = (
-    subredditIconService as Partial<{
-      getCachedIconUrl: (value: string) => string | null;
-    }>
-  ).getCachedIconUrl;
-
-  if (typeof cacheReader !== "function") {
-    return null;
-  }
-
-  return cacheReader(subreddit);
+  return subredditIconService.getCachedIconUrl(subreddit);
 }
 
 function applyLikeState(

@@ -157,10 +157,11 @@ function tryParseInputUrl(input: string): URL | null {
 }
 
 function buildCanonicalUrl(subreddit: string | null, postId: string): string {
+  const canonicalPostId = postId.toLowerCase();
   if (subreddit) {
-    return `https://www.reddit.com/${subreddit}/comments/${postId}/`;
+    return `https://www.reddit.com/${subreddit}/comments/${canonicalPostId}/`;
   }
-  return `https://www.reddit.com/comments/${postId}/`;
+  return `https://www.reddit.com/comments/${canonicalPostId}/`;
 }
 
 export function normalizeRedditUrl(inputUrl: string): NormalizedRedditUrl {

@@ -161,18 +161,19 @@ interface ResolveRedditShareUrlParams {
 export async function resolveRedditShareUrlToCanonicalPostUrl(
   params: ResolveRedditShareUrlParams
 ): Promise<string | null> {
-  const shareCandidateUrls = new Set<string>([`https://www.reddit.com/s/${params.postId}/`]);
+  const tokenCandidateUrls = new Set<string>([`https://www.reddit.com/s/${params.postId}/`]);
   if (params.subreddit) {
-    shareCandidateUrls.add(`https://www.reddit.com/${params.subreddit}/s/${params.postId}/`);
+    tokenCandidateUrls.add(`https://www.reddit.com/${params.subreddit}/s/${params.postId}/`);
+    tokenCandidateUrls.add(`https://www.reddit.com/${params.subreddit}/${params.postId}/`);
   }
 
   const infoCandidateUrls = new Set<string>([
     `https://www.reddit.com/api/info.json?id=t3_${params.postId}`,
     `https://api.reddit.com/api/info.json?id=t3_${params.postId}`,
   ]);
-  for (const shareCandidateUrl of shareCandidateUrls) {
-    infoCandidateUrls.add(`https://www.reddit.com/api/info.json?url=${encodeURIComponent(shareCandidateUrl)}`);
-    infoCandidateUrls.add(`https://api.reddit.com/api/info.json?url=${encodeURIComponent(shareCandidateUrl)}`);
+  for (const tokenCandidateUrl of tokenCandidateUrls) {
+    infoCandidateUrls.add(`https://www.reddit.com/api/info.json?url=${encodeURIComponent(tokenCandidateUrl)}`);
+    infoCandidateUrls.add(`https://api.reddit.com/api/info.json?url=${encodeURIComponent(tokenCandidateUrl)}`);
   }
 
   const fetchImpl = params.fetchImpl ?? fetch;
@@ -202,10 +203,10 @@ export async function resolveRedditShareUrlToCanonicalPostUrl(
     }
   }
 
-  for (const shareCandidateUrl of shareCandidateUrls) {
+  for (const tokenCandidateUrl of tokenCandidateUrls) {
     let response: Response;
     try {
-      response = await fetchImpl(shareCandidateUrl, {
+      response = await fetchImpl(tokenCandidateUrl, {
         headers: getBrowserHeaders(userAgent, "text/html"),
       });
     } catch {

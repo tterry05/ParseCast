@@ -39,9 +39,10 @@ type GenerationMode = "narration" | "podcast";
 type GenerationJobStatus = "pending" | "in_progress" | "succeeded" | "failed";
 type GenerationJobTriggerSource = "home" | "search";
 
-interface GenerationJobCreateResponse {
+interface GenerationJobQueuedResponse {
   requestId: string;
-  accepted: boolean;
+  accepted: true;
+  outcome: "queued";
   job: {
     id: string;
     status: GenerationJobStatus;
@@ -52,6 +53,55 @@ interface GenerationJobCreateResponse {
     createdAt: string;
   };
 }
+
+interface GenerationJobResolvedRedditIdentity {
+  canonicalUrl: string;
+  redditUrlHash: string;
+}
+
+interface GenerationJobCachedEpisodeMetadata {
+  id: string;
+  canonicalUrl: string;
+  redditUrlHash: string;
+  title: string;
+  subreddit: string;
+  sourcePostId: string | null;
+  sourceAuthor: string | null;
+  audioUrl: string;
+  audioMimeType: string;
+  durationSeconds: number | null;
+  voiceId: string;
+  generationMode: GenerationMode;
+  podcastHostVoiceId: string | null;
+  podcastGuestVoiceId: string | null;
+  generationModel: string;
+  generationPromptVersion: string;
+  createdAt: string;
+}
+
+interface GenerationJobCacheReusedResponse {
+  requestId: string;
+  accepted: false;
+  outcome: "cache_reused";
+  resolvedReddit: GenerationJobResolvedRedditIdentity;
+  episode: GenerationJobCachedEpisodeMetadata;
+}
+
+interface GenerationJobVoiceVariantConfirmationRequiredResponse {
+  requestId: string;
+  accepted: false;
+  outcome: "voice_variant_confirmation_required";
+  resolvedReddit: GenerationJobResolvedRedditIdentity;
+  requestedVoiceId: string;
+  existingVoices: string[];
+  existingEpisode: GenerationJobCachedEpisodeMetadata;
+  detail: string;
+}
+
+type GenerationJobCreateResponse =
+  | GenerationJobQueuedResponse
+  | GenerationJobCacheReusedResponse
+  | GenerationJobVoiceVariantConfirmationRequiredResponse;
 
 interface GenerationJobListResponse {
   fetchedAt: string;
@@ -222,6 +272,8 @@ const ENTITLEMENT_CHECK_TIMEOUT_MS = 8_000;
 const REDDIT_FETCH_TIMEOUT_MS = 10_000;
 const REDDIT_SHARE_RESOLUTION_ERROR_DETAIL =
   "Could not resolve this Reddit share link. Open the post in Reddit, copy the full /comments/... URL, and try again.";
+const VOICE_VARIANT_CONFIRMATION_REQUIRED_DETAIL =
+  "A cached episode already exists for this story with a different voice. Resubmit with confirmVoiceVariant=true to queue a new voice variant.";
 const GENERATION_JOB_STATUSES = ["pending", "in_progress", "succeeded", "failed"] as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -245,10 +297,125 @@ function parseTriggerSource(value: unknown): GenerationJobTriggerSource {
   return value === "search" ? "search" : "home";
 }
 
-function toGenerationJobCreateResponse(job: GenerationJobRow): GenerationJobCreateResponse {
+interface RequestedGenerationVariant {
+  generationMode: GenerationMode;
+  requestedVoiceId: string;
+  podcastHostVoiceId: string | null;
+  podcastGuestVoiceId: string | null;
+}
+
+function toRequestedGenerationVariant(params: {
+  generationMode: GenerationMode;
+  requestedVoiceId: string;
+  podcastHostVoiceId: string | null;
+  podcastGuestVoiceId: string | null;
+}): RequestedGenerationVariant {
+  return {
+    generationMode: params.generationMode,
+    requestedVoiceId: params.requestedVoiceId,
+    podcastHostVoiceId: params.generationMode === "podcast" ? params.podcastHostVoiceId ?? params.requestedVoiceId : null,
+    podcastGuestVoiceId: params.generationMode === "podcast" ? params.podcastGuestVoiceId ?? params.requestedVoiceId : null,
+  };
+}
+
+function normalizeEpisodeGenerationMode(mode: GenerationMode | null | undefined): GenerationMode {
+  return mode === "podcast" ? "podcast" : "narration";
+}
+
+function episodeMatchesRequestedGenerationVariant(
+  episode: EpisodeRecord,
+  requestedVariant: RequestedGenerationVariant
+): boolean {
+  const episodeMode = normalizeEpisodeGenerationMode(episode.generation_mode ?? null);
+
+  if (requestedVariant.generationMode === "podcast") {
+    if (episodeMode !== "podcast") {
+      return false;
+    }
+
+    const requestedHostVoice = requestedVariant.podcastHostVoiceId ?? requestedVariant.requestedVoiceId;
+    const requestedGuestVoice = requestedVariant.podcastGuestVoiceId ?? requestedVariant.requestedVoiceId;
+    const episodeHostVoice = episode.podcast_host_voice_id ?? episode.voice_id;
+    const episodeGuestVoice = episode.podcast_guest_voice_id ?? episode.voice_id;
+    return episodeHostVoice === requestedHostVoice && episodeGuestVoice === requestedGuestVoice;
+  }
+
+  if (episodeMode !== "narration") {
+    return false;
+  }
+
+  return episode.voice_id === requestedVariant.requestedVoiceId;
+}
+
+function toGenerationJobResolvedRedditIdentity(canonicalUrl: string, redditUrlHash: string): GenerationJobResolvedRedditIdentity {
+  return {
+    canonicalUrl,
+    redditUrlHash,
+  };
+}
+
+function toGenerationJobCachedEpisodeMetadata(episode: EpisodeRecord): GenerationJobCachedEpisodeMetadata {
+  return {
+    id: episode.id,
+    canonicalUrl: episode.reddit_url,
+    redditUrlHash: episode.reddit_url_hash,
+    title: episode.title,
+    subreddit: episode.subreddit,
+    sourcePostId: episode.source_post_id,
+    sourceAuthor: episode.source_author,
+    audioUrl: episode.audio_url,
+    audioMimeType: episode.audio_mime_type,
+    durationSeconds: episode.duration_seconds,
+    voiceId: episode.voice_id,
+    generationMode: episode.generation_mode ?? "narration",
+    podcastHostVoiceId: episode.podcast_host_voice_id ?? null,
+    podcastGuestVoiceId: episode.podcast_guest_voice_id ?? null,
+    generationModel: episode.generation_model,
+    generationPromptVersion: episode.generation_prompt_version,
+    createdAt: episode.created_at,
+  };
+}
+
+function toGenerationJobCacheReusedResponse(params: {
+  requestId: string;
+  canonicalUrl: string;
+  redditUrlHash: string;
+  episode: EpisodeRecord;
+}): GenerationJobCacheReusedResponse {
+  return {
+    requestId: params.requestId,
+    accepted: false,
+    outcome: "cache_reused",
+    resolvedReddit: toGenerationJobResolvedRedditIdentity(params.canonicalUrl, params.redditUrlHash),
+    episode: toGenerationJobCachedEpisodeMetadata(params.episode),
+  };
+}
+
+function toGenerationJobVoiceVariantConfirmationRequiredResponse(params: {
+  requestId: string;
+  canonicalUrl: string;
+  redditUrlHash: string;
+  requestedVoiceId: string;
+  existingVoices: string[];
+  existingEpisode: EpisodeRecord;
+}): GenerationJobVoiceVariantConfirmationRequiredResponse {
+  return {
+    requestId: params.requestId,
+    accepted: false,
+    outcome: "voice_variant_confirmation_required",
+    resolvedReddit: toGenerationJobResolvedRedditIdentity(params.canonicalUrl, params.redditUrlHash),
+    requestedVoiceId: params.requestedVoiceId,
+    existingVoices: params.existingVoices,
+    existingEpisode: toGenerationJobCachedEpisodeMetadata(params.existingEpisode),
+    detail: VOICE_VARIANT_CONFIRMATION_REQUIRED_DETAIL,
+  };
+}
+
+function toGenerationJobCreateResponse(job: GenerationJobRow): GenerationJobQueuedResponse {
   return {
     requestId: job.request_id,
     accepted: true,
+    outcome: "queued",
     job: {
       id: job.id,
       status: job.status,
@@ -309,6 +476,7 @@ const generationJobsRequestSchema = z.object({
   generationMode: z.unknown().optional(),
   podcastHostVoiceId: z.unknown().optional(),
   podcastGuestVoiceId: z.unknown().optional(),
+  confirmVoiceVariant: z.unknown().optional(),
   triggerSource: z.unknown().optional(),
   requestId: z.unknown().optional(),
 }).superRefine((payload, ctx) => {
@@ -321,6 +489,14 @@ const generationJobsRequestSchema = z.object({
       code: z.ZodIssueCode.custom,
       path: ["redditUrl"],
       message: "redditUrl is required.",
+    });
+  }
+
+  if (payload.confirmVoiceVariant !== undefined && typeof payload.confirmVoiceVariant !== "boolean") {
+    ctx.addIssue({
+      code: z.ZodIssueCode.custom,
+      path: ["confirmVoiceVariant"],
+      message: "confirmVoiceVariant must be a boolean when provided.",
     });
   }
 
@@ -365,6 +541,9 @@ function formatGenerationJobsRequestIssue(issue: z.ZodIssue | undefined): string
   }
   if (rootPath === "redditUrl") {
     return "redditUrl is required.";
+  }
+  if (rootPath === "confirmVoiceVariant") {
+    return issue.message || "confirmVoiceVariant must be a boolean when provided.";
   }
   if (rootPath === "podcastHostVoiceId" || rootPath === "podcastGuestVoiceId") {
     return issue.message || "podcastHostVoiceId and podcastGuestVoiceId are required for podcast mode.";
@@ -512,25 +691,38 @@ async function sha256Hex(input: string): Promise<string> {
 
 async function resolveCanonicalRedditUrl(input: string): Promise<string> {
   const normalized = normalizeRedditUrl(input);
+  let resolvedCanonicalUrl: string | null = null;
   const shouldAttemptShareResolution = Boolean(
     normalized.postId && (normalized.isShareLink || looksLikeRedditShareToken(normalized.postId))
   );
+
   if (shouldAttemptShareResolution && normalized.postId) {
-    const resolvedCanonical = await resolveRedditShareUrlToCanonicalPostUrl({
+    resolvedCanonicalUrl = await resolveRedditShareUrlToCanonicalPostUrl({
       postId: normalized.postId,
       subreddit: normalized.subreddit,
     });
 
-    if (resolvedCanonical) {
-      return normalizeRedditUrl(resolvedCanonical).canonicalUrl;
-    }
-
-    if (normalized.isShareLink) {
-      throw new Error(REDDIT_SHARE_RESOLUTION_ERROR_DETAIL);
+    if (!resolvedCanonicalUrl) {
+      // Opaque share tokens should never be treated as stable post ids.
+      // For short uppercase ids (for example comments/AbC123), fall back to lowercase.
+      const looksLikeOpaqueShareToken = normalized.isShareLink || normalized.postId.length > 8;
+      if (looksLikeOpaqueShareToken) {
+        throw new Error(REDDIT_SHARE_RESOLUTION_ERROR_DETAIL);
+      }
     }
   }
 
-  return normalized.canonicalUrl;
+  const normalizedResolved = normalizeRedditUrl(resolvedCanonicalUrl ?? normalized.canonicalUrl);
+  const sourcePostId =
+    normalizeSourcePostId(normalizedResolved.postId) ??
+    (normalizedResolved.postId ? normalizedResolved.postId.toLowerCase() : null);
+
+  if (!sourcePostId) {
+    throw new Error("Reddit URL could not be normalized.");
+  }
+
+  // Canonicalize hashing identity to /comments/{postId} so id-only and subreddit URLs collapse to one key.
+  return `https://www.reddit.com/comments/${sourcePostId.toLowerCase()}/`;
 }
 
 async function fetchRedditPayload(canonicalUrl: string): Promise<RedditGenerationPayload> {
@@ -1328,9 +1520,8 @@ async function updateCachedEpisodeAccess(params: {
 async function lookupCacheCandidate(params: {
   authContext: AuthContext;
   input: GenerationEngineInput;
-  runtimeConfig: GenerationRuntimeConfig;
 }): Promise<GenerationCacheLookupResult<EpisodeRecord>> {
-  const { data: cacheCandidates, error } = await params.authContext.serviceClient
+  const { data: hashMatchedEpisodes, error } = await params.authContext.serviceClient
     .from("episodes")
     .select("*")
     .eq("reddit_url_hash", params.input.redditUrlHash)
@@ -1341,67 +1532,45 @@ async function lookupCacheCandidate(params: {
     throw new GenerationJobFailure(`Cache query failed: ${error.message}`, true);
   }
 
-  const anyCacheEpisode = cacheCandidates?.[0] ?? null;
-  const requestedVoiceCacheEpisode =
-    cacheCandidates?.find((row) => row.voice_id === params.input.requestedVoiceId) ?? null;
+  let mergedCacheCandidates = [...(hashMatchedEpisodes ?? [])];
+  const sourcePostId = normalizeSourcePostId(params.input.redditPost.sourcePostId);
+  if (sourcePostId) {
+    const { data: sourcePostMatchedEpisodes, error: sourcePostLookupError } = await params.authContext.serviceClient
+      .from("episodes")
+      .select("*")
+      .eq("source_post_id", sourcePostId)
+      .order("created_at", { ascending: false })
+      .returns<Array<EpisodeRecord>>();
+    if (sourcePostLookupError) {
+      throw new GenerationJobFailure(`Cache query by source_post_id failed: ${sourcePostLookupError.message}`, true);
+    }
+
+    const mergedByEpisodeId = new Map<string, EpisodeRecord>();
+    for (const episode of [...mergedCacheCandidates, ...(sourcePostMatchedEpisodes ?? [])]) {
+      mergedByEpisodeId.set(episode.id, episode);
+    }
+    mergedCacheCandidates = [...mergedByEpisodeId.values()].sort((left, right) =>
+      right.created_at.localeCompare(left.created_at)
+    );
+  }
+
+  const anyCacheEpisode = mergedCacheCandidates[0] ?? null;
   const hasAnyCache = Boolean(anyCacheEpisode);
-  const variantCount = new Set(
-    (cacheCandidates ?? []).map((row) => `${row.voice_id}::${row.generation_model}::${row.generation_prompt_version}`)
-  ).size;
+  const requestedVariant = toRequestedGenerationVariant({
+    generationMode: params.input.generationMode,
+    requestedVoiceId: params.input.requestedVoiceId,
+    podcastHostVoiceId: params.input.podcastHostVoiceId,
+    podcastGuestVoiceId: params.input.podcastGuestVoiceId,
+  });
+  const exactVariantCacheEpisode =
+    mergedCacheCandidates.find((row) => episodeMatchesRequestedGenerationVariant(row, requestedVariant)) ?? null;
 
-  let selectedCachedEpisode: EpisodeRecord | null = null;
-  let shouldGenerateRequestedVariant = false;
-  let variantGenerationReason: string | null = null;
-
-  if (params.runtimeConfig.cacheMode === "return_cached_any_voice") {
-    selectedCachedEpisode = anyCacheEpisode;
-  } else if (params.runtimeConfig.cacheMode === "match_requested_voice") {
-    if (requestedVoiceCacheEpisode) {
-      selectedCachedEpisode = requestedVoiceCacheEpisode;
-    } else if (hasAnyCache && params.runtimeConfig.requestedVoiceVariantGenerationEnabled) {
-      shouldGenerateRequestedVariant = true;
-      variantGenerationReason = "requested-voice-missing";
-    } else {
-      selectedCachedEpisode = anyCacheEpisode;
-    }
-  } else {
-    if (requestedVoiceCacheEpisode) {
-      selectedCachedEpisode = requestedVoiceCacheEpisode;
-    } else if (
-      hasAnyCache &&
-      params.runtimeConfig.requestedVoiceVariantGenerationEnabled &&
-      params.runtimeConfig.voiceGenerationAllowedOnCacheHit
-    ) {
-      shouldGenerateRequestedVariant = true;
-      variantGenerationReason = "requested-voice-missing-budget-guard";
-    } else {
-      selectedCachedEpisode = anyCacheEpisode;
-    }
-  }
-
-  if (
-    shouldGenerateRequestedVariant &&
-    params.runtimeConfig.maxVoiceVariantsPerStory > 0 &&
-    variantCount >= params.runtimeConfig.maxVoiceVariantsPerStory
-  ) {
-    if (params.runtimeConfig.cacheMode === "prefer_requested_voice_with_budget_guard" && anyCacheEpisode) {
-      selectedCachedEpisode = anyCacheEpisode;
-      shouldGenerateRequestedVariant = false;
-      variantGenerationReason = "variant-cap-fallback";
-    } else {
-      throw new GenerationJobFailure(
-        `Maximum variants per story reached (${params.runtimeConfig.maxVoiceVariantsPerStory}).`,
-        false
-      );
-    }
-  }
-
-  if (selectedCachedEpisode && !shouldGenerateRequestedVariant) {
+  if (exactVariantCacheEpisode) {
     return {
       cache: "hit",
-      selectedVoiceId: selectedCachedEpisode.voice_id,
+      selectedVoiceId: exactVariantCacheEpisode.voice_id,
       hadExistingStory: hasAnyCache,
-      episode: selectedCachedEpisode,
+      episode: exactVariantCacheEpisode,
     };
   }
 
@@ -1409,7 +1578,7 @@ async function lookupCacheCandidate(params: {
     cache: "miss",
     selectedVoiceId: params.input.requestedVoiceId,
     hadExistingStory: hasAnyCache,
-    variantGenerationReason,
+    variantGenerationReason: hasAnyCache ? "requested-variant-missing" : null,
   };
 }
 
@@ -1452,7 +1621,6 @@ async function executeGenerationJob(params: {
     cachedLookupDecision = await lookupCacheCandidate({
       authContext: params.authContext,
       input,
-      runtimeConfig,
     });
 
     return cachedLookupDecision;
@@ -2120,10 +2288,17 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   const generationMode = parseGenerationMode(requestPayload.generationMode);
   const podcastHostVoiceId = readOptionalString(requestPayload.podcastHostVoiceId);
   const podcastGuestVoiceId = readOptionalString(requestPayload.podcastGuestVoiceId);
+  const confirmVoiceVariant = requestPayload.confirmVoiceVariant === true;
   const triggerSource = parseTriggerSource(requestPayload.triggerSource);
   const canonicalRequestId = readOptionalString(requestPayload.requestId) ?? requestId;
 
   const requestedVoiceId = generationMode === "podcast" ? podcastHostVoiceId ?? fallbackVoiceId : fallbackVoiceId;
+  const requestedVariant = toRequestedGenerationVariant({
+    generationMode,
+    requestedVoiceId,
+    podcastHostVoiceId,
+    podcastGuestVoiceId,
+  });
   let canonicalUrlErrorDetail: string | null = null;
   const canonicalUrl = await resolveCanonicalRedditUrl(redditUrl).catch((error: unknown) => {
     logger.warn("submit-invalid-reddit-url", {
@@ -2145,6 +2320,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   }
 
   const redditUrlHash = await sha256Hex(canonicalUrl);
+  const canonicalPostId = normalizeSourcePostId(normalizeRedditUrl(canonicalUrl).postId);
   const { data: existingJob, error: existingJobError } = await authContext.serviceClient
     .from("generation_jobs")
     .select("*")
@@ -2181,6 +2357,168 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     });
   }
 
+  const { data: hashMatchedEpisodes, error: cacheLookupError } = await authContext.serviceClient
+    .from("episodes")
+    .select("*")
+    .eq("reddit_url_hash", redditUrlHash)
+    .order("created_at", { ascending: false })
+    .returns<Array<EpisodeRecord>>();
+
+  if (cacheLookupError) {
+    return problem({
+      type: "urn:parsecast:problems:generation-cache-lookup-failed",
+      title: "Generation queue unavailable",
+      status: 500,
+      detail: cacheLookupError.message,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
+  let mergedCacheCandidates = [...(hashMatchedEpisodes ?? [])];
+  if (canonicalPostId) {
+    const { data: sourcePostMatchedEpisodes, error: sourcePostCacheLookupError } = await authContext.serviceClient
+      .from("episodes")
+      .select("*")
+      .eq("source_post_id", canonicalPostId)
+      .order("created_at", { ascending: false })
+      .returns<Array<EpisodeRecord>>();
+    if (sourcePostCacheLookupError) {
+      return problem({
+        type: "urn:parsecast:problems:generation-cache-lookup-failed",
+        title: "Generation queue unavailable",
+        status: 500,
+        detail: sourcePostCacheLookupError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
+
+    const mergedByEpisodeId = new Map<string, EpisodeRecord>();
+    for (const episode of [...mergedCacheCandidates, ...(sourcePostMatchedEpisodes ?? [])]) {
+      mergedByEpisodeId.set(episode.id, episode);
+    }
+    mergedCacheCandidates = [...mergedByEpisodeId.values()].sort((left, right) =>
+      right.created_at.localeCompare(left.created_at)
+    );
+  }
+
+  const exactVariantCachedEpisode =
+    mergedCacheCandidates.find((episode) => episodeMatchesRequestedGenerationVariant(episode, requestedVariant)) ?? null;
+  if (exactVariantCachedEpisode) {
+    await updateCachedEpisodeAccess({
+      authContext,
+      episode: exactVariantCachedEpisode,
+      logger,
+    });
+
+    if (!authContext.isAnonymous) {
+      const { error: libraryUpsertError } = await authContext.serviceClient.from("user_library").upsert({
+        user_id: authContext.userId,
+        episode_id: exactVariantCachedEpisode.id,
+      });
+      if (libraryUpsertError) {
+        logger.warn("submit-cache-hit-user-library-upsert-failed", {
+          episodeId: exactVariantCachedEpisode.id,
+          errorMessage: libraryUpsertError.message,
+          errorCode: libraryUpsertError.code ?? null,
+        });
+      }
+    }
+
+    await recordGenerationEvent({
+      authContext,
+      canonicalRequestId,
+      redditUrlHash,
+      cacheResult: "hit",
+      modelUsed: exactVariantCachedEpisode.generation_model,
+      storageTier: exactVariantCachedEpisode.storage_tier ?? "hot",
+      cacheProvenance: inferCacheHitProvenance(requestedVoiceId, exactVariantCachedEpisode.voice_id),
+      latencyMs: 0,
+      logger,
+    });
+
+    return json(
+      toGenerationJobCacheReusedResponse({
+        requestId: canonicalRequestId,
+        canonicalUrl,
+        redditUrlHash,
+        episode: exactVariantCachedEpisode,
+      }),
+      200,
+      {
+        "x-parsecast-request-id": requestId,
+      }
+    );
+  }
+
+  const newestVariantEpisode = mergedCacheCandidates[0] ?? null;
+  if (newestVariantEpisode && !confirmVoiceVariant) {
+    const existingVoices = [...new Set(mergedCacheCandidates.map((episode) => episode.voice_id))];
+
+    return json(
+      toGenerationJobVoiceVariantConfirmationRequiredResponse({
+        requestId: canonicalRequestId,
+        canonicalUrl,
+        redditUrlHash,
+        requestedVoiceId,
+        existingVoices,
+        existingEpisode: newestVariantEpisode,
+      }),
+      200,
+      {
+        "x-parsecast-request-id": requestId,
+      }
+    );
+  }
+
+  let duplicateVariantJobQuery = authContext.serviceClient
+    .from("generation_jobs")
+    .select("*")
+    .eq("actor_type", actorContext.actorType)
+    .eq("actor_key", actorContext.actorKey)
+    .eq("reddit_url_hash", redditUrlHash)
+    .eq("generation_mode", generationMode)
+    .eq("requested_voice_id", requestedVoiceId)
+    .in("status", ["pending", "in_progress"])
+    .order("created_at", { ascending: false })
+    .limit(1);
+
+  if (generationMode === "podcast") {
+    duplicateVariantJobQuery = duplicateVariantJobQuery
+      .eq("podcast_host_voice_id", requestedVariant.podcastHostVoiceId)
+      .eq("podcast_guest_voice_id", requestedVariant.podcastGuestVoiceId);
+  } else {
+    duplicateVariantJobQuery = duplicateVariantJobQuery.is("podcast_host_voice_id", null).is("podcast_guest_voice_id", null);
+  }
+
+  const { data: duplicateVariantJob, error: duplicateVariantJobError } =
+    await duplicateVariantJobQuery.maybeSingle<GenerationJobRow>();
+  if (duplicateVariantJobError) {
+    return problem({
+      type: "urn:parsecast:problems:generation-job-read-failed",
+      title: "Generation queue unavailable",
+      status: 500,
+      detail: duplicateVariantJobError.message,
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
+  if (duplicateVariantJob) {
+    if (duplicateVariantJob.status === "pending") {
+      runInBackground(
+        processGenerationJob({
+          authContext,
+          authorizationHeader,
+          job: duplicateVariantJob,
+          requestId,
+        })
+      );
+    }
+
+    return json(toGenerationJobCreateResponse(duplicateVariantJob), 202, {
+      "x-parsecast-request-id": requestId,
+    });
+  }
+
   const anonymousDeviceRegistrationError = await ensureAnonymousDeviceRegistration({
     authContext,
     actorContext,
@@ -2202,8 +2540,8 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     reddit_url_hash: redditUrlHash,
     requested_voice_id: requestedVoiceId,
     generation_mode: generationMode,
-    podcast_host_voice_id: generationMode === "podcast" ? podcastHostVoiceId : null,
-    podcast_guest_voice_id: generationMode === "podcast" ? podcastGuestVoiceId : null,
+    podcast_host_voice_id: generationMode === "podcast" ? requestedVariant.podcastHostVoiceId : null,
+    podcast_guest_voice_id: generationMode === "podcast" ? requestedVariant.podcastGuestVoiceId : null,
     trigger_source: triggerSource,
     status: "pending" as const,
     episode_id: null,

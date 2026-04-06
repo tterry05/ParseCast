@@ -880,6 +880,7 @@ interface PendingGenerationQueueProps {
 }
 
 function PendingGenerationQueue({ jobs, styles }: PendingGenerationQueueProps) {
+  if (!jobs || jobs.length === 0) return null;
   return (
     <View style={styles.pendingQueueContainer}>
       <Text style={styles.pendingQueueTitle}>Generation queue</Text>

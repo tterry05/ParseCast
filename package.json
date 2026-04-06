@@ -25,7 +25,6 @@
     "eas:build:android:with-test-ids": "set EXPO_PUBLIC_ADMOB_ANDROID_APP_ID=ca-app-pub-3940256099942544~3347511713&& set EXPO_PUBLIC_ADMOB_IOS_APP_ID=ca-app-pub-3940256099942544~1458002511&& npx --yes eas-cli@latest build -p android --profile production --non-interactive"
   },
   "dependencies": {
-    "@hcaptcha/react-native-hcaptcha": "^3.0.2",
     "@react-navigation/native": "^7.1.33",
     "@supabase/supabase-js": "^2.101.1",
     "expo": "~55.0.11",

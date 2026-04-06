@@ -1,12 +1,11 @@
 import { useCallback, useEffect } from "react";
 
 import { readClientConfigToggles, readClientConfigVoiceDefaults } from "@/src/config";
-import { audioService, CaptchaService, ProfileService, isCaptchaInitializationFailureMessage } from "@/src/services";
+import { audioService, ProfileService } from "@/src/services";
 import { useSystemStore, useUserStore } from "@/src/store";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const profileService = new ProfileService();
-const captchaService = new CaptchaService();
 const logger = createClientLogger("bootstrap");
 const BOOTSTRAP_TIMEOUT_MS = 15000;
 const BOOTSTRAP_TIMEOUT_REASON = "startup-timeout";
@@ -19,17 +18,6 @@ function toBootstrapUserMessage(message: string): string {
     normalized.includes("timeout")
   ) {
     return "ParseCast is taking longer than expected to start. Please try again in a moment.";
-  }
-  if (isCaptchaInitializationFailureMessage(normalized)) {
-    return "Verification couldn't be completed. Please close and reopen ParseCast, then try again.";
-  }
-  if (
-    normalized.includes("captcha") ||
-    normalized.includes("challenge") ||
-    normalized.includes("verification") ||
-    normalized.includes("anonymous sign-ins are disabled")
-  ) {
-    return "Verification couldn't be completed. Please try again.";
   }
   if (
     normalized.includes("network") ||
@@ -61,9 +49,6 @@ function toBootstrapGuidance(message: string): string {
   ) {
     return "Startup timeout: profile initialization exceeded the configured timeout.";
   }
-  if (isCaptchaInitializationFailureMessage(normalized)) {
-    return "Captcha init failed during startup.";
-  }
   if (
     normalized.includes("network") ||
     normalized.includes("fetch") ||
@@ -71,14 +56,6 @@ function toBootstrapGuidance(message: string): string {
     normalized.includes("offline")
   ) {
     return "Startup network failure while contacting ParseCast services.";
-  }
-  if (
-    normalized.includes("captcha") ||
-    normalized.includes("challenge") ||
-    normalized.includes("verification") ||
-    normalized.includes("anonymous sign-ins are disabled")
-  ) {
-    return "Startup verification failure while creating or restoring session.";
   }
   if (
     normalized.includes("missing-supabase-public-config") ||
@@ -97,8 +74,7 @@ export interface BootstrapState {
   isReady: boolean;
   isLoading: boolean;
   errorMessage: string | null;
-  captchaEnabled: boolean;
-  bootstrapWithCaptcha: (captchaToken: string | null) => void;
+  bootstrap: () => void;
 }
 
 export function useBootstrap(): BootstrapState {
@@ -112,29 +88,18 @@ export function useBootstrap(): BootstrapState {
   const setSafetyToggles = useUserStore((state) => state.setSafetyToggles);
   const setVoicePreference = useUserStore((state) => state.setVoicePreference);
   const setConfiguredDefaultVoice = useSystemStore((state) => state.setConfiguredDefaultVoice);
-  const captchaEnabled = captchaService.isEnabled();
 
-  useEffect(() => {
-    logger.info("bootstrap.captcha.mode", {
-      captchaEnabled,
-    });
-  }, [captchaEnabled]);
-
-  const bootstrapWithCaptcha = useCallback((captchaToken: string | null) => {
-    const hasCaptchaToken = Boolean(captchaToken && captchaToken.trim().length > 0);
+  const bootstrap = useCallback(() => {
     if (bootstrapStatus === "loading") {
       logger.debug("bootstrap.start.skipped", {
         reason: "status-loading",
         bootstrapStatus,
-        hasCaptchaToken,
       });
       return;
     }
 
     const startedAt = Date.now();
     logger.info("bootstrap.start", {
-      captchaEnabled,
-      hasCaptchaToken,
       timeoutMs: BOOTSTRAP_TIMEOUT_MS,
       fromStatus: bootstrapStatus,
       toStatus: "loading",
@@ -150,14 +115,12 @@ export function useBootstrap(): BootstrapState {
         logger.warn("bootstrap.timeout", {
           elapsedMs: Date.now() - startedAt,
           timeoutMs: BOOTSTRAP_TIMEOUT_MS,
-          hasCaptchaToken,
-          captchaEnabled,
         });
         reject(new Error("startup-timeout"));
       }, BOOTSTRAP_TIMEOUT_MS);
     });
 
-    void Promise.race([profileService.bootstrapSession(captchaToken ?? undefined), bootstrapTimeout])
+    void Promise.race([profileService.bootstrapSession(), bootstrapTimeout])
       .then(async (session) => {
         logger.info("bootstrap.session.success", {
           elapsedMs: Date.now() - startedAt,
@@ -232,8 +195,6 @@ export function useBootstrap(): BootstrapState {
           elapsedMs: Date.now() - startedAt,
           fromStatus: "loading",
           toStatus: "ready",
-          hasCaptchaToken,
-          captchaEnabled,
         });
         setBootstrapStatus("ready");
       })
@@ -244,8 +205,6 @@ export function useBootstrap(): BootstrapState {
             : "bootstrap-unknown-error";
         logger.error("bootstrap.failed", error, {
           elapsedMs: Date.now() - startedAt,
-          captchaEnabled,
-          hasCaptchaToken,
           fromStatus: "loading",
           toStatus: "error",
           technicalMessage,
@@ -261,7 +220,6 @@ export function useBootstrap(): BootstrapState {
         }
       });
   }, [
-    captchaEnabled,
     bootstrapStatus,
     recordSessionRefreshOutcome,
     setAuthGuidance,
@@ -274,19 +232,16 @@ export function useBootstrap(): BootstrapState {
   ]);
 
   useEffect(() => {
-    if (bootstrapStatus === "idle" && !captchaEnabled) {
-      logger.info("bootstrap.auto-start.no-captcha", {
-        captchaEnabled,
-      });
-      bootstrapWithCaptcha(null);
+    if (bootstrapStatus === "idle") {
+      logger.info("bootstrap.auto-start");
+      bootstrap();
     }
-  }, [bootstrapStatus, bootstrapWithCaptcha, captchaEnabled]);
+  }, [bootstrapStatus, bootstrap]);
 
   return {
     isReady: bootstrapStatus === "ready",
     isLoading: bootstrapStatus === "loading" || bootstrapStatus === "idle",
     errorMessage: bootstrapError,
-    captchaEnabled,
-    bootstrapWithCaptcha,
+    bootstrap,
   };
 }

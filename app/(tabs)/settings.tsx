@@ -88,6 +88,14 @@ function getVoicePreviewSampleAsset(voiceId: VoiceId): number | null {
       return require("../../assets/audio/sulafat.wav");
     case "Umbriel":
       return require("../../assets/audio/umbriel.wav");
+    case "Laomedeia":
+      return require("../../assets/audio/Laomedeia.wav");
+    case "Leda":
+      return require("../../assets/audio/leda.wav");
+    case "Pulcherrima":
+      return require("../../assets/audio/pulcherrima.wav");
+    case "Zephyr":
+      return require("../../assets/audio/zephyr.wav");
     default:
       return null;
   }
@@ -174,12 +182,6 @@ export default function SettingsScreen() {
   const userId = useUserStore((state) => state.userId);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
-  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
-  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
-  const accountPrimaryActionLabel = accountRouteAvailable ? "Sign In" : "Open Settings";
-  const accountSecondaryActionLabel = accountRouteAvailable ? "Create Account" : "Open Settings";
-  const accountManageActionLabel = accountRouteAvailable ? "Open Account" : "Open Settings";
   const isPremiumUser = useUserStore((state) => state.profile?.planTier === "pro");
   const profileRole = useUserStore((state) => state.profile?.role ?? "user");
   const hasProAccess = isPremiumUser || profileRole === "admin" || profileRole === "owner";
@@ -281,8 +283,12 @@ export default function SettingsScreen() {
     }
 
     try {
-      if (player.currentStatus.isLoaded && player.currentStatus.currentTime > 0) {
-        await player.seekTo(0);
+      const isLoaded = player.currentStatus.isLoaded;
+      const currentTime = player.currentStatus.currentTime;
+      if (isLoaded) {
+        if (currentTime > 0) {
+          await player.seekTo(0);
+        }
       }
     } catch (error) {
       logger.warn("settings.voice-preview.seek-failed", {
@@ -542,192 +548,307 @@ export default function SettingsScreen() {
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
     >
-      <View style={ui.heroCard}>
-        <Text style={ui.heroTitle} selectable>
-          Sound & Membership
-        </Text>
-        <Text style={ui.heroSubtitle}>Choose your narration voice and manage your account.</Text>
-      </View>
+      <SettingsHero ui={ui} />
 
-      <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Playback Settings</Text>
-        <Text style={ui.bodyText}>Select your default playback speed.</Text>
-        <View style={styles.playbackSpeedContainer}>
-          {[0.8, 1.0, 1.25, 1.5, 2.0].map((speed) => {
-            const isSelected = playbackSpeed === speed;
-            return (
-              <Pressable
-                key={speed}
-                style={[styles.speedOption, isSelected ? styles.speedOptionSelected : null]}
-                onPress={() => setPlaybackSpeed(speed)}
-              >
-                <Text style={[styles.speedOptionText, isSelected ? styles.speedOptionTextSelected : null]}>
-                  {speed}x
-                </Text>
-              </Pressable>
-            );
-          })}
+      <QuickAccessSection
+        ui={ui}
+        styles={styles}
+        palette={palette}
+        blockBadLanguageEnabled={blockBadLanguageEnabled}
+        handleBlockBadLanguageToggle={handleBlockBadLanguageToggle}
+        handleBlockBadLanguageSwitchChange={handleBlockBadLanguageSwitchChange}
+        handleOpenReportIssue={handleOpenReportIssue}
+      />
+
+      <PlaybackSection
+        ui={ui}
+        styles={styles}
+        playbackSpeed={playbackSpeed}
+        setPlaybackSpeed={setPlaybackSpeed}
+      />
+
+      <VoiceSettingsSection
+        ui={ui}
+        styles={styles}
+        isAnonymous={isAnonymous}
+        hasProAccess={hasProAccess}
+        selectedVoice={selectedVoice}
+        previewPlayback={previewPlayback}
+        previewError={previewError}
+        handleVoiceSelectionPress={handleVoiceSelectionPress}
+        handleVoicePreviewPress={handleVoicePreviewPress}
+      />
+
+      <TrustLegalSection ui={ui} />
+
+      <StorageSection
+        ui={ui}
+        styles={styles}
+        isClearingDownloads={isClearingDownloads}
+        handleClearAllDownloadsPress={handleClearAllDownloadsPress}
+      />
+    </ScrollView>
+  );
+}
+
+function SettingsHero({ ui }: { ui: any }) {
+  return (
+    <View style={ui.heroCard}>
+      <Text style={ui.heroTitle} selectable>
+        Sound & Membership
+      </Text>
+      <Text style={ui.heroSubtitle}>Choose your narration voice and manage your account.</Text>
+    </View>
+  );
+}
+
+function QuickAccessSection({
+  ui,
+  styles,
+  palette,
+  blockBadLanguageEnabled,
+  handleBlockBadLanguageToggle,
+  handleBlockBadLanguageSwitchChange,
+  handleOpenReportIssue,
+}: {
+  ui: any;
+  styles: any;
+  palette: AppPalette;
+  blockBadLanguageEnabled: boolean;
+  handleBlockBadLanguageToggle: () => void;
+  handleBlockBadLanguageSwitchChange: (val: boolean) => void;
+  handleOpenReportIssue: () => void;
+}) {
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Quick Access</Text>
+      <Pressable
+        accessibilityRole="switch"
+        accessibilityState={{ checked: blockBadLanguageEnabled }}
+        style={[styles.badLanguageToggleRow, blockBadLanguageEnabled ? styles.badLanguageToggleRowActive : null, { marginTop: 0, marginBottom: spacing.md }]}
+        onPress={handleBlockBadLanguageToggle}
+      >
+        <View style={styles.badLanguageToggleTextWrap}>
+          <Text style={styles.badLanguageToggleTitle}>Block bad language</Text>
+          <Text style={styles.badLanguageToggleStatus}>{blockBadLanguageEnabled ? "On" : "Off"}</Text>
         </View>
-      </View>
+        <Switch
+          value={blockBadLanguageEnabled}
+          onValueChange={handleBlockBadLanguageSwitchChange}
+          trackColor={{ false: palette.border, true: palette.accent }}
+          thumbColor={blockBadLanguageEnabled ? "#000000" : "#f4f3f4"}
+        />
+      </Pressable>
+      <Pressable style={ui.secondaryButton} onPress={handleOpenReportIssue}>
+        <Text style={ui.secondaryButtonText}>Report an Issue</Text>
+      </Pressable>
+    </View>
+  );
+}
 
-      <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Voice Settings (New Generations Only)</Text>
-          <Text style={ui.bodyText}>
-            Select the voice used when you generate new episodes. Note: This does not affect playback of existing episodes in your library or hot stories.
-          </Text>
-          <Text style={ui.bodyText}>
-            {isAnonymous ? "Sign in to select Pro voices." : !hasProAccess ? "Upgrade to Premium to select Pro voices." : "Tap Play to hear a sample."}
-          </Text>
-          {voiceOptions.map((voice) => {
-            const isSelected = voice.id === selectedVoice;
-            const isPreviewStarting = previewPlayback.phase === "starting" && previewPlayback.voiceId === voice.id;
-            const isPreviewLoading = isPreviewStarting && previewPlayback.showLoading;
-            const isPreviewActive = previewPlayback.phase === "playing" && previewPlayback.voiceId === voice.id;
-            const isCurrentPreviewVoice = isPreviewStarting || isPreviewActive;
-            const isLockedForUser = !hasProAccess && voice.isPremium;
-            const isPreviewDisabled = voice.sampleAsset === null;
-            const previewButtonLabel = isPreviewLoading ? "Loading..." : isCurrentPreviewVoice ? "Stop" : "Play";
-            return (
-            <View
-              key={voice.id}
-              style={[
-                styles.voiceOption,
-                isSelected ? styles.voiceOptionSelected : null,
-                isLockedForUser ? styles.voiceOptionLocked : null,
-              ]}
+function PlaybackSection({
+  ui,
+  styles,
+  playbackSpeed,
+  setPlaybackSpeed,
+}: {
+  ui: any;
+  styles: any;
+  playbackSpeed: number;
+  setPlaybackSpeed: (speed: number) => void;
+}) {
+  const speeds = [0.8, 1.0, 1.25, 1.5, 2.0];
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Playback Settings</Text>
+      <Text style={ui.bodyText}>Select your default playback speed.</Text>
+      <View style={styles.playbackSpeedContainer}>
+        {speeds.map((speed) => {
+          const isSelected = playbackSpeed === speed;
+          return (
+            <Pressable
+              key={speed}
+              style={[styles.speedOption, isSelected ? styles.speedOptionSelected : null]}
+              onPress={() => setPlaybackSpeed(speed)}
             >
-              <View style={styles.voiceRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityState={{ selected: isSelected, disabled: isLockedForUser }}
-                  disabled={isLockedForUser}
-                  onPress={() => {
-                    handleVoiceSelectionPress(voice);
-                  }}
-                  style={[styles.voiceSelectArea, isLockedForUser ? styles.voiceSelectAreaDisabled : null]}
-                >
-                  <View
-                    style={[
-                      styles.selectionIndicator,
-                      isSelected ? styles.selectionIndicatorSelected : null,
-                      isLockedForUser ? styles.selectionIndicatorLocked : null,
-                    ]}
-                  />
-                  <View style={styles.voiceTextBlock}>
-                    <View style={styles.voiceHeader}>
-                      <Text style={[styles.voiceLabel, isSelected ? styles.voiceLabelSelected : null]}>{voice.label}</Text>
-                      <View style={styles.voiceBadges}>
-                        {voice.isPremium ? <Text style={styles.premiumChip}>PRO</Text> : null}
-                        {isLockedForUser ? <Text style={styles.lockedChip}>LOCKED</Text> : null}
-                      </View>
-                    </View>
-                    <Text style={styles.voiceDescription}>{voice.description}</Text>
-                  </View>
-                </Pressable>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`${previewButtonLabel} ${voice.label} preview`}
-                  style={[
-                    styles.previewControlButton,
-                    isCurrentPreviewVoice ? styles.previewControlButtonActive : null,
-                    isPreviewDisabled ? styles.previewControlButtonDisabled : null,
-                  ]}
-                  onPress={() => {
-                    void handleVoicePreviewPress(voice);
-                  }}
-                  disabled={isPreviewDisabled}
-                >
-                  <Text
-                    style={[
-                      styles.previewControlButtonText,
-                      isCurrentPreviewVoice ? styles.previewControlButtonTextActive : null,
-                      isPreviewDisabled ? styles.previewControlButtonTextDisabled : null,
-                    ]}
-                  >
-                    {previewButtonLabel}
-                  </Text>
-                </Pressable>
-              </View>
-              {isLockedForUser ? <Text style={styles.lockedVoiceHint}>{isAnonymous ? (readOnlyModeEnabled ? "Sign in is currently disabled." : "Sign in to select this Pro voice.") : "Upgrade to Premium to select this Pro voice."}</Text> : null}
-            </View>
+              <Text style={[styles.speedOptionText, isSelected ? styles.speedOptionTextSelected : null]}>
+                {speed}x
+              </Text>
+            </Pressable>
           );
         })}
-        {previewError ? <Text style={styles.voicePreviewError}>{previewError}</Text> : null}
       </View>
+    </View>
+  );
+}
 
-      <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Content Preferences</Text>
-        <Text style={ui.bodyText}>
-          Enable this to hide stories flagged for swearing in Hot This Week.
-        </Text>
-        <Pressable
-          accessibilityRole="switch"
-          accessibilityState={{ checked: blockBadLanguageEnabled }}
-          style={[styles.badLanguageToggleRow, blockBadLanguageEnabled ? styles.badLanguageToggleRowActive : null]}
-          onPress={handleBlockBadLanguageToggle}
-        >
-          <View style={styles.badLanguageToggleTextWrap}>
-            <Text style={styles.badLanguageToggleTitle}>Block bad language</Text>
-            <Text style={styles.badLanguageToggleStatus}>{blockBadLanguageEnabled ? "On" : "Off"}</Text>
+function VoiceSettingsSection({
+  ui,
+  styles,
+  isAnonymous,
+  hasProAccess,
+  selectedVoice,
+  previewPlayback,
+  previewError,
+  handleVoiceSelectionPress,
+  handleVoicePreviewPress,
+}: {
+  ui: any;
+  styles: any;
+  isAnonymous: boolean;
+  hasProAccess: boolean;
+  selectedVoice: VoiceId;
+  previewPlayback: VoicePreviewPlaybackState;
+  previewError: string | null;
+  handleVoiceSelectionPress: (voice: VoiceOptionConfig) => void;
+  handleVoicePreviewPress: (voice: VoiceOptionConfig) => Promise<void>;
+}) {
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Voice Settings (New Generations Only)</Text>
+      <Text style={ui.bodyText}>
+        Select the voice used when you generate new episodes. Note: This does not affect playback of existing episodes in your library or hot stories.
+      </Text>
+      <Text style={ui.bodyText}>
+        {isAnonymous ? "Sign in to select Pro voices." : !hasProAccess ? "Upgrade to Premium to select Pro voices." : "Tap Play to hear a sample."}
+      </Text>
+      {voiceOptions.map((voice) => {
+        const isSelected = voice.id === selectedVoice;
+        const isPreviewStarting = previewPlayback.phase === "starting" && previewPlayback.voiceId === voice.id;
+        const isPreviewLoading = isPreviewStarting && previewPlayback.showLoading;
+        const isPreviewActive = previewPlayback.phase === "playing" && previewPlayback.voiceId === voice.id;
+        const isCurrentPreviewVoice = isPreviewStarting || isPreviewActive;
+        const isLockedForUser = !hasProAccess && voice.isPremium;
+        const isPreviewDisabled = voice.sampleAsset === null;
+        const previewButtonLabel = isPreviewLoading ? "Loading..." : isCurrentPreviewVoice ? "Stop" : "Play";
+        return (
+          <View
+            key={voice.id}
+            style={[
+              styles.voiceOption,
+              isSelected ? styles.voiceOptionSelected : null,
+              isLockedForUser ? styles.voiceOptionLocked : null,
+            ]}
+          >
+            <View style={styles.voiceRow}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityState={{ selected: isSelected, disabled: isLockedForUser }}
+                disabled={isLockedForUser}
+                onPress={() => handleVoiceSelectionPress(voice)}
+                style={[styles.voiceSelectArea, isLockedForUser ? styles.voiceSelectAreaDisabled : null]}
+              >
+                <View
+                  style={[
+                    styles.selectionIndicator,
+                    isSelected ? styles.selectionIndicatorSelected : null,
+                    isLockedForUser ? styles.selectionIndicatorLocked : null,
+                  ]}
+                />
+                <View style={styles.voiceTextBlock}>
+                  <View style={styles.voiceHeader}>
+                    <Text style={[styles.voiceLabel, isSelected ? styles.voiceLabelSelected : null]}>{voice.label}</Text>
+                    <View style={styles.voiceBadges}>
+                      {voice.isPremium ? <Text style={styles.premiumChip}>PRO</Text> : null}
+                      {isLockedForUser ? <Text style={styles.lockedChip}>LOCKED</Text> : null}
+                    </View>
+                  </View>
+                  <Text style={styles.voiceDescription}>{voice.description}</Text>
+                </View>
+              </Pressable>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${previewButtonLabel} ${voice.label} preview`}
+                style={[
+                  styles.previewControlButton,
+                  isCurrentPreviewVoice ? styles.previewControlButtonActive : null,
+                  isPreviewDisabled ? styles.previewControlButtonDisabled : null,
+                ]}
+                onPress={() => {
+                  void handleVoicePreviewPress(voice);
+                }}
+                disabled={isPreviewDisabled}
+              >
+                <Text
+                  style={[
+                    styles.previewControlButtonText,
+                    isCurrentPreviewVoice ? styles.previewControlButtonTextActive : null,
+                    isPreviewDisabled ? styles.previewControlButtonTextDisabled : null,
+                  ]}
+                >
+                  {previewButtonLabel}
+                </Text>
+              </Pressable>
+            </View>
+            {isLockedForUser ? (
+              <Text style={styles.lockedVoiceHint}>
+                {isAnonymous ? "Sign in to select this Pro voice." : "Upgrade to Premium to select this Pro voice."}
+              </Text>
+            ) : null}
           </View>
-          <Switch
-            value={blockBadLanguageEnabled}
-            onValueChange={handleBlockBadLanguageSwitchChange}
-            trackColor={{ false: palette.border, true: palette.accent }}
-            thumbColor={blockBadLanguageEnabled ? "#000000" : "#f4f3f4"}
-          />
-        </Pressable>
-      </View>
+        );
+      })}
+      {previewError ? <Text style={styles.voicePreviewError}>{previewError}</Text> : null}
+    </View>
+  );
+}
 
-      <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Trust & Legal</Text>
-        <Text style={ui.bodyText}>
-          Review ParseCast legal policies and requirements before generating content, subscribing, or publishing to app stores. NSFW and explicit language content may be blocked.
-        </Text>
-        <Pressable
-          style={ui.secondaryButton}
-          onPress={() => {
-            void openExternalUrl(PRIVACY_POLICY_URL, "Privacy Policy").catch((error: unknown) => {
-              const message = error instanceof Error ? error.message : "Could not open Privacy Policy link.";
-              Alert.alert("Unable to open link", message);
-            });
-          }}
-        >
-          <Text style={ui.secondaryButtonText}>Open Privacy Policy</Text>
-        </Pressable>
-        <Pressable
-          style={ui.secondaryButton}
-          onPress={() => {
-            void openExternalUrl(TERMS_AND_CONDITIONS_URL, "Terms & Conditions").catch((error: unknown) => {
-              const message = error instanceof Error ? error.message : "Could not open Terms link.";
-              Alert.alert("Unable to open link", message);
-            });
-          }}
-        >
-          <Text style={ui.secondaryButtonText}>Open Terms & Conditions</Text>
-        </Pressable>
-      </View>
+function TrustLegalSection({ ui }: { ui: any }) {
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Trust & Legal</Text>
+      <Text style={ui.bodyText}>
+        Review ParseCast legal policies and requirements before generating content, subscribing, or publishing to app stores. NSFW and explicit language content may be blocked.
+      </Text>
+      <Pressable
+        style={ui.secondaryButton}
+        onPress={() => {
+          void openExternalUrl(PRIVACY_POLICY_URL, "Privacy Policy").catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : "Could not open Privacy Policy link.";
+            Alert.alert("Unable to open link", message);
+          });
+        }}
+      >
+        <Text style={ui.secondaryButtonText}>Open Privacy Policy</Text>
+      </Pressable>
+      <Pressable
+        style={ui.secondaryButton}
+        onPress={() => {
+          void openExternalUrl(TERMS_AND_CONDITIONS_URL, "Terms & Conditions").catch((error: unknown) => {
+            const message = error instanceof Error ? error.message : "Could not open Terms link.";
+            Alert.alert("Unable to open link", message);
+          });
+        }}
+      >
+        <Text style={ui.secondaryButtonText}>Open Terms & Conditions</Text>
+      </Pressable>
+    </View>
+  );
+}
 
-      <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Storage</Text>
-        <Text style={ui.bodyText}>Remove downloaded audio files from your local device storage.</Text>
-        <Pressable
-          style={[ui.secondaryButton, isClearingDownloads ? styles.clearDownloadsButtonDisabled : null]}
-          onPress={handleClearAllDownloadsPress}
-          disabled={isClearingDownloads}
-        >
-          <Text style={ui.secondaryButtonText}>{isClearingDownloads ? "Clearing Downloads..." : "Clear All Downloads"}</Text>
-        </Pressable>
-      </View>
-
-      <View style={ui.card}>
-        <Text style={ui.sectionTitle}>Support</Text>
-        <Text style={ui.bodyText}>Need help or found a bug? Send a report directly to the admin dashboard.</Text>
-        <Pressable style={ui.secondaryButton} onPress={handleOpenReportIssue}>
-          <Text style={ui.secondaryButtonText}>Report an Issue</Text>
-        </Pressable>
-      </View>
-    </ScrollView>
+function StorageSection({
+  ui,
+  styles,
+  isClearingDownloads,
+  handleClearAllDownloadsPress,
+}: {
+  ui: any;
+  styles: any;
+  isClearingDownloads: boolean;
+  handleClearAllDownloadsPress: () => void;
+}) {
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Storage</Text>
+      <Text style={ui.bodyText}>Remove downloaded audio files from your local device storage.</Text>
+      <Pressable
+        style={[ui.secondaryButton, isClearingDownloads ? styles.clearDownloadsButtonDisabled : null]}
+        onPress={handleClearAllDownloadsPress}
+        disabled={isClearingDownloads}
+      >
+        <Text style={ui.secondaryButtonText}>{isClearingDownloads ? "Clearing Downloads..." : "Clear All Downloads"}</Text>
+      </Pressable>
+    </View>
   );
 }
 

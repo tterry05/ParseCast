@@ -6,6 +6,7 @@ export interface GenerateAudioRequest {
   mode?: GenerationMode;
   podcastHostVoiceId?: VoiceId;
   podcastGuestVoiceId?: VoiceId;
+  confirmVoiceVariant?: boolean;
   requestId?: string;
   reddit?: GenerateAudioInternalRequest["reddit"];
 }
@@ -61,13 +62,40 @@ export interface GenerationJobCreateRequest {
   mode?: GenerationMode;
   podcastHostVoiceId?: VoiceId;
   podcastGuestVoiceId?: VoiceId;
+  confirmVoiceVariant?: boolean;
   triggerSource?: GenerationJobTriggerSource;
   requestId?: string;
 }
 
-export interface GenerationJobCreateResponse {
+export interface GenerationJobResolvedRedditIdentity {
+  canonicalUrl: string;
+  redditUrlHash: string;
+}
+
+export interface GenerationJobCachedEpisodeMetadata {
+  id: string;
+  canonicalUrl: string;
+  redditUrlHash: string;
+  title: string;
+  subreddit: string;
+  sourcePostId: string | null;
+  sourceAuthor: string | null;
+  audioUrl: string;
+  audioMimeType: string;
+  durationSeconds: number | null;
+  voiceId: VoiceId;
+  generationMode: GenerationMode;
+  podcastHostVoiceId: VoiceId | null;
+  podcastGuestVoiceId: VoiceId | null;
+  generationModel: string;
+  generationPromptVersion: string;
+  createdAt: string;
+}
+
+export interface GenerationJobQueuedResponse {
   requestId: string;
-  accepted: boolean;
+  accepted: true;
+  outcome: "queued";
   job: {
     id: string;
     status: GenerationJobStatus;
@@ -78,6 +106,30 @@ export interface GenerationJobCreateResponse {
     createdAt: string;
   };
 }
+
+export interface GenerationJobCacheReusedResponse {
+  requestId: string;
+  accepted: false;
+  outcome: "cache_reused";
+  resolvedReddit: GenerationJobResolvedRedditIdentity;
+  episode: GenerationJobCachedEpisodeMetadata;
+}
+
+export interface GenerationJobVoiceVariantConfirmationRequiredResponse {
+  requestId: string;
+  accepted: false;
+  outcome: "voice_variant_confirmation_required";
+  resolvedReddit: GenerationJobResolvedRedditIdentity;
+  requestedVoiceId: VoiceId;
+  existingVoices: VoiceId[];
+  existingEpisode: GenerationJobCachedEpisodeMetadata;
+  detail: string;
+}
+
+export type GenerationJobCreateResponse =
+  | GenerationJobQueuedResponse
+  | GenerationJobCacheReusedResponse
+  | GenerationJobVoiceVariantConfirmationRequiredResponse;
 
 export interface GenerationJobListRequest {
   statuses?: GenerationJobStatus[];

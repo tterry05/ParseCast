@@ -30,6 +30,16 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     expect(source).toContain("generationJobsRequestSchema.safeParse(payloadUnknown)");
   });
 
+  it("enforces cache-reuse and voice-variant confirmation submit contract", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("confirmVoiceVariant: z.unknown().optional()");
+    expect(source).toContain("outcome: \"cache_reused\"");
+    expect(source).toContain("outcome: \"voice_variant_confirmation_required\"");
+    expect(source).toContain("episodeMatchesRequestedGenerationVariant");
+    expect(source).toContain("https://www.reddit.com/comments/${sourcePostId.toLowerCase()}/");
+  });
+
   it("tracks queue lifecycle with pending and in_progress statuses", () => {
     const source = readGenerationJobsSource();
 

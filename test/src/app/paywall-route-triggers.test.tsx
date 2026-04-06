@@ -111,11 +111,6 @@ jest.mock("@/src/services", () => ({
     verifyEmailCode: jest.fn(),
     resendSignUpCode: jest.fn(),
   })),
-  CaptchaService: jest.fn().mockImplementation(() => ({
-    isEnabled: () => false,
-    validateConfig: () => ({ valid: true, message: null }),
-  })),
-  toUserFriendlyCaptchaErrorMessage: () => "Captcha failed.",
   getSupportedVoices: () => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"],
   AdminService: jest.fn().mockImplementation(() => ({
     saveRolloutSettings: jest.fn(async () => ({
