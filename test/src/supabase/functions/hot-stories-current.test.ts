@@ -18,6 +18,7 @@ interface EpisodeHotStoryRow {
   source_author: string | null;
   generation_model: string;
   generation_prompt_version: string;
+  contains_swearing: boolean | null;
   storage_path: string | null;
   cache_hit_count: number;
   like_count: number;
@@ -86,6 +87,7 @@ function createEpisodeRow(overrides: Partial<EpisodeHotStoryRow> = {}): EpisodeH
     source_author: "real-author",
     generation_model: "gemini-3.1-flash-lite-preview+gemini-2.5-flash-preview-tts",
     generation_prompt_version: "v2",
+    contains_swearing: false,
     storage_path: "audio_cache/abc123.wav",
     cache_hit_count: 3,
     like_count: 7,
@@ -250,6 +252,7 @@ describe("supabase/functions/hot-stories-current", () => {
         likeCount: expect.any(Number),
         playCount: expect.any(Number),
         likedByMe: false,
+        containsSwearing: false,
       }),
     ]);
   });

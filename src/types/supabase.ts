@@ -60,6 +60,8 @@ export interface EpisodeRow {
   generation_model: string;
   generation_prompt_version: string;
   content_fingerprint: string | null;
+  contains_swearing: boolean;
+  contains_nsfw: boolean;
   cache_hit_count: number;
   created_at: string;
 }

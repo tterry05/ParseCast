@@ -153,3 +153,267 @@ a {
   padding: 14px 20px 24px;
   font-size: 0.85rem;
 }
+
+.deleteGrid {
+  margin-top: 20px;
+  display: grid;
+  gap: 12px;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+}
+
+.deleteCard {
+  margin-top: 20px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 16px;
+}
+
+.deleteActionMeta {
+  margin: 0 0 10px;
+  color: var(--text-muted);
+  font-size: 0.88rem;
+}
+
+.deleteActionTitle {
+  margin: 0;
+  font-size: 1.1rem;
+}
+
+.deleteActionBody {
+  margin: 10px 0 0;
+  color: var(--text-muted);
+  line-height: 1.55;
+}
+
+.deleteActionButton {
+  margin-top: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: transparent;
+  color: var(--text);
+  padding: 10px 14px;
+  font-size: 0.95rem;
+  cursor: pointer;
+}
+
+.deleteActionButton:hover:not(:disabled) {
+  border-color: var(--accent);
+}
+
+.deleteActionButton:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.deleteActionButtonWarning {
+  border-color: #d2a85d;
+  color: #ffe8b8;
+}
+
+.deleteActionButtonDanger {
+  border-color: #c35f5f;
+  color: #ffd3d3;
+}
+
+.statusMessage,
+.errorMessage {
+  margin-top: 16px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid var(--border);
+}
+
+.statusMessage {
+  background: rgba(38, 102, 61, 0.35);
+}
+
+.errorMessage {
+  background: rgba(118, 29, 29, 0.35);
+}
+
+.authForm {
+  margin-top: 12px;
+  display: grid;
+  gap: 12px;
+}
+
+.authField {
+  display: grid;
+  gap: 6px;
+}
+
+.authLabel {
+  font-size: 0.88rem;
+  color: var(--text-muted);
+}
+
+.authInput {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  padding: 10px;
+  font: inherit;
+}
+
+.authActions {
+  display: flex;
+  gap: 10px;
+}
+
+.reportIssuesError {
+  margin-top: 16px;
+  padding: 12px 14px;
+  border: 1px solid #f45a5a;
+  border-radius: 12px;
+  color: #f7b6b6;
+  background: rgba(244, 90, 90, 0.14);
+}
+
+.reportIssuesEmpty {
+  margin-top: 20px;
+  padding: 14px;
+  border: 1px dashed var(--border);
+  border-radius: 12px;
+  color: var(--text-muted);
+}
+
+.reportIssuesList {
+  margin-top: 20px;
+  display: grid;
+  gap: 12px;
+}
+
+.reportIssueCard {
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.reportIssueHeader {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+}
+
+.reportIssueMeta {
+  margin: 0 0 6px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  line-height: 1.5;
+}
+
+.reportIssueStatusOpen,
+.reportIssueStatusDone {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 74px;
+  border-radius: 999px;
+  font-size: 0.8rem;
+  font-weight: 700;
+  padding: 4px 10px;
+}
+
+.reportIssueStatusOpen {
+  color: #ffda80;
+  background: rgba(255, 202, 73, 0.14);
+  border: 1px solid rgba(255, 202, 73, 0.4);
+}
+
+.reportIssueStatusDone {
+  color: #80e6b1;
+  background: rgba(61, 191, 123, 0.14);
+  border: 1px solid rgba(61, 191, 123, 0.4);
+}
+
+.reportIssueDetails {
+  margin: 10px 0 0;
+  white-space: pre-wrap;
+  word-break: break-word;
+  color: var(--text);
+  font-size: 0.94rem;
+  line-height: 1.5;
+}
+
+.reportIssueActionForm {
+  margin-top: 12px;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.reportIssueCheckboxLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.reportIssueSaveButton {
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: transparent;
+  color: var(--text);
+  padding: 6px 14px;
+  font-size: 0.88rem;
+  cursor: pointer;
+}
+
+.reportIssueSaveButton:hover {
+  border-color: var(--accent);
+}
+
+.safetyRulesCard {
+  margin-top: 20px;
+  background: var(--bg-soft);
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  padding: 14px;
+}
+
+.safetyRulesMeta {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.safetyRulesStatus {
+  display: grid;
+  gap: 6px;
+}
+
+.safetyRulesForm {
+  margin-top: 14px;
+  display: grid;
+  gap: 12px;
+}
+
+.safetyRulesToggleLabel {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--text);
+  font-size: 0.95rem;
+}
+
+.safetyRulesFieldLabel {
+  display: grid;
+  gap: 6px;
+  color: var(--text-muted);
+  font-size: 0.9rem;
+}
+
+.safetyRulesNumberInput {
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.02);
+  color: var(--text);
+  padding: 10px;
+  font: inherit;
+}

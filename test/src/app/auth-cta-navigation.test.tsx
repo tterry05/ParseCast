@@ -297,6 +297,7 @@ const hotStoryCardFixture: HotStoryCardModel = {
   redditUrl: "https://www.reddit.com/comments/abc123/",
   sourceAuthor: "alice",
   sourcePostId: "abc123",
+  containsSwearing: false,
   iconUrl: "https://example.com/icon.png",
   audioUrl: "https://example.com/audio.wav",
   generationMode: "narration",

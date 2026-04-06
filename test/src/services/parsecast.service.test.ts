@@ -126,6 +126,8 @@ function createEpisodeRow(overrides: Partial<EpisodeRow> = {}): EpisodeRow {
     generation_model: "gemini-2.5-flash-preview-tts",
     generation_prompt_version: "v1",
     content_fingerprint: "fingerprint-1",
+    contains_swearing: false,
+    contains_nsfw: false,
     cache_hit_count: 3,
     created_at: "2026-01-05T00:00:00.000Z",
     ...overrides,
@@ -181,6 +183,8 @@ describe("mapEpisodeRow", () => {
       sourceAuthor: row.source_author,
       audioUrl: row.audio_url,
       audioMimeType: row.audio_mime_type,
+      containsSwearing: row.contains_swearing,
+      sourceIsNsfw: row.contains_nsfw,
       durationSeconds: row.duration_seconds,
       voiceId: row.voice_id,
       generationMode: row.generation_mode,
@@ -1037,6 +1041,179 @@ describe("ProfileService bootstrap logging", () => {
     expect(allLoggedArguments).not.toContain(captchaToken);
   });
 
+  it("keeps sign in working when user_quotas upsert is denied and logs recovery metadata", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const profileRow = createProfileRow({
+      id: "email-user",
+      daily_chars_used: 4_100,
+      daily_char_limit: 20_000,
+      ad_reward_chars: 0,
+    });
+    const quotaRow = {
+      user_id: "email-user",
+      daily_chars_used: 1_200,
+      daily_char_limit: 24_000,
+      ad_reward_chars: 500,
+      ad_reward_counter: 2,
+      last_reset_at: "2026-01-05T00:00:00.000Z",
+      trial_generations_remaining: 2,
+      subscription_credits: 7,
+      credit_balance: 3,
+      rewarded_grant_count: 1,
+      created_at: "2026-01-01T00:00:00.000Z",
+      updated_at: "2026-01-05T00:00:00.000Z",
+    };
+    const profileQueryBuilder = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
+      insert: jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
+    };
+    const quotaQueryBuilder = {
+      upsert: jest.fn().mockResolvedValue({
+        error: {
+          code: "42501",
+          message: "permission denied for table user_quotas",
+        },
+      }),
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({ data: quotaRow, error: null }),
+    };
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "profiles") {
+        return profileQueryBuilder;
+      }
+      if (table === "user_quotas") {
+        return quotaQueryBuilder;
+      }
+      throw new Error(`Unexpected table mock request: ${table}`);
+    });
+    mockSupabase.auth.signInWithPassword.mockResolvedValue({
+      data: {
+        user: createSupabaseUser({
+          id: "email-user",
+          is_anonymous: false,
+          app_metadata: {
+            provider: "email",
+            providers: ["email"],
+          },
+        }),
+      },
+      error: null,
+    });
+
+    const profile = await service.signInWithEmail("person@example.com", "pw");
+
+    expect(profile.id).toBe("email-user");
+    expect(profile.dailyCharsUsed).toBe(1_200);
+    expect(profile.dailyCharLimit).toBe(24_000);
+    expect(profile.adRewardChars).toBe(500);
+    expect(profile.subscriptionCredits).toBe(7);
+
+    const upsertDeniedLog = findLogCall(warnSpy, "[ProfileService] ensureProfile.userQuota.upsert.permissionDenied");
+    expect(upsertDeniedLog).toBeDefined();
+    expect(upsertDeniedLog?.[1]).toMatchObject({
+      userId: "email-user",
+      errorCode: "42501",
+      errorMessage: "permission denied for table user_quotas",
+    });
+
+    const recoveredLog = findLogCall(
+      infoSpy,
+      "[ProfileService] ensureProfile.userQuota.query.recoveredAfterUpsertPermissionDenied"
+    );
+    expect(recoveredLog).toBeDefined();
+    expect(recoveredLog?.[1]).toMatchObject({
+      userId: "email-user",
+    });
+  });
+
+  it("falls back to profile quota fields when user_quotas query is denied", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const profileRow = createProfileRow({
+      id: "email-user",
+      daily_chars_used: 3_600,
+      daily_char_limit: 19_000,
+      ad_reward_chars: 250,
+    });
+    const profileQueryBuilder = {
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
+      insert: jest.fn().mockReturnThis(),
+      single: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
+    };
+    const quotaQueryBuilder = {
+      upsert: jest.fn().mockResolvedValue({ error: null }),
+      select: jest.fn().mockReturnThis(),
+      eq: jest.fn().mockReturnThis(),
+      limit: jest.fn().mockReturnThis(),
+      maybeSingle: jest.fn().mockResolvedValue({
+        data: null,
+        error: {
+          code: "42501",
+          message: "permission denied for table user_quotas",
+        },
+      }),
+    };
+
+    mockSupabase.from.mockImplementation((table: string) => {
+      if (table === "profiles") {
+        return profileQueryBuilder;
+      }
+      if (table === "user_quotas") {
+        return quotaQueryBuilder;
+      }
+      throw new Error(`Unexpected table mock request: ${table}`);
+    });
+    mockSupabase.auth.signInWithPassword.mockResolvedValue({
+      data: {
+        user: createSupabaseUser({
+          id: "email-user",
+          is_anonymous: false,
+          app_metadata: {
+            provider: "email",
+            providers: ["email"],
+          },
+        }),
+      },
+      error: null,
+    });
+
+    const profile = await service.signInWithEmail("person@example.com", "pw");
+
+    expect(profile.id).toBe("email-user");
+    expect(profile.dailyCharsUsed).toBe(3_600);
+    expect(profile.dailyCharLimit).toBe(19_000);
+    expect(profile.adRewardChars).toBe(250);
+
+    const queryDeniedLog = findLogCall(warnSpy, "[ProfileService] ensureProfile.userQuota.query.permissionDenied");
+    expect(queryDeniedLog).toBeDefined();
+    expect(queryDeniedLog?.[1]).toMatchObject({
+      userId: "email-user",
+      errorCode: "42501",
+      errorMessage: "permission denied for table user_quotas",
+      upsertPermissionDenied: false,
+    });
+
+    const fallbackLog = findLogCall(infoSpy, "[ProfileService] ensureProfile.userQuota.fallback.profileOnly");
+    expect(fallbackLog).toBeDefined();
+    expect(fallbackLog?.[1]).toMatchObject({
+      userId: "email-user",
+      reason: "query-permission-denied",
+    });
+  });
+
   it("logs token-missing verification metadata when captcha-protected sign up fails without captcha token", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
@@ -1073,6 +1250,46 @@ describe("ProfileService bootstrap logging", () => {
     });
   });
 
+  it("blocks duplicate email signups with a friendly error and logs diagnostics", async () => {
+    const service = new ProfileService();
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+    const captchaToken = "duplicate-signup-token";
+
+    runtimeConfig.hcaptchaSiteKey = "site-key";
+    mockSupabase.auth.signUp.mockResolvedValue({
+      data: {
+        user: createSupabaseUser({
+          id: "existing-user",
+          is_anonymous: false,
+          app_metadata: {
+            provider: "email",
+            providers: ["email"],
+          },
+          identities: [] as NonNullable<User["identities"]>,
+        }),
+        session: null,
+      },
+      error: null,
+    });
+
+    await expect(service.signUpWithEmail("Person@Example.com", "pw", `  ${captchaToken}  `)).rejects.toThrow(
+      "An account already exists for this email. Try Sign In instead."
+    );
+
+    const duplicateLog = findLogCall(warnSpy, "[ProfileService] signUpWithEmail.request.duplicateEmail");
+    expect(duplicateLog).toBeDefined();
+    expect(duplicateLog?.[1]).toMatchObject({
+      userId: "existing-user",
+      emailDomain: "example.com",
+      hasCaptchaToken: true,
+      captchaTokenStatus: "received",
+      identitiesCount: 0,
+    });
+
+    const allLoggedArguments = JSON.stringify(warnSpy.mock.calls);
+    expect(allLoggedArguments).not.toContain(captchaToken);
+  });
+
   it("attaches trimmed captcha token to sign up and avoids logging raw token values", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
@@ -1089,6 +1306,7 @@ describe("ProfileService bootstrap logging", () => {
             provider: "email",
             providers: ["email"],
           },
+          identities: [{ provider: "email" } as NonNullable<User["identities"]>[number]],
         }),
         session: null,
       },
@@ -1382,9 +1600,11 @@ describe("ProfileService bootstrap logging", () => {
 
   it("deletes the signed-in account through the delete-account edge function", async () => {
     const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
     mockSupabase.functions.invoke.mockResolvedValue({
       data: {
         deleted: true,
+        mode: "account",
       },
       error: null,
     });
@@ -1393,9 +1613,23 @@ describe("ProfileService bootstrap logging", () => {
     expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
       "delete-account",
       expect.objectContaining({
-        body: {},
+        body: {
+          mode: "account",
+        },
       })
     );
+
+    const startLog = findLogCall(infoSpy, "[ProfileService] deleteAccount.request.start");
+    expect(startLog).toBeDefined();
+    expect(startLog?.[1]).toMatchObject({
+      mode: "account",
+    });
+
+    const successLog = findLogCall(infoSpy, "[ProfileService] deleteAccount.request.success");
+    expect(successLog).toBeDefined();
+    expect(successLog?.[1]).toMatchObject({
+      mode: "account",
+    });
   });
 
   it("throws a user-facing error when delete-account returns an invalid payload", async () => {
@@ -1413,5 +1647,45 @@ describe("ProfileService bootstrap logging", () => {
     mockSupabase.functions.invoke.mockRejectedValue(new Error("Account deletion failed upstream"));
 
     await expect(service.deleteAccount()).rejects.toThrow("Account deletion failed upstream");
+  });
+
+  it("deletes signed-in user data through the delete-account edge function in data mode", async () => {
+    const service = new ProfileService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        deleted: true,
+        mode: "data",
+      },
+      error: null,
+    });
+
+    await expect(service.deleteData()).resolves.toBeUndefined();
+    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
+      "delete-account",
+      expect.objectContaining({
+        body: {
+          mode: "data",
+        },
+      })
+    );
+  });
+
+  it("throws a user-facing error when delete-data returns an invalid payload", async () => {
+    const service = new ProfileService();
+    mockSupabase.functions.invoke.mockResolvedValue({
+      data: {
+        deleted: true,
+      },
+      error: null,
+    });
+
+    await expect(service.deleteData()).rejects.toThrow("Data deletion failed. Please try again.");
+  });
+
+  it("surfaces delete-data edge failures", async () => {
+    const service = new ProfileService();
+    mockSupabase.functions.invoke.mockRejectedValue(new Error("Data deletion failed upstream"));
+
+    await expect(service.deleteData()).rejects.toThrow("Data deletion failed upstream");
   });
 });

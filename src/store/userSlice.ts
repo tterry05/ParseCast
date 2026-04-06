@@ -40,6 +40,7 @@ const defaultUserState = {
   bootstrapStatus: "idle" as const,
   bootstrapError: null,
   voicePreference: "Puck" as VoiceId,
+  blockBadLanguageEnabled: false,
   monetization: defaultMonetizationState,
   safetyToggles: {
     hotStoriesEnabled: __DEV__ ? true : DEFAULT_CLIENT_CONFIG_TOGGLES.hotStoriesEnabled,
@@ -104,6 +105,9 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
   },
   setVoicePreference: (voicePreference) => {
     set({ voicePreference });
+  },
+  setBlockBadLanguageEnabled: (enabled) => {
+    set({ blockBadLanguageEnabled: enabled });
   },
   setMonetizationState: (monetization) => {
     set({ monetization });

@@ -60,6 +60,13 @@ function RootLayoutNav() {
                     }}
                   />
                   <Stack.Screen
+                    name="(modals)/report-issue"
+                    options={{
+                      headerShown: false,
+                      presentation: "modal",
+                    }}
+                  />
+                  <Stack.Screen
                     name="privacy-policy"
                     options={{
                       title: "Privacy Policy",

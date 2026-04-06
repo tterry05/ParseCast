@@ -76,6 +76,13 @@ export const createAudioSlice: StateCreator<AppStore, [], [], AudioSlice> = (set
         audioUrlHost: toAudioUrlHost(currentEpisode?.audioUrl),
       });
 
+      if (state.status === "playing" && state.currentEpisode?.id !== currentEpisode?.id) {
+        logger.info("audio.current-episode.switch-during-playback", {
+          previousEpisodeId: state.currentEpisode?.id ?? null,
+          nextEpisodeId: currentEpisode?.id ?? null,
+        });
+      }
+
       const nextProgress =
         state.currentEpisode?.id !== currentEpisode?.id ? createDefaultProgress() : state.progress;
 

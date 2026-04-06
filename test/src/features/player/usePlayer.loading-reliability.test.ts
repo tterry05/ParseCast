@@ -42,6 +42,17 @@ const episodeFixture: Episode = {
   createdAt: "2026-01-01T00:00:00.000Z",
 };
 
+const secondEpisodeFixture: Episode = {
+  ...episodeFixture,
+  id: "episode-loading-2",
+  redditUrl: "https://www.reddit.com/r/reactnative/comments/def456/second_loading_post/",
+  redditUrlHash: "hash-loading-2",
+  sourcePostId: "def456",
+  sourceAuthor: "author-2",
+  title: "Second loading reliability episode",
+  audioUrl: "https://cdn.example.com/audio/episode-loading-2.mp3",
+};
+
 function createStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
   return {
     id: "player-loading-test",
@@ -65,6 +76,9 @@ function createStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
 interface ControlledPlayer {
   player: AudioPlayer;
   emit: (status: AudioStatus) => void;
+  playSpy: jest.Mock<void, []>;
+  pauseSpy: jest.Mock<void, []>;
+  removeSpy: jest.Mock<void, []>;
 }
 
 function createControlledPlayer(initialStatus: AudioStatus): ControlledPlayer {
@@ -77,6 +91,32 @@ function createControlledPlayer(initialStatus: AudioStatus): ControlledPlayer {
       listener(status);
     });
   };
+
+  const playSpy = jest.fn<void, []>(() => {
+    emit(
+      createStatus({
+        ...currentStatus,
+        isLoaded: true,
+        isBuffering: false,
+        playing: true,
+        timeControlStatus: "playing",
+      })
+    );
+  });
+
+  const pauseSpy = jest.fn<void, []>(() => {
+    emit(
+      createStatus({
+        ...currentStatus,
+        playing: false,
+        timeControlStatus: "paused",
+      })
+    );
+  });
+
+  const removeSpy = jest.fn<void, []>(() => {
+    listeners.clear();
+  });
 
   const player = {
     get currentStatus(): AudioStatus {
@@ -93,26 +133,8 @@ function createControlledPlayer(initialStatus: AudioStatus): ControlledPlayer {
         },
       };
     },
-    play: (): void => {
-      emit(
-        createStatus({
-          ...currentStatus,
-          isLoaded: true,
-          isBuffering: false,
-          playing: true,
-          timeControlStatus: "playing",
-        })
-      );
-    },
-    pause: (): void => {
-      emit(
-        createStatus({
-          ...currentStatus,
-          playing: false,
-          timeControlStatus: "paused",
-        })
-      );
-    },
+    play: playSpy,
+    pause: pauseSpy,
     setPlaybackRate: (playbackRate: number): void => {
       emit(
         createStatus({
@@ -130,14 +152,15 @@ function createControlledPlayer(initialStatus: AudioStatus): ControlledPlayer {
         })
       );
     },
-    remove: (): void => {
-      listeners.clear();
-    },
+    remove: removeSpy,
   };
 
   return {
     player: player as unknown as AudioPlayer,
     emit,
+    playSpy,
+    pauseSpy,
+    removeSpy,
   };
 }
 
@@ -233,6 +256,73 @@ describe("usePlayer loading reliability", () => {
       expect(useAppStore.getState().status).toBe("playing");
       expect(result.current.playbackMessage).toBeNull();
     });
+  });
+
+  it("pauses and removes the previous track before starting a different episode", async () => {
+    const firstPlayer = createControlledPlayer(
+      createStatus({
+        id: "player-first-episode",
+        isLoaded: true,
+        isBuffering: false,
+        playing: false,
+        currentTime: 14,
+        duration: 120,
+      })
+    );
+    const secondPlayer = createControlledPlayer(
+      createStatus({
+        id: "player-second-episode",
+        isLoaded: true,
+        isBuffering: false,
+        playing: false,
+        currentTime: 0,
+        duration: 95,
+      })
+    );
+
+    const players = [firstPlayer, secondPlayer];
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => {
+      const nextPlayer = players.shift();
+      if (!nextPlayer) {
+        throw new Error("Unexpected additional audio player creation.");
+      }
+
+      return nextPlayer.player;
+    });
+
+    const { result } = renderHook(() => usePlayer());
+
+    await act(async () => {
+      await result.current.togglePlayback();
+    });
+
+    await waitFor(() => {
+      expect(useAppStore.getState().status).toBe("playing");
+    });
+
+    await act(async () => {
+      useAppStore.getState().setCurrentEpisode(secondEpisodeFixture);
+    });
+
+    await waitFor(() => {
+      expect(createAudioPlayerSpy).toHaveBeenCalledTimes(2);
+    });
+
+    expect(firstPlayer.pauseSpy).toHaveBeenCalledTimes(1);
+    expect(firstPlayer.removeSpy).toHaveBeenCalledTimes(1);
+
+    await act(async () => {
+      await result.current.togglePlayback();
+    });
+
+    await waitFor(() => {
+      expect(useAppStore.getState().status).toBe("playing");
+      expect(useAppStore.getState().currentEpisode?.id).toBe(secondEpisodeFixture.id);
+    });
+
+    expect(firstPlayer.playSpy).toHaveBeenCalledTimes(1);
+    expect(secondPlayer.playSpy).toHaveBeenCalledTimes(1);
+    expect(secondPlayer.removeSpy).toHaveBeenCalledTimes(0);
   });
 
   it("fails with an explicit error after bounded loading retries are exhausted", async () => {

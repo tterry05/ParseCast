@@ -4,3 +4,4 @@ export * from "@/src/utils/reddit-url";
 export * from "@/src/utils/reddit-share";
 export * from "@/src/utils/url";
 export * from "@/src/utils/client-logger";
+export * from "@/src/utils/generation-error";

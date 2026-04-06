@@ -6,6 +6,7 @@ import {
   Platform,
   Pressable,
   ScrollView,
+  Switch,
   StyleSheet,
   Text,
   View,
@@ -166,8 +167,11 @@ export default function SettingsScreen() {
 
   const selectedVoice = useUserStore((state) => state.voicePreference);
   const setVoicePreference = useUserStore((state) => state.setVoicePreference);
+  const blockBadLanguageEnabled = useUserStore((state) => state.blockBadLanguageEnabled);
+  const setBlockBadLanguageEnabled = useUserStore((state) => state.setBlockBadLanguageEnabled);
   const playbackSpeed = useAudioStore((state) => state.playbackSpeed);
   const setPlaybackSpeed = useAudioStore((state) => state.setPlaybackSpeed);
+  const userId = useUserStore((state) => state.userId);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
@@ -502,6 +506,34 @@ export default function SettingsScreen() {
     ]);
   }, [isClearingDownloads]);
 
+  const handleOpenReportIssue = useCallback(() => {
+    logger.info("settings.report-issue.tap", {
+      isAnonymous,
+      hasUserId: Boolean(userId),
+    });
+    router.push("/(modals)/report-issue?source=settings" as never);
+  }, [isAnonymous, userId]);
+
+  const handleBlockBadLanguageToggle = useCallback(() => {
+    const nextValue = !blockBadLanguageEnabled;
+    logger.info("settings.bad-language-filter.toggled", {
+      from: blockBadLanguageEnabled,
+      to: nextValue,
+    });
+    setBlockBadLanguageEnabled(nextValue);
+  }, [blockBadLanguageEnabled, setBlockBadLanguageEnabled]);
+
+  const handleBlockBadLanguageSwitchChange = useCallback(
+    (nextValue: boolean) => {
+      logger.info("settings.bad-language-filter.switched", {
+        from: blockBadLanguageEnabled,
+        to: nextValue,
+      });
+      setBlockBadLanguageEnabled(nextValue);
+    },
+    [blockBadLanguageEnabled, setBlockBadLanguageEnabled]
+  );
+
   return (
     <ScrollView
       style={ui.screen}
@@ -624,9 +656,33 @@ export default function SettingsScreen() {
       </View>
 
       <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Content Preferences</Text>
+        <Text style={ui.bodyText}>
+          Enable this to hide stories flagged for swearing in Hot This Week.
+        </Text>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityState={{ checked: blockBadLanguageEnabled }}
+          style={[styles.badLanguageToggleRow, blockBadLanguageEnabled ? styles.badLanguageToggleRowActive : null]}
+          onPress={handleBlockBadLanguageToggle}
+        >
+          <View style={styles.badLanguageToggleTextWrap}>
+            <Text style={styles.badLanguageToggleTitle}>Block bad language</Text>
+            <Text style={styles.badLanguageToggleStatus}>{blockBadLanguageEnabled ? "On" : "Off"}</Text>
+          </View>
+          <Switch
+            value={blockBadLanguageEnabled}
+            onValueChange={handleBlockBadLanguageSwitchChange}
+            trackColor={{ false: palette.border, true: palette.accent }}
+            thumbColor={blockBadLanguageEnabled ? "#000000" : "#f4f3f4"}
+          />
+        </Pressable>
+      </View>
+
+      <View style={ui.card}>
         <Text style={ui.sectionTitle}>Trust & Legal</Text>
         <Text style={ui.bodyText}>
-          Review ParseCast legal policies and requirements before generating content, subscribing, or publishing to app stores.
+          Review ParseCast legal policies and requirements before generating content, subscribing, or publishing to app stores. NSFW and explicit language content may be blocked.
         </Text>
         <Pressable
           style={ui.secondaryButton}
@@ -661,6 +717,14 @@ export default function SettingsScreen() {
           disabled={isClearingDownloads}
         >
           <Text style={ui.secondaryButtonText}>{isClearingDownloads ? "Clearing Downloads..." : "Clear All Downloads"}</Text>
+        </Pressable>
+      </View>
+
+      <View style={ui.card}>
+        <Text style={ui.sectionTitle}>Support</Text>
+        <Text style={ui.bodyText}>Need help or found a bug? Send a report directly to the admin dashboard.</Text>
+        <Pressable style={ui.secondaryButton} onPress={handleOpenReportIssue}>
+          <Text style={ui.secondaryButtonText}>Report an Issue</Text>
         </Pressable>
       </View>
     </ScrollView>
@@ -841,6 +905,36 @@ const createStyles = (palette: AppPalette) =>
       color: palette.danger,
       fontSize: 13,
       marginTop: spacing.xs,
+    },
+    badLanguageToggleRow: {
+      alignItems: "center",
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderRadius: 14,
+      borderWidth: 1,
+      flexDirection: "row",
+      justifyContent: "space-between",
+      marginTop: spacing.sm,
+      paddingHorizontal: spacing.md,
+      paddingVertical: spacing.sm,
+    },
+    badLanguageToggleRowActive: {
+      borderColor: palette.accent,
+    },
+    badLanguageToggleTextWrap: {
+      flex: 1,
+      marginRight: spacing.sm,
+    },
+    badLanguageToggleTitle: {
+      color: palette.textPrimary,
+      fontSize: 15,
+      fontWeight: "700",
+    },
+    badLanguageToggleStatus: {
+      color: palette.textMuted,
+      fontSize: 12,
+      marginTop: spacing.xxs,
+      textTransform: "uppercase",
     },
     clearDownloadsButtonDisabled: {
       opacity: 0.65,

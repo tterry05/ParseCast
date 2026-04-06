@@ -1,9 +1,13 @@
+import { SUPPORTED_VOICE_IDS } from "@/src/types";
+import type { VoiceId } from "@/src/types";
+
 export const CLIENT_CONFIG_KEYS = {
   hotStoriesEnabled: "hot_stories_enabled",
   accountTabEnabled: "account_tab_enabled",
   sessionDiagnosticsEnabled: "session_diagnostics_enabled",
   requestedVoiceVariantGenerationEnabled: "requested_voice_variant_generation_enabled",
   storageProbeEnabled: "storage_probe_enabled",
+  defaultVoiceId: "default_voice_id",
   bannerMessage: "banner_message",
   bannerType: "banner_type",
   readOnlyModeEnabled: "read_only_mode_enabled",
@@ -34,6 +38,17 @@ export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
   adsEnabled: true,
 };
 
+export interface ClientConfigVoiceDefaults {
+  defaultVoiceId: VoiceId;
+  configuredDefaultVoiceIdRaw: string | null;
+  usedFallback: boolean;
+}
+
+const DEFAULT_CLIENT_CONFIG_VOICE_ID: VoiceId = "Puck";
+const supportedVoiceIdMap = new Map<string, VoiceId>(
+  SUPPORTED_VOICE_IDS.map((voiceId) => [voiceId.trim().toLowerCase(), voiceId])
+);
+
 function readBooleanConfig(
   configMap: ReadonlyMap<string, unknown>,
   key: string,
@@ -63,6 +78,31 @@ function readBannerType(value: unknown): "info" | "warning" | "error" | null {
     }
   }
   return null;
+}
+
+function readVoiceIdConfig(value: unknown): VoiceId | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const normalizedValue = value.trim().toLowerCase();
+  if (normalizedValue.length === 0) {
+    return null;
+  }
+
+  return supportedVoiceIdMap.get(normalizedValue) ?? null;
+}
+
+export function readClientConfigVoiceDefaults(configMap: ReadonlyMap<string, unknown>): ClientConfigVoiceDefaults {
+  const rawDefaultVoice = configMap.get(CLIENT_CONFIG_KEYS.defaultVoiceId);
+  const configuredDefaultVoiceIdRaw = typeof rawDefaultVoice === "string" ? rawDefaultVoice.trim() || null : null;
+  const resolvedVoiceId = readVoiceIdConfig(rawDefaultVoice);
+
+  return {
+    defaultVoiceId: resolvedVoiceId ?? DEFAULT_CLIENT_CONFIG_VOICE_ID,
+    configuredDefaultVoiceIdRaw,
+    usedFallback: resolvedVoiceId === null,
+  };
 }
 
 export function readClientConfigToggles(configMap: ReadonlyMap<string, unknown>): ClientConfigToggles {

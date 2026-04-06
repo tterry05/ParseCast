@@ -52,7 +52,7 @@ const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 
-type UserState = Pick<AppStore, "isAnonymous" | "profile" | "safetyToggles">;
+type UserState = Pick<AppStore, "isAnonymous" | "profile" | "safetyToggles" | "blockBadLanguageEnabled" | "setBlockBadLanguageEnabled">;
 type AudioState = Pick<AppStore, "setCurrentEpisode" | "setQueue">;
 
 const baseUserState: UserState = {
@@ -98,6 +98,8 @@ const baseUserState: UserState = {
     readOnlyModeEnabled: false,
     adsEnabled: true,
   },
+  blockBadLanguageEnabled: false,
+  setBlockBadLanguageEnabled: jest.fn(),
 };
 
 const baseAudioState: AudioState = {
@@ -131,6 +133,7 @@ const baseCard: HotStoryCardModel = {
   generationMode: "narration",
   podcastHostVoiceId: null,
   podcastGuestVoiceId: null,
+  containsSwearing: false,
 };
 
 function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsState {
@@ -201,5 +204,60 @@ describe("Hot This Week card polish", () => {
     expect(screen.getByText(/r\/test/i)).toBeTruthy();
     expect(screen.getByText(/puck/i)).toBeTruthy();
     expect(screen.getByText(/narration/i)).toBeTruthy();
+  });
+
+  it("shows skeleton placeholders while initial hot stories are loading", () => {
+    mockUseHotStoriesFeed.mockReturnValue({
+      status: "loading",
+      feed: null,
+      cards: [],
+      error: null,
+      errorMessage: null,
+      isFetching: true,
+      hasPicks: false,
+      lastSuccessfulFetchAt: null,
+      refetch: async () => undefined,
+      retry: async () => undefined,
+      toggleLike: async () => null,
+    });
+
+    render(<HomeScreen />);
+
+    expect(screen.getByTestId("hot-stories-loading-skeleton")).toBeTruthy();
+    expect(screen.getByTestId("hot-story-skeleton-1")).toBeTruthy();
+    expect(screen.getByText("Loading hot stories...")).toBeTruthy();
+  });
+
+  it("hides stories flagged for swearing when block bad language is enabled", () => {
+    const swearingCard: HotStoryCardModel = {
+      ...baseCard,
+      key: "2-story",
+      title: "Swearing story",
+      containsSwearing: true,
+    };
+
+    mockStores({
+      user: {
+        blockBadLanguageEnabled: true,
+      },
+    });
+    mockUseHotStoriesFeed.mockReturnValue({
+      status: "success",
+      feed: null,
+      cards: [baseCard, swearingCard],
+      error: null,
+      errorMessage: null,
+      isFetching: false,
+      hasPicks: true,
+      lastSuccessfulFetchAt: "2026-01-01T00:00:00.000Z",
+      refetch: async () => undefined,
+      retry: async () => undefined,
+      toggleLike: async () => null,
+    });
+
+    render(<HomeScreen />);
+
+    expect(screen.getByText("Story title")).toBeTruthy();
+    expect(screen.queryByText("Swearing story")).toBeNull();
   });
 });

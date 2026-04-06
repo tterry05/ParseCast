@@ -20,9 +20,24 @@ const publicSurfaces: ReadonlyArray<{ href: string; title: string; body: string 
     body: "Public support contact and triage guidance.",
   },
   {
+    href: "/delete",
+    title: "Delete Account/Data",
+    body: "Signed-in privacy controls for deleting account data or permanently deleting the account.",
+  },
+  {
     href: "/app-ads.txt",
     title: "app-ads.txt",
     body: "AdMob publisher authorization file served from the website root.",
+  },
+  {
+    href: "/admin/report-issues",
+    title: "Admin Reported Issues",
+    body: "Internal dashboard for triaging issue reports from the ParseCast mobile app.",
+  },
+  {
+    href: "/admin/safety-rules",
+    title: "Admin Safety Rules",
+    body: "Internal controls for NSFW blocking and minimum text safety configuration.",
   },
 ];
 

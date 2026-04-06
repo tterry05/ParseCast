@@ -4,6 +4,7 @@ import { audioService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
 import type { GenerateAudioRequest, ProblemDetails } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
+import { presentGenerationProblem } from "@/src/utils/generation-error";
 
 const logger = createClientLogger("generation-hook");
 
@@ -90,17 +91,19 @@ export function useGenerateAudio(): GenerationState {
         });
 
         if (result.error) {
+          const presentation = presentGenerationProblem(result.error);
           logger.warn("generation.result.error", {
             requestId: request.requestId ?? null,
             status: result.error.status,
             title: result.error.title,
             detail: result.error.detail ?? null,
             problemType: result.error.type,
+            errorKind: presentation.kind,
           });
           setProblem(result.error);
-          setAudioError(result.error.detail ?? result.error.title);
+          setAudioError(presentation.message);
           setStatus("error");
-          setStatusMessage(result.error.title);
+          setStatusMessage(presentation.title);
           return false;
         }
 
@@ -123,15 +126,17 @@ export function useGenerateAudio(): GenerationState {
         logger.error("generation.result.exception", error, {
           requestId: request.requestId ?? null,
         });
-        setProblem({
+        const problemDetail: ProblemDetails = {
           type: "urn:parsecast:problems:generate-unexpected-error",
           title: "Generate request failed",
           status: 500,
           detail: error instanceof Error ? error.message : "Unexpected generation error.",
-        });
-        setAudioError(error instanceof Error ? error.message : "Unexpected generation error.");
+        };
+        const presentation = presentGenerationProblem(problemDetail);
+        setProblem(problemDetail);
+        setAudioError(presentation.message);
         setStatus("error");
-        setStatusMessage("Generate request failed");
+        setStatusMessage(presentation.title);
         return false;
       } finally {
         activeGenerateRequest.current = null;

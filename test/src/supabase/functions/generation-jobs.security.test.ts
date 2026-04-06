@@ -72,9 +72,25 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     expect(source).toContain("throw new GenerationJobFailure(toEntitlementDeniedMessage");
     expect(source).toContain("function classifyGenerationJobFailure");
     expect(source).toContain("error instanceof GenerationEngineError");
-    expect(source).toContain("await updateJobFailed(params.authContext, runningJob.id, classified.detail, classified.retryable);");
+    expect(source).toContain("await updateJobFailed({");
+    expect(source).toContain("authContext: params.authContext,");
+    expect(source).toContain("jobId: runningJob.id,");
+    expect(source).toContain("message: classified.detail,");
+    expect(source).toContain("retryable: classified.retryable,");
     expect(source).toContain("status: \"succeeded\"");
     expect(source).toContain("episode_id: execution.episodeId");
+  });
+
+  it("blocks NSFW generations with entitlement refund diagnostics", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("GeminiNsfwBlockedError");
+    expect(source).toContain("refundConsumedEntitlement");
+    expect(source).toContain("generation-job-content-policy-blocked");
+    expect(source).toContain("NSFW content blocked by policy. ${refundDetail}");
+    expect(source).toContain('? "Credit refunded."');
+    expect(source).toContain("contains_swearing: transcriptSafetyAssessment.containsSwearing");
+    expect(source).toContain("contains_nsfw: transcriptSafetyAssessment.isNsfw");
   });
 
   it("uses mode-agnostic entitlement credit cost", () => {
@@ -83,5 +99,25 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     expect(source).toContain("function resolveRequiredCredits(_generationMode: GenerationMode): 1 | 2 {");
     expect(source).toContain("  return 1;");
     expect(source).toContain("Premium access is required for this generation request.");
+  });
+
+  it("blocks NSFW content in async jobs and refunds consumed entitlements", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("GeminiNsfwBlockedError");
+    expect(source).toContain("nsfw_allowed");
+    expect(source).toContain("refundConsumedEntitlement");
+    expect(source).toContain("generation-job-content-policy-blocked");
+    expect(source).toContain("NSFW content blocked by policy.");
+  });
+
+  it("registers anonymous devices before inserting generation jobs", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("async function ensureAnonymousDeviceRegistration");
+    expect(source).toContain('.from("anonymous_usage_counters")');
+    expect(source).toContain("anonymous-device-registration-ready");
+    expect(source).toContain("const anonymousDeviceRegistrationError = await ensureAnonymousDeviceRegistration({");
+    expect(source).toContain("if (anonymousDeviceRegistrationError) {");
   });
 });

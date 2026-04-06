@@ -15,6 +15,7 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { AlbumCard } from "@/src/components/ui/AlbumCard";
+import { GenerationErrorNotice } from "@/src/components/ui/GenerationErrorNotice";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
 import { resolveAccountEntryRoute } from "@/src/features/auth";
@@ -30,7 +31,13 @@ import type {
   GenerationMode,
   VoiceId,
 } from "@/src/types";
-import { normalizeRedditUrl } from "@/src/utils";
+import {
+  createGenerationErrorUiState,
+  normalizeRedditUrl,
+  presentGenerationJobFailure,
+  presentGenerationProblem,
+  type GenerationErrorUiState,
+} from "@/src/utils";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const logger = createClientLogger("home-screen");
@@ -45,12 +52,55 @@ interface JobNotificationTracker {
   shownForStatus: boolean;
 }
 
+interface GenerationFailureNotice {
+  requestKey: string;
+  requestPayload: GenerateAudioRequest | null;
+  source: "submit" | "job";
+  uiState: GenerationErrorUiState;
+}
+
 const generationModeOptions: Array<{ value: GenerationMode; label: string }> = [
   { value: "narration", label: "Narration" },
   { value: "podcast", label: "Podcast Mode (Experimental)" },
 ];
 
 const podcastVoices: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
+
+function buildGenerationRequestKey(request: GenerateAudioRequest): string {
+  return [
+    request.mode ?? "narration",
+    request.voiceId,
+    request.podcastHostVoiceId ?? "none",
+    request.podcastGuestVoiceId ?? "none",
+    request.redditUrl.trim().toLowerCase(),
+  ].join(":");
+}
+
+function resolveFallbackPodcastGuestVoice(hostVoice: VoiceId): VoiceId {
+  return hostVoice === "Kore" ? "Puck" : "Kore";
+}
+
+function buildRetryRequestFromGenerationJob(job: GenerationJobListItem): GenerateAudioRequest {
+  if (job.generationMode === "podcast") {
+    const hostVoice = job.podcastHostVoiceId ?? job.requestedVoiceId;
+    const guestVoice = job.podcastGuestVoiceId ?? resolveFallbackPodcastGuestVoice(hostVoice);
+    return {
+      redditUrl: job.canonicalUrl,
+      voiceId: job.requestedVoiceId,
+      mode: "podcast",
+      podcastHostVoiceId: hostVoice,
+      podcastGuestVoiceId: guestVoice,
+      requestId: `mobile-job-retry-${Date.now()}`,
+    };
+  }
+
+  return {
+    redditUrl: job.canonicalUrl,
+    voiceId: job.requestedVoiceId,
+    mode: "narration",
+    requestId: `mobile-job-retry-${Date.now()}`,
+  };
+}
 
 function sanitizeInput(value: string): string {
   return value.trim();
@@ -127,6 +177,7 @@ export default function HomeScreen() {
 
   const [redditUrl, setRedditUrl] = useState("");
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [generationFailureNotice, setGenerationFailureNotice] = useState<GenerationFailureNotice | null>(null);
   const [generationMode, setGenerationMode] = useState<GenerationMode>("narration");
   const [podcastHostVoice, setPodcastHostVoice] = useState<VoiceId>("Puck");
   const [podcastGuestVoice, setPodcastGuestVoice] = useState<VoiceId>("Kore");
@@ -136,6 +187,8 @@ export default function HomeScreen() {
   const latestJobsPollRef = useRef<string | null>(null);
   const hasHydratedJobTrackerRef = useRef(false);
   const lastPaywallProblemRef = useRef<string | null>(null);
+  const generationRetryAttemptsRef = useRef<Map<string, number>>(new Map());
+  const lastSubmittedGenerateRequestRef = useRef<GenerateAudioRequest | null>(null);
 
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
@@ -160,7 +213,7 @@ export default function HomeScreen() {
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
 
   const featuredEpisodes = episodes.slice(0, 5);
-  const activeErrorMessage = errorMessage ?? problem?.detail ?? null;
+  const activeValidationErrorMessage = errorMessage;
   const greetingMessage = resolveGreetingByLocalHour();
   const isProUser = profile?.planTier === "pro";
 
@@ -198,9 +251,145 @@ export default function HomeScreen() {
     (nextMode: GenerationMode) => {
       setGenerationMode(nextMode);
       setErrorMessage(null);
+      setGenerationFailureNotice(null);
     },
     []
   );
+
+  const submitGenerationRequest = useCallback(
+    async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
+      const requestKey = buildGenerationRequestKey(requestPayload);
+      lastSubmittedGenerateRequestRef.current = requestPayload;
+      if (!isRetry) {
+        generationRetryAttemptsRef.current.set(requestKey, 0);
+      }
+
+      setGenerationFailureNotice(null);
+      const success = await generate(requestPayload);
+      if (success) {
+        if (!isRetry) {
+          generationRetryAttemptsRef.current.delete(requestKey);
+        }
+        lastSubmittedGenerateRequestRef.current = null;
+        logger.info("generation.request.completed", {
+          requestKey,
+          isRetry,
+        });
+        setRedditUrl("");
+        router.push("/(tabs)/library");
+      } else {
+        logger.warn("generation.request.failed", {
+          requestKey,
+          isRetry,
+        });
+      }
+
+      return success;
+    },
+    [generate]
+  );
+
+  useEffect(() => {
+    if (!problem || isEntitlementPaywallProblem(problem)) {
+      return;
+    }
+
+    const requestPayload = lastSubmittedGenerateRequestRef.current;
+    const requestKey = requestPayload ? buildGenerationRequestKey(requestPayload) : `${problem.type}:${problem.status}`;
+    const retryAttempts = generationRetryAttemptsRef.current.get(requestKey) ?? 0;
+    const presentation = presentGenerationProblem(problem);
+    const uiState = createGenerationErrorUiState(presentation, {
+      retryAttempted: retryAttempts > 0,
+      retryable: true,
+    });
+
+    logger.warn("generation.submit.failure.notice", {
+      requestKey,
+      retryAttempts,
+      status: problem.status,
+      problemType: problem.type,
+      errorKind: presentation.kind,
+    });
+    if (uiState.showReportIssue) {
+      logger.warn("generation.submit.failure.retry-exhausted", {
+        requestKey,
+        retryAttempts,
+        status: problem.status,
+        problemType: problem.type,
+        errorKind: presentation.kind,
+      });
+    }
+
+    setGenerationFailureNotice({
+      requestKey,
+      requestPayload,
+      source: "submit",
+      uiState,
+    });
+  }, [problem]);
+
+  const handleRetryGenerationFailure = useCallback(async () => {
+    const activeNotice = generationFailureNotice;
+    if (!activeNotice) {
+      logger.debug("generation.retry.ignored", {
+        reason: "missing-active-notice",
+      });
+      return;
+    }
+
+    if (!activeNotice.uiState.canRetry) {
+      logger.debug("generation.retry.ignored", {
+        reason: "retry-not-allowed",
+        source: activeNotice.source,
+        requestKey: activeNotice.requestKey,
+      });
+      return;
+    }
+
+    if (!activeNotice.requestPayload) {
+      logger.warn("generation.retry.ignored", {
+        reason: "missing-request-payload",
+        source: activeNotice.source,
+        requestKey: activeNotice.requestKey,
+      });
+      return;
+    }
+
+    const currentAttempts = generationRetryAttemptsRef.current.get(activeNotice.requestKey) ?? 0;
+    if (currentAttempts >= 1) {
+      logger.debug("generation.retry.ignored", {
+        reason: "retry-limit-reached",
+        source: activeNotice.source,
+        requestKey: activeNotice.requestKey,
+        currentAttempts,
+      });
+      return;
+    }
+
+    generationRetryAttemptsRef.current.set(activeNotice.requestKey, currentAttempts + 1);
+    logger.info("generation.retry.requested", {
+      source: activeNotice.source,
+      requestKey: activeNotice.requestKey,
+      previousAttempts: currentAttempts,
+    });
+
+    await submitGenerationRequest(
+      {
+        ...activeNotice.requestPayload,
+        requestId: `mobile-retry-${Date.now()}`,
+      },
+      true
+    );
+  }, [generationFailureNotice, submitGenerationRequest]);
+
+  const handleReportIssuePress = useCallback(() => {
+    logger.info("generation.report-issue.tap", {
+      source: generationFailureNotice?.source ?? "unknown",
+      requestKey: generationFailureNotice?.requestKey ?? null,
+      errorKind: generationFailureNotice?.uiState.kind ?? null,
+    });
+    navigateWithLogging("/(modals)/report-issue?source=generation_error", "home.generate.report-issue");
+  }, [generationFailureNotice]);
 
   const checkLockdownStatus = useCallback(async () => {
     const result = await adminService.getLockdownStatus();
@@ -299,7 +488,39 @@ export default function HomeScreen() {
         if (job.status === "failed") {
           tracker.shownForStatus = true;
           pendingNotificationsRef.current.set(job.id, tracker);
-          Alert.alert("Generation failed", job.errorMessage ?? "Episode generation failed. Please try again.");
+          const retryRequestPayload = buildRetryRequestFromGenerationJob(job);
+          const requestKey = buildGenerationRequestKey(retryRequestPayload);
+          const retryAttempts = generationRetryAttemptsRef.current.get(requestKey) ?? 0;
+          const presentation = presentGenerationJobFailure(job.errorMessage);
+          const uiState = createGenerationErrorUiState(presentation, {
+            retryAttempted: retryAttempts > 0,
+            retryable: job.retryable,
+          });
+
+          logger.warn("generation.job.failed.notice", {
+            jobId: job.id,
+            requestKey,
+            retryable: job.retryable,
+            retryAttempts,
+            errorKind: presentation.kind,
+            rawDetail: presentation.rawDetail,
+          });
+          if (uiState.showReportIssue) {
+            logger.warn("generation.job.failed.retry-exhausted", {
+              jobId: job.id,
+              requestKey,
+              retryable: job.retryable,
+              retryAttempts,
+              errorKind: presentation.kind,
+            });
+          }
+
+          setGenerationFailureNotice({
+            requestKey,
+            requestPayload: retryRequestPayload,
+            source: "job",
+            uiState,
+          });
         }
       }
     };
@@ -317,6 +538,7 @@ export default function HomeScreen() {
 
   const handleGeneratePress = useCallback(async () => {
     const trimmedUrl = sanitizeInput(redditUrl);
+    setGenerationFailureNotice(null);
     if (trimmedUrl.length === 0) {
       setErrorMessage("Paste a Reddit link, /r/... path, or a post ID to continue.");
       return;
@@ -355,19 +577,15 @@ export default function HomeScreen() {
         : {}),
       requestId: `mobile-${Date.now()}`,
     };
-    const success = await generate(requestPayload);
-    if (success) {
-      setRedditUrl("");
-      router.push("/(tabs)/library");
-    }
+    await submitGenerationRequest(requestPayload, false);
   }, [
-    generate,
     generationMode,
     isGenerationLocked,
     lockdownReason,
     podcastGuestVoice,
     podcastHostVoice,
     redditUrl,
+    submitGenerationRequest,
     voicePreference,
   ]);
 
@@ -484,7 +702,10 @@ export default function HomeScreen() {
                 placeholderTextColor={palette.textMuted}
                 style={styles.input}
                 value={redditUrl}
-                onChangeText={setRedditUrl}
+                onChangeText={(value) => {
+                  setRedditUrl(value);
+                  setErrorMessage(null);
+                }}
                 autoCapitalize="none"
                 autoCorrect={false}
                 keyboardType="url"
@@ -516,7 +737,20 @@ export default function HomeScreen() {
           </View>
 
           {statusMessage ? <Text style={styles.statusText}>{statusMessage}</Text> : null}
-          {activeErrorMessage ? <Text style={styles.errorText}>{activeErrorMessage}</Text> : null}
+          {activeValidationErrorMessage ? <Text style={styles.errorText}>{activeValidationErrorMessage}</Text> : null}
+          {generationFailureNotice ? (
+            <GenerationErrorNotice
+              title={generationFailureNotice.uiState.title}
+              message={generationFailureNotice.uiState.message}
+              canRetry={generationFailureNotice.uiState.canRetry}
+              showReportIssue={generationFailureNotice.uiState.showReportIssue}
+              onRetry={() => {
+                void handleRetryGenerationFailure();
+              }}
+              onReportIssue={handleReportIssuePress}
+              retryBusy={loading}
+            />
+          ) : null}
         </View>
 
         <Text style={styles.inlineSectionTitle}>Featured from your library</Text>

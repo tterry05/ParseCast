@@ -8,9 +8,12 @@ import "./globals.css";
 
 const navItems: ReadonlyArray<{ href: string; label: string }> = [
   { href: "/", label: "Home" },
+  { href: "/delete", label: "Delete" },
   { href: "/privacy", label: "Privacy" },
   { href: "/terms", label: "Terms" },
   { href: "/support", label: "Support" },
+  { href: "/admin/report-issues", label: "Admin Issues" },
+  { href: "/admin/safety-rules", label: "Admin Safety" },
 ];
 
 export const metadata: Metadata = {

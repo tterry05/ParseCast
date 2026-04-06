@@ -22,9 +22,12 @@ import {
 } from "../_shared/generation-engine.ts";
 import {
   callGeminiAudio,
+  GeminiNsfwBlockedError,
   type GeminiRedditPayload,
   type GeminiSpeakerVoiceConfig,
+  type GeminiTranscriptSafetyAssessment,
 } from "../_shared/gemini.ts";
+import { refundConsumedEntitlement } from "../_shared/entitlement-refund.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
 import { looksLikeRedditShareToken, resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
@@ -166,6 +169,8 @@ interface EpisodeRecord {
   cache_hit_count?: number;
   last_accessed_at?: string;
   last_cache_hit_at?: string | null;
+  contains_swearing?: boolean | null;
+  contains_nsfw?: boolean | null;
   created_at: string;
 }
 
@@ -185,6 +190,7 @@ interface GenerationRuntimeConfig {
   cacheMode: CachePolicyMode;
   requestedVoiceVariantGenerationEnabled: boolean;
   voiceGenerationAllowedOnCacheHit: boolean;
+  nsfwAllowed: boolean;
   maxVoiceVariantsPerStory: number;
   storageGenerationTier: StorageTier;
   storageHotBucket: string;
@@ -639,21 +645,113 @@ function resolveActorContext(authContext: AuthContext): ActorContext | Response 
   };
 }
 
-async function updateJobFailed(
-  authContext: AuthContext,
-  jobId: string,
-  message: string,
-  retryable: boolean
-): Promise<void> {
-  await authContext.serviceClient
+function getUtcDayStartIso(now: Date = new Date()): string {
+  const cloned = new Date(now);
+  cloned.setUTCHours(0, 0, 0, 0);
+  return cloned.toISOString();
+}
+
+function toAnonymousDevicePreview(deviceId: string): string {
+  if (deviceId.length <= 12) {
+    return deviceId;
+  }
+
+  return `${deviceId.slice(0, 8)}...${deviceId.slice(-4)}`;
+}
+
+async function ensureAnonymousDeviceRegistration(params: {
+  authContext: AuthContext;
+  actorContext: ActorContext;
+  requestId: string;
+  request: Request;
+  logger: ReturnType<typeof createRequestLogger>;
+}): Promise<Response | null> {
+  if (params.actorContext.actorType !== "anonymous") {
+    return null;
+  }
+
+  const anonymousDeviceId = params.actorContext.anonymousDeviceId;
+  if (!anonymousDeviceId) {
+    return null;
+  }
+
+  params.logger.info("anonymous-device-registration-start", {
+    deviceIdPreview: toAnonymousDevicePreview(anonymousDeviceId),
+  });
+
+  const { error: registrationError } = await params.authContext.serviceClient
+    .from("anonymous_usage_counters")
+    .upsert(
+      {
+        device_id: anonymousDeviceId,
+        last_reset_at: getUtcDayStartIso(),
+      },
+      {
+        onConflict: "device_id",
+        ignoreDuplicates: true,
+      }
+    );
+
+  if (registrationError) {
+    params.logger.error("anonymous-device-registration-failed", {
+      deviceIdPreview: toAnonymousDevicePreview(anonymousDeviceId),
+      errorMessage: registrationError.message,
+      errorCode: registrationError.code ?? null,
+      errorDetails: registrationError.details ?? null,
+      errorHint: registrationError.hint ?? null,
+    });
+    return problem(
+      {
+        type: "urn:parsecast:problems:anonymous-device-registration-failed",
+        title: "Anonymous device registration failed",
+        status: 500,
+        detail: registrationError.message,
+        instance: `urn:parsecast:req:${params.requestId}`,
+      },
+      params.request
+    );
+  }
+
+  params.logger.info("anonymous-device-registration-ready", {
+    deviceIdPreview: toAnonymousDevicePreview(anonymousDeviceId),
+  });
+  return null;
+}
+
+async function updateJobFailed(params: {
+  authContext: AuthContext;
+  logger: ReturnType<typeof createRequestLogger>;
+  jobId: string;
+  message: string;
+  retryable: boolean;
+}): Promise<void> {
+  const boundedErrorMessage = toBoundedErrorMessage(params.message);
+  const { error: updateError } = await params.authContext.serviceClient
     .from("generation_jobs")
     .update({
       status: "failed",
-      error_message: toBoundedErrorMessage(message),
-      retryable,
+      error_message: boundedErrorMessage,
+      retryable: params.retryable,
       completed_at: new Date().toISOString(),
     })
-    .eq("id", jobId);
+    .eq("id", params.jobId);
+
+  if (updateError) {
+    params.logger.error("job-mark-failed-update-failed", {
+      jobId: params.jobId,
+      retryable: params.retryable,
+      errorMessage: updateError.message,
+      errorCode: updateError.code ?? null,
+      errorHint: updateError.hint ?? null,
+      errorDetails: updateError.details ?? null,
+    });
+    return;
+  }
+
+  params.logger.info("job-mark-failed", {
+    jobId: params.jobId,
+    retryable: params.retryable,
+  });
 }
 
 function normalizeUsageQuotaSnapshot(row: UsageQuotaCounterRow | null): GenerationQuotaSnapshot | null {
@@ -767,6 +865,14 @@ function extensionForMimeType(mimeType: string): string {
 
 function resolveRequiredCredits(_generationMode: GenerationMode): 1 | 2 {
   return 1;
+}
+
+function parseEntitlementSource(value: string): EntitlementSource | null {
+  if (value === "subscription_credit" || value === "trial" || value === "credit" || value === "rewarded_ad") {
+    return value;
+  }
+
+  return null;
 }
 
 function inferCacheHitProvenance(requestedVoiceId: string, selectedVoiceId: string): CacheProvenance {
@@ -1046,6 +1152,10 @@ async function loadRuntimeConfig(params: {
     await getConfigValue<boolean>(params.authContext.serviceClient, "voice_generation_allowed_on_cache_hit", false),
     false
   );
+  const nsfwAllowed = normalizeBoolean(
+    await getConfigValue<boolean>(params.authContext.serviceClient, "nsfw_allowed", false),
+    false
+  );
   const maxVoiceVariantsPerStory = normalizePositiveInteger(
     await getConfigValue<number>(params.authContext.serviceClient, "max_voice_variants_per_story", 1),
     1
@@ -1106,6 +1216,7 @@ async function loadRuntimeConfig(params: {
     cacheMode,
     requestedVoiceVariantGenerationEnabled,
     voiceGenerationAllowedOnCacheHit,
+    nsfwAllowed,
     maxVoiceVariantsPerStory,
     storageGenerationTier,
     storageHotBucket,
@@ -1347,6 +1458,11 @@ async function executeGenerationJob(params: {
     return cachedLookupDecision;
   };
 
+  let transcriptSafetyAssessment: GeminiTranscriptSafetyAssessment = {
+    containsSwearing: false,
+    isNsfw: false,
+  };
+
   const generationEngine = new GenerationEngine<
     EpisodeRecord,
     PersistedEpisodeResult,
@@ -1404,17 +1520,81 @@ async function executeGenerationJob(params: {
         logger: params.logger,
       });
     },
-    generateAudio: async ({ input, selectedVoiceId, geminiApiKey, logger }) =>
-      await callGeminiAudio(
-        geminiApiKey,
-        input.redditPost,
-        selectedVoiceId,
-        input.geminiTextModel,
-        input.geminiTtsModel,
-        input.generationMode,
-        input.speakerVoiceConfigs,
-        logger
-      ),
+    generateAudio: async ({ input, selectedVoiceId, geminiApiKey, logger, entitlement }) => {
+      try {
+        return await callGeminiAudio(
+          geminiApiKey,
+          input.redditPost,
+          selectedVoiceId,
+          input.geminiTextModel,
+          input.geminiTtsModel,
+          input.generationMode,
+          input.speakerVoiceConfigs,
+          logger,
+          undefined,
+          {
+            nsfwAllowed: runtimeConfig.nsfwAllowed,
+            onTranscriptSafetyAssessed: (assessment) => {
+              transcriptSafetyAssessment = assessment;
+              logger.info("generation-job-safety-assessed", {
+                containsSwearing: assessment.containsSwearing,
+                isNsfw: assessment.isNsfw,
+                nsfwAllowed: runtimeConfig.nsfwAllowed,
+              });
+            },
+          }
+        );
+      } catch (error) {
+        if (error instanceof GeminiNsfwBlockedError) {
+          transcriptSafetyAssessment = error.assessment;
+          const entitlementSource = parseEntitlementSource(entitlement.source);
+          if (!entitlementSource) {
+            throw new GenerationJobFailure(
+              "NSFW content blocked by policy, but entitlement refund metadata was invalid.",
+              false
+            );
+          }
+
+          let refundResult: Awaited<ReturnType<typeof refundConsumedEntitlement>>;
+          try {
+            refundResult = await refundConsumedEntitlement({
+              authContext: params.authContext,
+              canonicalRequestId: input.canonicalRequestId,
+              source: entitlementSource,
+              requiredCredits: entitlement.requiredCredits,
+              logger,
+            });
+          } catch (refundError) {
+            logger.error("generation-job-refund-failed", {
+              canonicalRequestId: input.canonicalRequestId,
+              source: entitlementSource,
+              requiredCredits: entitlement.requiredCredits,
+              error: errorToLog(refundError),
+            });
+            throw new GenerationJobFailure(
+              "NSFW content blocked by policy, but the entitlement refund failed.",
+              false
+            );
+          }
+
+          logger.warn("generation-job-content-policy-blocked", {
+            canonicalRequestId: input.canonicalRequestId,
+            containsSwearing: error.assessment.containsSwearing,
+            isNsfw: error.assessment.isNsfw,
+            source: entitlementSource,
+            requiredCredits: entitlement.requiredCredits,
+            refundApplied: refundResult.refunded,
+            refundReason: refundResult.reason,
+          });
+          const refundDetail = refundResult.refunded
+            ? "Credit refunded."
+            : "No additional credit was consumed.";
+          throw new GenerationJobFailure(`NSFW content blocked by policy. ${refundDetail}`, false);
+        }
+
+        throw error;
+      }
+    },
     persistEpisode: async ({ input, cache, selectedVoiceId, postProcessedAudio }) => {
       const generationStorageTier = runtimeConfig.storageGenerationTier;
       const generationStorageBucket = resolveStorageBucket(runtimeConfig, generationStorageTier);
@@ -1463,6 +1643,8 @@ async function executeGenerationJob(params: {
         generation_model: runtimeConfig.generationModelId,
         generation_prompt_version: input.promptVersion,
         content_fingerprint: `${input.redditUrlHash}:${selectedVoiceId}:${input.generationMode}:${input.podcastHostVoiceId ?? "none"}:${input.podcastGuestVoiceId ?? "none"}:${input.geminiTextModel}:${input.geminiTtsModel}:${input.promptVersion}`,
+        contains_swearing: transcriptSafetyAssessment.containsSwearing,
+        contains_nsfw: transcriptSafetyAssessment.isNsfw,
         storage_tier: generationStorageTier,
         storage_bucket: generationStorageBucket,
         storage_path: storagePath,
@@ -1587,6 +1769,8 @@ async function executeGenerationJob(params: {
         cache_hit_count: resolvedEpisode.cache_hit_count ?? 0,
         last_accessed_at: resolvedEpisode.last_accessed_at ?? new Date().toISOString(),
         last_cache_hit_at: resolvedEpisode.last_cache_hit_at ?? null,
+        contains_swearing: resolvedEpisode.contains_swearing ?? transcriptSafetyAssessment.containsSwearing,
+        contains_nsfw: resolvedEpisode.contains_nsfw ?? transcriptSafetyAssessment.isNsfw,
       };
 
       if (!params.authContext.isAnonymous) {
@@ -1790,7 +1974,13 @@ async function processGenerationJob(params: {
     });
   } catch (error) {
     const classified = classifyGenerationJobFailure(error);
-    await updateJobFailed(params.authContext, runningJob.id, classified.detail, classified.retryable);
+    await updateJobFailed({
+      authContext: params.authContext,
+      logger,
+      jobId: runningJob.id,
+      message: classified.detail,
+      retryable: classified.retryable,
+    });
     logger.error("job-processing-exception", {
       jobId: runningJob.id,
       detail: classified.detail,
@@ -1989,6 +2179,17 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     return json(toGenerationJobCreateResponse(existingJob), 202, {
       "x-parsecast-request-id": requestId,
     });
+  }
+
+  const anonymousDeviceRegistrationError = await ensureAnonymousDeviceRegistration({
+    authContext,
+    actorContext,
+    requestId,
+    request,
+    logger,
+  });
+  if (anonymousDeviceRegistrationError) {
+    return anonymousDeviceRegistrationError;
   }
 
   const insertPayload = {

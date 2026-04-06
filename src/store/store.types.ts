@@ -57,6 +57,7 @@ export interface UserSlice {
   bootstrapStatus: BootstrapStatus;
   bootstrapError: string | null;
   voicePreference: VoiceId;
+  blockBadLanguageEnabled: boolean;
   monetization: MonetizationState;
   safetyToggles: SafetyTogglesState;
   authDiagnostics: AuthDiagnosticsState;
@@ -64,6 +65,7 @@ export interface UserSlice {
   clearUserSession: () => void;
   setBootstrapStatus: (status: BootstrapStatus, errorMessage?: string | null) => void;
   setVoicePreference: (voicePreference: VoiceId) => void;
+  setBlockBadLanguageEnabled: (enabled: boolean) => void;
   setMonetizationState: (monetization: MonetizationState) => void;
   setProfile: (profile: UserProfile) => void;
   setSafetyToggles: (toggles: Partial<SafetyTogglesState>) => void;
@@ -82,7 +84,10 @@ export interface UserSlice {
 export interface SystemSlice {
   isGenerationLocked: boolean;
   lockdownReason: string | null;
+  configuredDefaultVoiceId: VoiceId;
+  configuredDefaultVoiceIdRaw: string | null;
   setGenerationLockdown: (locked: boolean, reason?: string | null) => void;
+  setConfiguredDefaultVoice: (voiceId: VoiceId, configuredDefaultVoiceIdRaw?: string | null) => void;
   clearGenerationLockdown: () => void;
 }
 

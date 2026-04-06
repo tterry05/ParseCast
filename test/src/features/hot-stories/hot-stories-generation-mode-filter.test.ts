@@ -28,6 +28,7 @@ function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
     generationMode: "narration",
     podcastHostVoiceId: null,
     podcastGuestVoiceId: null,
+    containsSwearing: false,
   };
 
   return {
@@ -263,6 +264,49 @@ describe("Hot Stories Generation Mode Filter", () => {
       const filtered = filterHotStoryCards(allNarrationCards, filters);
 
       expect(filtered).toHaveLength(0);
+    });
+
+    it("hides swearing stories when block bad language is enabled", () => {
+      const filters: HotStoriesFilterState = {
+        query: "",
+        subreddit: "all",
+        voiceId: "all",
+        generationMode: "all",
+        age: "all",
+        sort: "popular",
+        blockBadLanguage: true,
+      };
+
+      const cardsWithSwearing = [
+        makeCard({ key: "1", containsSwearing: false }),
+        makeCard({ key: "2", containsSwearing: true }),
+      ];
+
+      const filtered = filterHotStoryCards(cardsWithSwearing, filters);
+
+      expect(filtered).toHaveLength(1);
+      expect(filtered[0]?.key).toBe("1");
+    });
+
+    it("shows swearing stories when block bad language is disabled", () => {
+      const filters: HotStoriesFilterState = {
+        query: "",
+        subreddit: "all",
+        voiceId: "all",
+        generationMode: "all",
+        age: "all",
+        sort: "popular",
+        blockBadLanguage: false,
+      };
+
+      const cardsWithSwearing = [
+        makeCard({ key: "1", containsSwearing: false }),
+        makeCard({ key: "2", containsSwearing: true }),
+      ];
+
+      const filtered = filterHotStoryCards(cardsWithSwearing, filters);
+
+      expect(filtered).toHaveLength(2);
     });
   });
 

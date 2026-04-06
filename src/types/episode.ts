@@ -22,6 +22,8 @@ export interface Episode {
   generationModel: string;
   generationPromptVersion: string;
   createdAt: string;
+  containsSwearing?: boolean;
+  sourceIsNsfw?: boolean;
   likeCount?: number;
   playCount?: number;
   likedByMe?: boolean;
@@ -41,6 +43,8 @@ export interface EpisodeSummary {
   generationModel: string;
   generationPromptVersion: string;
   createdAt: string;
+  containsSwearing?: boolean;
+  sourceIsNsfw?: boolean;
   likeCount?: number;
   playCount?: number;
   likedByMe?: boolean;

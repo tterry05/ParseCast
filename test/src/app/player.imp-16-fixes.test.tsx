@@ -12,6 +12,7 @@ jest.mock("expo-router", () => ({
   router: {
     canDismiss: jest.fn(),
     dismiss: jest.fn(),
+    dismissTo: jest.fn(),
     canGoBack: jest.fn(),
     back: jest.fn(),
     replace: jest.fn(),
@@ -192,14 +193,22 @@ describe("Player Screen - IMP-16 Fixes", () => {
   });
 
   describe("Navbar Overlap Prevention (IMP-16 Scope: Navigation Polish)", () => {
+    it("renders now playing as a static layout without vertical scrolling", () => {
+      mockAudioState({ currentEpisode: episodeFixture });
+
+      render(<PlayerScreen />);
+
+      const staticContainer = screen.getByTestId("player-static-scroll-container");
+      expect(staticContainer.props.scrollEnabled).toBe(false);
+      expect(staticContainer.props.bounces).toBe(false);
+    });
+
     it("renders player controls with bottom padding to prevent navbar overlap", () => {
       mockAudioState({ currentEpisode: episodeFixture });
 
       render(<PlayerScreen />);
 
-      // The ScrollView should have padding-bottom to account for navbar offset
-      // This ensures the footer controls are not hidden under the navbar when scrolled
-      // Just verify the player renders without error (padding behavior tested via UI/E2E)
+      // Ensure the static player still keeps footer controls visible.
       expect(screen.getByText("1x")).toBeTruthy(); // Speed button should be visible
     });
 
@@ -208,8 +217,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
 
       render(<PlayerScreen />);
 
-      // The speed button and playback controls should be rendered
-      // with sufficient bottom padding to avoid navbar overlap
+      // The speed button and playback controls should render without being clipped.
       expect(screen.getByText("1x")).toBeTruthy();
       expect(screen.queryByText("No episode selected")).toBeNull();
     });
@@ -226,6 +234,17 @@ describe("Player Screen - IMP-16 Fixes", () => {
       expect(screen.getByText("1x")).toBeTruthy(); // Speed button
       expect(screen.getByText("play-skip-back")).toBeTruthy(); // Skip previous
       expect(screen.getByText("play-skip-forward")).toBeTruthy(); // Skip next
+    });
+
+    it("renders bottom playback icons immediately for control actions", () => {
+      mockAudioState({ currentEpisode: episodeFixture });
+
+      render(<PlayerScreen />);
+
+      expect(screen.getByText("play-back")).toBeTruthy();
+      expect(screen.getByText("play-forward")).toBeTruthy();
+      expect(screen.getByText("play-skip-back")).toBeTruthy();
+      expect(screen.getByText("play-skip-forward")).toBeTruthy();
     });
 
     it("displays episode metadata when episode is loaded", () => {

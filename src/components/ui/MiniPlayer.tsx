@@ -1,5 +1,5 @@
 import React from "react";
-import { View, Text, StyleSheet, Pressable, Image } from "react-native";
+import { View, Text, StyleSheet, Pressable, Image, Platform } from "react-native";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { Ionicons } from "@expo/vector-icons";
@@ -16,7 +16,10 @@ interface MiniPlayerProps {
 }
 
 const MINI_PLAYER_PLAY_ICON_SIZE = 20;
-const MINI_PLAYER_TAB_BAR_OFFSET = 49;
+const MINI_PLAYER_TAB_BAR_OFFSET = Platform.select({
+  ios: 49,
+  default: 56,
+});
 
 export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const router = useRouter();
@@ -27,6 +30,24 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
   const progress = useAudioStore((state) => state.progress);
   const { isPlaying, togglePlayback } = usePlayer();
   const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const overlayBottomOffset = (MINI_PLAYER_TAB_BAR_OFFSET ?? 49) + bottomInset;
+
+  useEffect(() => {
+    const loadMiniPlayerIconFont = async (): Promise<void> => {
+      if (typeof Ionicons.loadFont !== "function") {
+        return;
+      }
+
+      try {
+        await Ionicons.loadFont();
+        console.debug("[MiniPlayer] Ionicons font loaded");
+      } catch (error) {
+        console.warn("[MiniPlayer] Failed to preload Ionicons font", error);
+      }
+    };
+
+    void loadMiniPlayerIconFont();
+  }, []);
 
   useEffect(() => {
     if (!currentEpisode) {
@@ -35,16 +56,29 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
     }
 
     let isMounted = true;
-    void subredditIconService.getIconUrl(currentEpisode.subreddit).then((url) => {
-      if (isMounted) {
-        setIconUrl(url);
-      }
-    });
+    void subredditIconService
+      .getIconUrl(currentEpisode.subreddit)
+      .then((url) => {
+        if (isMounted) {
+          setIconUrl(url);
+          console.debug("[MiniPlayer] Updated artwork and position", {
+            subreddit: currentEpisode.subreddit,
+            hasCustomArtwork: Boolean(url),
+            overlayBottomOffset,
+          });
+        }
+      })
+      .catch((error) => {
+        console.warn("[MiniPlayer] Failed to load artwork", error);
+        if (isMounted) {
+          setIconUrl(null);
+        }
+      });
 
     return () => {
       isMounted = false;
     };
-  }, [currentEpisode]);
+  }, [currentEpisode, overlayBottomOffset]);
 
   if (!currentEpisode) {
     return null;
@@ -65,7 +99,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
         {
           backgroundColor: palette.surfaceElevated,
           borderTopColor: palette.border,
-          bottom: MINI_PLAYER_TAB_BAR_OFFSET + bottomInset,
+          bottom: overlayBottomOffset,
         },
       ]}
       onPress={() => router.push("/player")}
@@ -117,6 +151,7 @@ const styles = StyleSheet.create({
     position: "absolute",
     right: 0,
     zIndex: 30,
+    elevation: 30,
   },
   progressTrack: {
     backgroundColor: "rgba(255,255,255,0.08)",

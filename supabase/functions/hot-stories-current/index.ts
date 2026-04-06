@@ -3,6 +3,7 @@ import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 import { requireAuthContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
+import { createRequestLogger, elapsedMs } from "../_shared/log.ts";
 import { filterSeedFixtureEpisodes } from "./seed-filter.ts";
 
 type HotStoriesSort = "popular" | "most_liked" | "trending" | "newest";
@@ -32,6 +33,7 @@ interface EpisodeHotStoryRow {
   podcast_guest_voice_id: string | null;
   generation_model: string;
   generation_prompt_version: string;
+  contains_swearing: boolean | null;
   storage_path: string | null;
   cache_hit_count: number;
   like_count: number;
@@ -70,6 +72,7 @@ interface HotStoryResponseItem {
   podcastGuestVoiceId: string | null;
   generationModel: string | null;
   generationPromptVersion: string | null;
+  containsSwearing: boolean;
 }
 
 interface HotStoriesResponsePayload {
@@ -243,6 +246,7 @@ function mapStoryRowToResponse(
     podcastGuestVoiceId: row.podcast_guest_voice_id,
     generationModel: row.generation_model,
     generationPromptVersion: row.generation_prompt_version,
+    containsSwearing: row.contains_swearing === true,
   };
 }
 
@@ -331,7 +335,18 @@ serveWithSentry("hot-stories-current", async (request) => {
   }
 
   const requestId = crypto.randomUUID();
+  const logger = createRequestLogger("hot-stories-current", requestId);
+  const requestStartedAt = performance.now();
+  logger.info("request.received", {
+    method: request.method,
+    path: new URL(request.url).pathname,
+  });
+
   if (request.method !== "GET" && request.method !== "POST") {
+    logger.warn("request.invalid-method", {
+      method: request.method,
+      elapsedMs: elapsedMs(requestStartedAt),
+    });
     return problem({
       type: "urn:parsecast:problems:method-not-allowed",
       title: "Method Not Allowed",
@@ -343,6 +358,10 @@ serveWithSentry("hot-stories-current", async (request) => {
 
   const parsedPayload = await parseRequestPayload(request);
   if (parsedPayload instanceof Response) {
+    logger.warn("request.parse-failed", {
+      status: parsedPayload.status,
+      elapsedMs: elapsedMs(requestStartedAt),
+    });
     return parsedPayload;
   }
 
@@ -354,16 +373,31 @@ serveWithSentry("hot-stories-current", async (request) => {
   const windowStartIso =
     windowHours === null ? null : new Date(nowMs - windowHours * 3_600_000).toISOString();
   const candidateLimit = Math.min(MAX_PICKS * MAX_CANDIDATE_MULTIPLIER, Math.max(limit, 1) * MAX_CANDIDATE_MULTIPLIER);
+  logger.info("request.parsed", {
+    sort,
+    window,
+    limit,
+    candidateLimit,
+    windowStartIso,
+  });
 
   const authContext = await requireAuthContext(request, requestId);
   if (authContext instanceof Response) {
+    logger.warn("request.auth-failed", {
+      status: authContext.status,
+      elapsedMs: elapsedMs(requestStartedAt),
+    });
     return authContext;
   }
+
+  logger.debug("request.auth-context", {
+    isAnonymous: authContext.isAnonymous,
+  });
 
   let query = authContext.serviceClient
     .from("episodes")
     .select(
-      "id, title, subreddit, reddit_url, reddit_url_hash, audio_url, audio_mime_type, duration_seconds, voice_id, source_post_id, source_author, generation_mode, podcast_host_voice_id, podcast_guest_voice_id, generation_model, generation_prompt_version, storage_path, cache_hit_count, like_count, play_count, is_public, created_at"
+      "id, title, subreddit, reddit_url, reddit_url_hash, audio_url, audio_mime_type, duration_seconds, voice_id, source_post_id, source_author, generation_mode, podcast_host_voice_id, podcast_guest_voice_id, generation_model, generation_prompt_version, contains_swearing, storage_path, cache_hit_count, like_count, play_count, is_public, created_at"
     )
     .eq("is_public", true);
 
@@ -392,9 +426,17 @@ serveWithSentry("hot-stories-current", async (request) => {
       .order("created_at", { ascending: false });
   }
 
+  const episodesQueryStartedAt = performance.now();
   const storiesResult = await query.limit(candidateLimit);
 
   if (storiesResult.error) {
+    logger.error("episodes.query-failed", {
+      elapsedMs: elapsedMs(episodesQueryStartedAt),
+      errorMessage: storiesResult.error.message,
+      sort,
+      window,
+      limit,
+    });
     return problem({
       type: "urn:parsecast:problems:hot-stories-query-failed",
       title: "Hot stories query failed",
@@ -404,10 +446,19 @@ serveWithSentry("hot-stories-current", async (request) => {
     });
   }
 
-  const candidateRows = filterSeedFixtureEpisodes((storiesResult.data ?? []) as EpisodeHotStoryRow[]);
+  const rawRows = (storiesResult.data ?? []) as EpisodeHotStoryRow[];
+  const candidateRows = filterSeedFixtureEpisodes(rawRows);
+  logger.info("episodes.query-succeeded", {
+    elapsedMs: elapsedMs(episodesQueryStartedAt),
+    rawRowCount: rawRows.length,
+    candidateRowCount: candidateRows.length,
+    filteredSeedCount: Math.max(rawRows.length - candidateRows.length, 0),
+  });
+
   const likedEpisodeIds = new Set<string>();
   if (!authContext.isAnonymous && candidateRows.length > 0) {
     const episodeIds = candidateRows.map((row) => row.id);
+    const likesQueryStartedAt = performance.now();
     const likesResult = await authContext.serviceClient
       .from("episode_likes")
       .select("episode_id")
@@ -417,6 +468,11 @@ serveWithSentry("hot-stories-current", async (request) => {
       .returns<EpisodeLikeRow[]>();
 
     if (likesResult.error) {
+      logger.error("episode-likes.query-failed", {
+        elapsedMs: elapsedMs(likesQueryStartedAt),
+        errorMessage: likesResult.error.message,
+        candidateRowCount: candidateRows.length,
+      });
       return problem({
         type: "urn:parsecast:problems:hot-stories-likes-query-failed",
         title: "Hot stories likes query failed",
@@ -425,6 +481,12 @@ serveWithSentry("hot-stories-current", async (request) => {
         instance: `urn:parsecast:req:${requestId}`,
       });
     }
+
+    logger.debug("episode-likes.query-succeeded", {
+      elapsedMs: elapsedMs(likesQueryStartedAt),
+      likesCount: (likesResult.data ?? []).length,
+      candidateRowCount: candidateRows.length,
+    });
 
     for (const like of likesResult.data ?? []) {
       likedEpisodeIds.add(like.episode_id);
@@ -458,6 +520,17 @@ serveWithSentry("hot-stories-current", async (request) => {
     totalStories: picks.length,
     picks,
   };
+
+  logger.info("response.ready", {
+    elapsedMs: elapsedMs(requestStartedAt),
+    totalStories: picks.length,
+    swearingStories: picks.filter((pick) => pick.containsSwearing).length,
+    likedEpisodeCount: likedEpisodeIds.size,
+    isAnonymous: authContext.isAnonymous,
+    sort,
+    window,
+    limit,
+  });
 
   return json(
     payload,
