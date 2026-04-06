@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
-import { audioService, subredditIconService, supabase } from "@/src/services";
+import { audioService, hasActiveSupabaseSession, subredditIconService } from "@/src/services";
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 import { useAppStore } from "@/src/store";
 import type { HotStoriesRequest, HotStoriesResponse, HotStoryItem, ProblemDetails, ToggleEpisodeLikeResponse, VoiceId } from "@/src/types";
@@ -11,6 +11,7 @@ export type {
   HotStoriesFacetOptions,
   HotStoriesFilterState,
   HotStoriesSortMode,
+  HotStoriesGenerationModeFilter,
 } from "@/src/features/hot-stories/filters";
 export { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
 
@@ -100,15 +101,6 @@ function delay(ms: number): Promise<void> {
 
 function createAuthWaitDelayMs(): number {
   return HOT_STORIES_AUTH_WAIT_BASE_DELAY_MS + Math.floor(Math.random() * HOT_STORIES_AUTH_WAIT_JITTER_MS);
-}
-
-function hasSessionAccessToken(session: unknown): boolean {
-  if (!session || typeof session !== "object") {
-    return false;
-  }
-
-  const accessToken = (session as { access_token?: unknown }).access_token;
-  return typeof accessToken === "string" && accessToken.trim().length > 0;
 }
 
 function isJwtValidationError(problem: ProblemDetails | null): boolean {
@@ -341,8 +333,8 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       }
 
       try {
-        const { data } = await supabase.auth.getSession();
-        if (hasSessionAccessToken(data.session)) {
+        const hasSession = await hasActiveSupabaseSession();
+        if (hasSession) {
           return true;
         }
       } catch {
@@ -353,8 +345,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
     }
 
     try {
-      const { data } = await supabase.auth.getSession();
-      return hasSessionAccessToken(data.session);
+      return await hasActiveSupabaseSession();
     } catch {
       return false;
     }

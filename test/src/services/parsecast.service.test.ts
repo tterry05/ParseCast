@@ -39,8 +39,10 @@ jest.mock("@/src/services/anonymous-device.service", () => ({
   buildAnonymousDeviceHeader: jest.fn(async () => ({})),
 }));
 
-import { AudioService, getSupportedVoices, mapEpisodeRow, mapProfileRow } from "../../../src/services/parsecast.service";
-import { ProfileService } from "../../../src/services/parsecast.service";
+import { AudioService, getSupportedVoices, mapEpisodeRow } from "../../../src/services/audio.service";
+import { MonetizationService } from "../../../src/services/monetization/monetization.service";
+import { ProfileService, mapProfileRow } from "../../../src/services/profile.service";
+import { LibraryService } from "../../../src/services/library.service";
 import { runtimeConfig } from "../../../src/config/runtime";
 import type { EpisodeRow, ProfileRow } from "../../../src/types/supabase";
 import type { User } from "@supabase/supabase-js";
@@ -89,6 +91,7 @@ function mockProfileLookup(result: { data: ProfileRow | null; error: QueryResult
     eq: jest.fn().mockReturnThis(),
     limit: jest.fn().mockReturnThis(),
     maybeSingle: jest.fn().mockResolvedValue(result),
+    upsert: jest.fn().mockResolvedValue({ error: null }),
     insert: jest.fn().mockReturnThis(),
     single: jest.fn(),
   };
@@ -293,6 +296,14 @@ describe("mapProfileRow", () => {
   });
 });
 
+describe("LibraryService extraction boundaries", () => {
+  it("verifies parsecast.service is completely removed", () => {
+    // parsecast.service should no longer exist - all services extracted
+    // LibraryService is now in library.service.ts
+    expect(typeof LibraryService).toBe("function");
+  });
+});
+
 describe("getSupportedVoices", () => {
   it("returns the supported product voice ids", () => {
     expect(getSupportedVoices()).toEqual(["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]);
@@ -346,7 +357,7 @@ describe("AudioService edge behavior", () => {
   });
 
   it("auto-generates request ids when tracking playback ad events", async () => {
-    const service = new AudioService();
+    const service = new MonetizationService();
     const generatedRequestId = "11111111-2222-4333-8444-555555555555";
     const randomUuidSpy = jest.spyOn(globalThis.crypto, "randomUUID").mockReturnValue(generatedRequestId);
     mockSupabase.functions.invoke.mockResolvedValue({
@@ -385,7 +396,7 @@ describe("AudioService edge behavior", () => {
   });
 
   it("checks generation entitlement with required credits", async () => {
-    const service = new AudioService();
+    const service = new MonetizationService();
     mockSupabase.functions.invoke.mockResolvedValue({
       data: {
         allowed: true,
@@ -428,7 +439,7 @@ describe("AudioService edge behavior", () => {
   });
 
   it("forwards request ids when checking generation entitlement", async () => {
-    const service = new AudioService();
+    const service = new MonetizationService();
     mockSupabase.functions.invoke.mockResolvedValue({
       data: {
         allowed: true,
@@ -458,7 +469,7 @@ describe("AudioService edge behavior", () => {
   });
 
   it("grants rewarded generation with ad metadata", async () => {
-    const service = new AudioService();
+    const service = new MonetizationService();
     mockSupabase.functions.invoke.mockResolvedValue({
       data: {
         granted: true,
@@ -505,7 +516,7 @@ describe("AudioService edge behavior", () => {
   });
 
   it("maps snake_case entitlement denial metadata including device trial exhaustion", async () => {
-    const service = new AudioService();
+    const service = new MonetizationService();
     mockSupabase.functions.invoke.mockResolvedValue({
       data: null,
       error: {

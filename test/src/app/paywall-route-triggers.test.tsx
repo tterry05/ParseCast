@@ -9,7 +9,7 @@ import SettingsScreen from "@/app/(tabs)/settings";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { useAppStore, useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
-import type { GenerationJobListItem } from "@/src/types";
+import type { Episode, GenerationJobListItem } from "@/src/types";
 import { router } from "expo-router";
 
 interface MockGenerationJobsResponse {
@@ -344,6 +344,26 @@ const completedGenerationJob: GenerationJobListItem = {
   completedAt: "2026-01-01T00:00:20.000Z",
 };
 
+const currentEpisodeFixture: Episode = {
+  id: "episode-now-playing",
+  redditUrl: "https://www.reddit.com/r/test/comments/abc123/story/",
+  redditUrlHash: "abc123",
+  subreddit: "test",
+  title: "Current episode title",
+  sourcePostId: "abc123",
+  sourceAuthor: "test-author",
+  audioUrl: "https://example.com/audio.mp3",
+  audioMimeType: "audio/mpeg",
+  durationSeconds: 120,
+  voiceId: "Puck",
+  generationMode: "narration",
+  podcastHostVoiceId: null,
+  podcastGuestVoiceId: null,
+  generationModel: "gemini",
+  generationPromptVersion: "v1",
+  createdAt: "2026-01-01T00:00:00.000Z",
+};
+
 describe("paywall route trigger points", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -377,12 +397,26 @@ describe("paywall route trigger points", () => {
     expect(screen.queryByText("Podcast Mode")).toBeNull();
   });
 
-  it("opens paywall from Create podcast mode toggle for free users", () => {
+  it("does not open paywall when selecting Create podcast mode for free users", () => {
     render(<CreateScreen />);
 
-    fireEvent.press(screen.getByText(/Podcast Mode/i));
+    const podcastToggle = screen.getByText("Podcast Mode (Experimental)");
+    fireEvent.press(podcastToggle);
 
-    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
+    expect(screen.getByText("What is Podcast Mode?")).toBeTruthy();
+    expect(mockRouterPush).not.toHaveBeenCalledWith("/(modals)/paywall");
+  });
+
+  it("does not render the retired Create now-playing card", () => {
+    mockStores({
+      audio: {
+        currentEpisode: currentEpisodeFixture,
+      },
+    });
+
+    render(<CreateScreen />);
+
+    expect(screen.queryByText("Now Playing")).toBeNull();
   });
 
   it("shows anonymous lifetime quota copy and removes search/recent blocks on Create", () => {
@@ -397,6 +431,38 @@ describe("paywall route trigger points", () => {
     expect(screen.getByText("3 lifetime generations")).toBeTruthy();
     expect(screen.queryByText("Search stories")).toBeNull();
     expect(screen.queryByText("Recently Saved")).toBeNull();
+  });
+
+  it("shows monthly generation count copy for pro users on Create", () => {
+    mockStores({
+      user: {
+        profile: {
+          ...(baseUserState.profile as NonNullable<UserState["profile"]>),
+          planTier: "pro",
+          subscriptionCredits: 72,
+          isPremium: true,
+        },
+      },
+    });
+
+    render(<CreateScreen />);
+
+    expect(screen.getByText("Pro 72/100 generations left this month")).toBeTruthy();
+  });
+
+  it("shows trial generation count copy for signed-in free users on Create", () => {
+    mockStores({
+      user: {
+        profile: {
+          ...(baseUserState.profile as NonNullable<UserState["profile"]>),
+          trialGenerationsRemaining: 2,
+        },
+      },
+    });
+
+    render(<CreateScreen />);
+
+    expect(screen.getByText("2 trial generations remaining")).toBeTruthy();
   });
 
   it("alerts and refreshes when a newly observed generation completes between polls", async () => {

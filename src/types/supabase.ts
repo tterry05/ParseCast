@@ -27,6 +27,21 @@ export interface ProfileRow {
   updated_at: string;
 }
 
+export interface UserQuotaRow {
+  user_id: string;
+  daily_chars_used: number;
+  daily_char_limit: number;
+  ad_reward_chars: number;
+  ad_reward_counter: number;
+  last_reset_at: string;
+  trial_generations_remaining: number;
+  subscription_credits: number;
+  credit_balance: number;
+  rewarded_grant_count: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface EpisodeRow {
   id: string;
   reddit_url: string;
@@ -97,6 +112,11 @@ export interface Database {
         Row: ProfileRow;
         Insert: Partial<ProfileRow> & Pick<ProfileRow, "id">;
         Update: Partial<ProfileRow>;
+      };
+      user_quotas: {
+        Row: UserQuotaRow;
+        Insert: Partial<UserQuotaRow> & Pick<UserQuotaRow, "user_id">;
+        Update: Partial<UserQuotaRow>;
       };
       episodes: {
         Row: EpisodeRow;

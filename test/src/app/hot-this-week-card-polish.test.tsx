@@ -197,7 +197,9 @@ describe("Hot This Week card polish", () => {
     expect(screen.getByText(/^\s*Like\s*$/)).toBeTruthy();
     expect(screen.getByText(/^\s*Download\s*$/)).toBeTruthy();
     expect(screen.queryByText(/rising in the feed/i)).toBeNull();
-    expect(screen.queryByText(/r\/test/i)).toBeNull();
-    expect(screen.queryByText(/\bpuck\b/i)).toBeNull();
+    // IMP-18: Metadata is now displayed on cards
+    expect(screen.getByText(/r\/test/i)).toBeTruthy();
+    expect(screen.getByText(/puck/i)).toBeTruthy();
+    expect(screen.getByText(/narration/i)).toBeTruthy();
   });
 });

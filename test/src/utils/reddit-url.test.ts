@@ -135,6 +135,15 @@ describe("normalizeRedditUrl", () => {
         isShareLink: true,
       },
     },
+    {
+      input: "https://www.reddit.com/r/CrimsonDesert/s/e9RVCJOaNR",
+      expected: {
+        canonicalUrl: "https://www.reddit.com/r/crimsondesert/comments/e9RVCJOaNR/",
+        subreddit: "r/crimsondesert",
+        postId: "e9RVCJOaNR",
+        isShareLink: true,
+      },
+    },
   ])("normalizes $input", ({ input, expected }) => {
     expect(normalizeRedditUrl(input)).toEqual(expected);
   });

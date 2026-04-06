@@ -8,13 +8,15 @@ import { Ionicons } from "@expo/vector-icons";
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { subredditIconService } from "@/src/services";
-import { useAudioStore } from "@/src/store";
+import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 
 const SCREEN_WIDTH = Dimensions.get("window").width;
 const BACK_BUTTON_HIT_SLOP = 12;
 const PLAY_BUTTON_HIT_SLOP = 14;
 const PLAYER_FALLBACK_ROUTE = "/(tabs)";
+// Navbar height offset to prevent overlap when dismissing player modal
+const MINI_PLAYER_NAVBAR_OFFSET = 49;
 
 function toSubredditLabel(subreddit: string | undefined): string {
   if (!subreddit) {
@@ -35,6 +37,8 @@ export default function PlayerScreen() {
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
   const audioError = useAudioStore((state) => state.errorMessage);
+  const monetization = useUserStore((state) => state.monetization);
+  const isAnonymous = useUserStore((state) => state.isAnonymous);
   
   const { 
     isReady, 
@@ -111,7 +115,7 @@ export default function PlayerScreen() {
         </Pressable>
       </View>
 
-      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.xxxl }]}>
+      <ScrollView contentContainerStyle={[styles.scrollContent, { paddingBottom: insets.bottom + spacing.xxxl + MINI_PLAYER_NAVBAR_OFFSET }]}>
         {/* Artwork */}
         <View style={styles.artworkContainer}>
           <Image 
@@ -159,6 +163,24 @@ export default function PlayerScreen() {
             <Text style={styles.timeText}>{formatTime(duration)}</Text>
           </View>
         </View>
+
+        {/* Action Buttons */}
+        {episode && (
+          <View style={styles.actionsContainer}>
+            {!isAnonymous && (
+              <Pressable style={styles.actionButton} onPress={() => {}} accessibilityRole="button">
+                <Ionicons name="bookmark" size={18} color={palette.textPrimary} />
+                <Text style={styles.actionButtonText}>Save to Playlist</Text>
+              </Pressable>
+            )}
+            {monetization.planTier === "pro" && (
+              <Pressable style={styles.actionButton} onPress={() => {}} accessibilityRole="button">
+                <Ionicons name="download" size={18} color={palette.textPrimary} />
+                <Text style={styles.actionButtonText}>Download</Text>
+              </Pressable>
+            )}
+          </View>
+        )}
 
         {/* Primary Controls */}
         <View style={styles.controlsContainer}>
@@ -333,6 +355,30 @@ const createStyles = (palette: AppPalette) =>
       fontWeight: "500",
       color: palette.textMuted,
       fontVariant: ["tabular-nums"],
+    },
+    actionsContainer: {
+      flexDirection: "row",
+      gap: spacing.sm,
+      marginBottom: spacing.xl,
+      marginTop: spacing.lg,
+    },
+    actionButton: {
+      flex: 1,
+      flexDirection: "row",
+      alignItems: "center",
+      justifyContent: "center",
+      gap: spacing.xs,
+      backgroundColor: palette.surfaceElevated,
+      borderColor: palette.border,
+      borderWidth: 1,
+      borderRadius: 8,
+      paddingVertical: spacing.sm,
+      paddingHorizontal: spacing.md,
+    },
+    actionButtonText: {
+      fontSize: 13,
+      fontWeight: "600",
+      color: palette.textPrimary,
     },
     controlsContainer: {
       flexDirection: "row",

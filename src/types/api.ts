@@ -161,11 +161,61 @@ export interface AdminConfigUpdateRequest {
   value: unknown;
 }
 
+export interface AdminLockdownToggleRequest {
+  enabled: boolean;
+  reason?: string;
+}
+
 export interface LockdownStatusResponse {
   isLocked: boolean;
   reason: string | null;
   effectiveAt: string | null;
   fetchedAt: string;
+}
+
+export interface AdminDashboardRemoteConfigEntry {
+  key: string;
+  value: unknown;
+  description: string | null;
+  isPublic: boolean;
+  version: number;
+  updatedAt: string;
+  effectiveAt: string;
+  changedBy: string | null;
+}
+
+export interface AdminDashboardAuditLogEntry {
+  id: string;
+  actorUserId: string;
+  action: string;
+  target: string;
+  details: unknown;
+  createdAt: string;
+}
+
+export interface AdminDashboardLockdownState {
+  id: number;
+  isEnabled: boolean;
+  reason: string | null;
+  updatedAt: string;
+  updatedBy: string | null;
+}
+
+export interface AdminDashboardSnapshotResponse {
+  fetchedAt: string;
+  remoteConfig: AdminDashboardRemoteConfigEntry[];
+  auditLog: AdminDashboardAuditLogEntry[];
+  lockdown: AdminDashboardLockdownState | null;
+}
+
+export interface AdminConfigResponse {
+  fetchedAt: string;
+  config: AdminDashboardRemoteConfigEntry[];
+}
+
+export interface AdminAuditLogsResponse {
+  fetchedAt: string;
+  logs: AdminDashboardAuditLogEntry[];
 }
 
 export type PrerollDecisionReason =

@@ -27,6 +27,19 @@ interface ProfileEntitlementRow {
   premium_expires_at: string | null;
 }
 
+interface UserQuotaEntitlementRow {
+  user_id: string;
+  subscription_credits: number;
+  trial_generations_remaining: number;
+  credit_balance: number;
+}
+
+interface ProfilePremiumRow {
+  id: string;
+  is_premium: boolean;
+  premium_expires_at: string | null;
+}
+
 interface DeviceTrialRow {
   device_id: string;
   user_id: string | null;
@@ -190,12 +203,45 @@ async function loadProfile(
   requestId: string,
   request: Request
 ): Promise<ProfileEntitlementRow | Response> {
+  const { data: quota, error: quotaError } = await authContext.serviceClient
+    .from("user_quotas")
+    .select("user_id, subscription_credits, trial_generations_remaining, credit_balance")
+    .eq("user_id", authContext.userId)
+    .limit(1)
+    .maybeSingle<UserQuotaEntitlementRow>();
+
+  if (quotaError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-query-failed",
+        title: "User quota query failed",
+        status: 500,
+        detail: quotaError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!quota) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-not-found",
+        title: "User quota not found",
+        status: 404,
+        detail: "No user quota row exists for the authenticated user.",
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
   const { data, error } = await authContext.serviceClient
     .from("profiles")
-    .select("id, subscription_credits, trial_generations_remaining, credit_balance, is_premium, premium_expires_at")
+    .select("id, is_premium, premium_expires_at")
     .eq("id", authContext.userId)
     .limit(1)
-    .maybeSingle<ProfileEntitlementRow>();
+    .maybeSingle<ProfilePremiumRow>();
 
   if (error) {
     return problem(
@@ -210,7 +256,7 @@ async function loadProfile(
     );
   }
 
-  if (!data) {
+  if (!data && !authContext.isAnonymous) {
     return problem(
       {
         type: "urn:parsecast:problems:profile-not-found",
@@ -223,7 +269,14 @@ async function loadProfile(
     );
   }
 
-  return data;
+  return {
+    id: authContext.userId,
+    subscription_credits: quota.subscription_credits,
+    trial_generations_remaining: quota.trial_generations_remaining,
+    credit_balance: quota.credit_balance,
+    is_premium: data?.is_premium ?? false,
+    premium_expires_at: data?.premium_expires_at ?? null,
+  };
 }
 
 async function ensureProfileExists(
@@ -231,12 +284,7 @@ async function ensureProfileExists(
   requestId: string,
   request: Request
 ): Promise<true | Response> {
-  const profile = await loadProfile(authContext, requestId, request);
-  if (profile instanceof Response) {
-    if (profile.status !== 404) {
-      return profile;
-    }
-
+  if (!authContext.isAnonymous) {
     const { error: insertError } = await authContext.serviceClient.from("profiles").upsert(
       {
         id: authContext.userId,
@@ -258,6 +306,29 @@ async function ensureProfileExists(
         request
       );
     }
+  }
+
+  const { error: quotaInsertError } = await authContext.serviceClient.from("user_quotas").upsert(
+    {
+      user_id: authContext.userId,
+    },
+    {
+      onConflict: "user_id",
+      ignoreDuplicates: true,
+    }
+  );
+
+  if (quotaInsertError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-create-failed",
+        title: "User quota create failed",
+        status: 500,
+        detail: quotaInsertError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
   }
 
   return true;
@@ -332,15 +403,15 @@ async function tryConsumeSubscriptionCredits(
   }
 
   const { data, error } = await authContext.serviceClient
-    .from("profiles")
+    .from("user_quotas")
     .update({
       subscription_credits: nextSubscriptionCredits,
     })
-    .eq("id", authContext.userId)
+    .eq("user_id", authContext.userId)
     .eq("subscription_credits", profile.subscription_credits)
-    .select("id")
+    .select("user_id")
     .limit(1)
-    .maybeSingle<{ id: string }>();
+    .maybeSingle<{ user_id: string }>();
 
   if (error) {
     return problem(
@@ -370,15 +441,15 @@ async function tryConsumeTrial(
   }
 
   const { data, error } = await authContext.serviceClient
-    .from("profiles")
+    .from("user_quotas")
     .update({
       trial_generations_remaining: nextTrialRemaining,
     })
-    .eq("id", authContext.userId)
+    .eq("user_id", authContext.userId)
     .eq("trial_generations_remaining", profile.trial_generations_remaining)
-    .select("id")
+    .select("user_id")
     .limit(1)
-    .maybeSingle<{ id: string }>();
+    .maybeSingle<{ user_id: string }>();
 
   if (error) {
     return problem(
@@ -409,15 +480,15 @@ async function tryConsumeCredits(
   }
 
   const { data, error } = await authContext.serviceClient
-    .from("profiles")
+    .from("user_quotas")
     .update({
       credit_balance: nextCreditBalance,
     })
-    .eq("id", authContext.userId)
+    .eq("user_id", authContext.userId)
     .eq("credit_balance", profile.credit_balance)
-    .select("id")
+    .select("user_id")
     .limit(1)
-    .maybeSingle<{ id: string }>();
+    .maybeSingle<{ user_id: string }>();
 
   if (error) {
     return problem(

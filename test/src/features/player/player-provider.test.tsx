@@ -8,6 +8,14 @@ import { __getActiveAudioPlayerCount } from "../../../mocks/expo-audio";
 
 jest.mock("@/src/services", () => ({
   audioService: {
+    recordPlay: jest.fn(async () => ({
+      data: {
+        playCount: 1,
+      },
+      error: null,
+    })),
+  },
+  monetizationService: {
     requestPlaybackAdDecision: jest.fn(async () => ({
       data: {
         requestId: "request-id",
@@ -22,12 +30,6 @@ jest.mock("@/src/services", () => ({
     })),
     trackPlaybackAdEvent: jest.fn(async () => ({
       data: null,
-      error: null,
-    })),
-    recordPlay: jest.fn(async () => ({
-      data: {
-        playCount: 1,
-      },
       error: null,
     })),
   },

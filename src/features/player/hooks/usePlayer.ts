@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { audioService } from "@/src/services";
+import { audioService, monetizationService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { PlaybackStatus } from "@/src/types/audio";
 import type { PlaybackAdEventRequest, PrerollAdCreative } from "@/src/types";
@@ -556,7 +556,7 @@ export function usePlayer(): PlayerState {
   }, [playbackSpeed]);
 
   const emitPlaybackAdEvent = useCallback(async (request: PlaybackAdEventRequest): Promise<void> => {
-    const result = await audioService.trackPlaybackAdEvent(request);
+    const result = await monetizationService.trackPlaybackAdEvent(request);
     if (result.error && __DEV__) {
       console.warn(`[player] playback ad event failed (${request.eventName}):`, result.error.detail ?? result.error.title);
     }
@@ -634,7 +634,7 @@ export function usePlayer(): PlayerState {
 
       try {
         const decisionResult = await withTimeout(
-          audioService.requestPlaybackAdDecision({
+          monetizationService.requestPlaybackAdDecision({
             requestId,
             episodeId,
             sessionPrerollCount: sessionPlaybackStartsRef.current,
@@ -1181,3 +1181,4 @@ export function usePlayer(): PlayerState {
     handlePlayerExit,
   };
 }
+

@@ -2,11 +2,13 @@ import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotS
 
 export type HotStoriesSortMode = "popular" | "most_liked" | "trending" | "newest";
 export type HotStoriesAgeFilter = "all" | "24h" | "3d" | "7d";
+export type HotStoriesGenerationModeFilter = "all" | "narration" | "podcast";
 
 export interface HotStoriesFilterState {
   query: string;
   subreddit: string;
   voiceId: string;
+  generationMode: HotStoriesGenerationModeFilter;
   age: HotStoriesAgeFilter;
   sort: HotStoriesSortMode;
 }
@@ -14,6 +16,7 @@ export interface HotStoriesFilterState {
 export interface HotStoriesFacetOptions {
   subreddits: string[];
   voices: string[];
+  generationModes: HotStoriesGenerationModeFilter[];
 }
 
 function parseIsoTimestamp(value: string): number {
@@ -46,9 +49,18 @@ function normalizeFilterValue(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function matchesGenerationModeFilter(mode: "narration" | "podcast", modeFilter: HotStoriesGenerationModeFilter): boolean {
+  if (modeFilter === "all") {
+    return true;
+  }
+  return mode === modeFilter;
+}
+
+
 export function deriveHotStoriesFacetOptions(cards: readonly HotStoryCardModel[]): HotStoriesFacetOptions {
   const subredditSet = new Set<string>();
   const voiceSet = new Set<string>();
+  const modeSet = new Set<HotStoriesGenerationModeFilter>();
 
   for (const card of cards) {
     const subreddit = card.subreddit.trim();
@@ -60,11 +72,16 @@ export function deriveHotStoriesFacetOptions(cards: readonly HotStoryCardModel[]
     if (voice.length > 0) {
       voiceSet.add(voice);
     }
+
+    if (card.generationMode) {
+      modeSet.add(card.generationMode);
+    }
   }
 
   return {
     subreddits: [...subredditSet].sort((left, right) => left.localeCompare(right)),
     voices: [...voiceSet].sort((left, right) => left.localeCompare(right)),
+    generationModes: [...modeSet].sort((left, right) => left.localeCompare(right)) as HotStoriesGenerationModeFilter[],
   };
 }
 
@@ -83,6 +100,10 @@ export function filterHotStoryCards(
 
     const normalizedCardVoice = (card.voiceId ?? "Unknown").trim().toLowerCase();
     if (normalizedVoiceFilter !== "all" && normalizedCardVoice !== normalizedVoiceFilter) {
+      return false;
+    }
+
+    if (!matchesGenerationModeFilter(card.generationMode, filters.generationMode)) {
       return false;
     }
 

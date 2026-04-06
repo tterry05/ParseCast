@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from "expo-file-system";
 
-import { mapEpisodeRow } from "@/src/services/parsecast.service";
+import { mapEpisodeRow } from "@/src/services/audio.service";
 import { supabase } from "@/src/services/supabase";
 import type { DownloadProgress, DownloadedEpisode, DownloadedEpisodeRecord, DownloadQuota } from "@/src/types/downloads";
 import type { Episode } from "@/src/types/episode";
