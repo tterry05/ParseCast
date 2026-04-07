@@ -1,10 +1,12 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { Image } from "expo-image";
-import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 
+import { resolveAccountEntryRoute } from "@/src/features/auth";
+import { usePlaylists } from "@/src/features/library";
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { subredditIconService } from "@/src/services";
@@ -14,12 +16,17 @@ import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme
 const BACK_BUTTON_HIT_SLOP = 12;
 const PLAY_BUTTON_HIT_SLOP = 14;
 const PLAYER_FALLBACK_ROUTE = "/(tabs)";
+const PLAYER_PAYWALL_ROUTE = "/(modals)/paywall";
 
 function toSubredditLabel(subreddit: string | undefined): string {
   if (!subreddit) {
     return "r/unknown";
   }
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
+}
+
+function truncateEpisodeTitle(title: string): string {
+  return title.length > 56 ? `${title.slice(0, 55).trimEnd()}…` : title;
 }
 
 const speedOptions = [0.5, 1.0, 1.25, 1.5, 2.0];
@@ -37,6 +44,11 @@ export default function PlayerScreen() {
   const audioError = useAudioStore((state) => state.errorMessage);
   const monetization = useUserStore((state) => state.monetization);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountEntryRoute = resolveAccountEntryRoute(accountTabEnabled);
+  const hasPlaylistAccess =
+    !isAnonymous && (monetization.planTier === "pro" || monetization.entitlements.proAccess === "active");
+  const { loading: playlistsLoading, playlists, refresh: refreshPlaylists, addEpisodeToPlaylist } = usePlaylists();
   
   const { 
     isReady, 
@@ -86,6 +98,14 @@ export default function PlayerScreen() {
     };
   }, [episode]);
 
+  useEffect(() => {
+    if (isAnonymous) {
+      return;
+    }
+
+    void refreshPlaylists();
+  }, [isAnonymous, refreshPlaylists]);
+
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60);
     const s = seconds % 60;
@@ -118,6 +138,81 @@ export default function PlayerScreen() {
 
     router.replace(PLAYER_FALLBACK_ROUTE);
   };
+
+  const handleSaveToPlaylist = useCallback(() => {
+    if (!episode) {
+      return;
+    }
+
+    if (isAnonymous) {
+      Alert.alert("Sign in required", "Sign in with email to save episodes to playlists.", [
+        {
+          style: "cancel",
+          text: "Not now",
+        },
+        {
+          text: "Sign In",
+          onPress: () => {
+            router.push(accountEntryRoute);
+          },
+        },
+      ]);
+      return;
+    }
+
+    if (!hasPlaylistAccess) {
+      Alert.alert("Premium required", "Playlists are a Premium feature. Upgrade to continue.", [
+        {
+          style: "cancel",
+          text: "Not now",
+        },
+        {
+          text: "Upgrade",
+          onPress: () => {
+            router.push(PLAYER_PAYWALL_ROUTE);
+          },
+        },
+      ]);
+      return;
+    }
+
+    if (playlists.length === 0) {
+      Alert.alert("No playlists yet", "Create a playlist in Library first.", [
+        {
+          style: "cancel",
+          text: "Not now",
+        },
+        {
+          text: "Open Library",
+          onPress: () => {
+            router.push("/(tabs)/library");
+          },
+        },
+      ]);
+      return;
+    }
+
+    const playlistButtons = playlists.map((playlist) => ({
+      text: playlist.name,
+      onPress: () => {
+        void addEpisodeToPlaylist(playlist.id, episode.id)
+          .then(() => {
+            Alert.alert("Saved", `Added "${truncateEpisodeTitle(episode.title)}" to "${playlist.name}".`);
+          })
+          .catch((error: unknown) => {
+            Alert.alert("Unable to save", error instanceof Error ? error.message : "Unable to add episode to playlist.");
+          });
+      },
+    }));
+
+    Alert.alert("Add to Playlist", `Choose a playlist for "${truncateEpisodeTitle(episode.title)}".`, [
+      {
+        style: "cancel",
+        text: "Cancel",
+      },
+      ...playlistButtons,
+    ]);
+  }, [accountEntryRoute, addEpisodeToPlaylist, episode, hasPlaylistAccess, isAnonymous, playlists]);
 
   return (
     <View style={ui.screen}>
@@ -187,7 +282,12 @@ export default function PlayerScreen() {
         {episode && (
           <View style={styles.actionsContainer}>
             {!isAnonymous && (
-              <Pressable style={styles.actionButton} onPress={() => {}} accessibilityRole="button">
+              <Pressable
+                style={styles.actionButton}
+                onPress={handleSaveToPlaylist}
+                accessibilityRole="button"
+                disabled={playlistsLoading}
+              >
                 <SymbolView name="bookmark.fill" size={18} tintColor={palette.textPrimary} />
                 <Text style={styles.actionButtonText}>Save to Playlist</Text>
               </Pressable>

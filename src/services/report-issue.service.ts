@@ -20,7 +20,7 @@ export interface SubmitIssueInput {
 }
 
 export interface SubmittedIssue {
-  issueId: string;
+  issueId: string | null;
   createdAt: string;
 }
 
@@ -35,9 +35,12 @@ interface ReportIssueInsertPayload {
   metadata: Record<string, unknown>;
 }
 
-interface ReportIssueInsertResult {
+interface SessionUserIdentity {
   id: string;
-  created_at: string;
+  app_metadata?: {
+    provider?: string;
+  };
+  is_anonymous?: boolean;
 }
 
 function validateIssueDetails(issueDetails: string): string {
@@ -65,19 +68,29 @@ export function normalizeReportIssueSource(source: string | undefined): ReportIs
   return "unknown";
 }
 
-function toInsertedIssue(value: unknown): ReportIssueInsertResult | null {
-  if (!value || typeof value !== "object") {
-    return null;
+function resolveReporterIdentity(sessionUser: SessionUserIdentity | null): {
+  reporterUserId: string | null;
+  reportAsAnonymous: boolean;
+} {
+  if (!sessionUser) {
+    return {
+      reporterUserId: null,
+      reportAsAnonymous: true,
+    };
   }
 
-  const candidate = value as Partial<ReportIssueInsertResult>;
-  if (typeof candidate.id !== "string" || typeof candidate.created_at !== "string") {
-    return null;
+  const provider = sessionUser.app_metadata?.provider;
+  const isAnonymousSession = provider === "anonymous" || sessionUser.is_anonymous === true;
+  if (isAnonymousSession) {
+    return {
+      reporterUserId: null,
+      reportAsAnonymous: true,
+    };
   }
 
   return {
-    id: candidate.id,
-    created_at: candidate.created_at,
+    reporterUserId: sessionUser.id,
+    reportAsAnonymous: false,
   };
 }
 
@@ -85,15 +98,35 @@ export class ReportIssueService {
   async submitIssue(input: SubmitIssueInput): Promise<SubmittedIssue> {
     const issueDetails = validateIssueDetails(input.issueDetails);
     const source = normalizeReportIssueSource(input.source);
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) {
+      logger.info("report-issue.identity.session-unavailable", {
+        source,
+        error: sessionError.message,
+        });
+    }
+
+    const sessionUser = (sessionData.session?.user as SessionUserIdentity | undefined) ?? null;
+    const { reporterUserId, reportAsAnonymous } = resolveReporterIdentity(sessionUser);
+    if (reportAsAnonymous !== input.isAnonymous) {
+      logger.info("report-issue.identity.normalized", {
+        source,
+        inputIsAnonymous: input.isAnonymous,
+        hasInputUserId: Boolean(input.userId),
+        hasSessionUserId: sessionUser !== null,
+        sessionProvider: sessionUser?.app_metadata?.provider ?? null,
+        sessionIsAnonymous: sessionUser?.is_anonymous ?? null,
+      });
+    }
     logger.info("report-issue.submit.start", {
       source,
-      isAnonymous: input.isAnonymous,
-      hasUserId: Boolean(input.userId),
+      isAnonymous: reportAsAnonymous,
+      hasUserId: reporterUserId !== null,
       issueLength: issueDetails.length,
     });
 
     let anonymousDeviceId: string | null = null;
-    if (input.isAnonymous) {
+    if (reportAsAnonymous) {
       try {
         anonymousDeviceId = await getAnonymousDeviceId();
       } catch (error) {
@@ -105,8 +138,8 @@ export class ReportIssueService {
     }
 
     const payload: ReportIssueInsertPayload = {
-      reporter_user_id: input.isAnonymous ? null : input.userId,
-      reporter_is_anonymous: input.isAnonymous,
+      reporter_user_id: reporterUserId,
+      reporter_is_anonymous: reportAsAnonymous,
       anonymous_device_id: anonymousDeviceId,
       source,
       issue_details: issueDetails,
@@ -115,34 +148,27 @@ export class ReportIssueService {
       metadata: input.metadata ?? {},
     };
 
-    const { data, error } = await supabase.from("reported_issues").insert(payload).select("id, created_at").single();
+    const submittedAt = new Date().toISOString();
+    const { error } = await supabase.from("reported_issues").insert(payload);
     if (error) {
-      logger.error("report-issue.submit.failure", error, {
+      logger.info("report-issue.submit.failure", {
         source,
-        isAnonymous: input.isAnonymous,
+        isAnonymous: reportAsAnonymous,
+        error,
       });
       throw new Error("Couldn't submit your issue right now. Please try again.");
     }
 
-    const insertedIssue = toInsertedIssue(data);
-    if (!insertedIssue) {
-      logger.warn("report-issue.submit.invalid-response", {
-        source,
-        hasData: Boolean(data),
-      });
-      throw new Error("Issue was submitted, but the response payload was invalid. Please try again.");
-    }
-
     logger.info("report-issue.submit.success", {
       source,
-      issueId: insertedIssue.id,
-      isAnonymous: input.isAnonymous,
+      submittedAt,
+      isAnonymous: reportAsAnonymous,
       hasMetadata: Boolean(input.metadata && Object.keys(input.metadata).length > 0),
     });
 
     return {
-      issueId: insertedIssue.id,
-      createdAt: insertedIssue.created_at,
+      issueId: null,
+      createdAt: submittedAt,
     };
   }
 }

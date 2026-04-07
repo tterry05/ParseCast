@@ -1,6 +1,9 @@
 jest.mock("@/src/services/supabase", () => ({
   supabase: {
     from: jest.fn(),
+    auth: {
+      getSession: jest.fn(),
+    },
   },
 }));
 
@@ -23,39 +26,45 @@ import { ReportIssueService, normalizeReportIssueSource } from "@/src/services/r
 interface SupabaseMockModule {
   supabase: {
     from: jest.Mock;
+    auth: {
+      getSession: jest.Mock;
+    };
   };
 }
 
 const { supabase: mockSupabase } = jest.requireMock("@/src/services/supabase") as SupabaseMockModule;
+const mockGetSession = mockSupabase.auth.getSession;
 const mockGetAnonymousDeviceId = getAnonymousDeviceId as jest.MockedFunction<typeof getAnonymousDeviceId>;
 
 interface InsertBuilderMocks {
   insert: jest.Mock;
-  select: jest.Mock;
-  single: jest.Mock;
 }
 
-function mockReportedIssueInsert(result: { data: unknown; error: { message: string } | null }): InsertBuilderMocks {
-  const single = jest.fn().mockResolvedValue(result);
-  const select = jest.fn().mockReturnValue({ single });
-  const insert = jest.fn().mockReturnValue({ select });
+function mockReportedIssueInsert(result: { error: { message: string } | null }): InsertBuilderMocks {
+  const insert = jest.fn().mockResolvedValue(result);
   mockSupabase.from.mockReturnValue({ insert });
-  return { insert, select, single };
+  return { insert };
 }
 
 describe("ReportIssueService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockGetAnonymousDeviceId.mockResolvedValue("0f2fef51-8cc7-4c04-8ae9-fda6f1edf4f8");
+    mockGetSession.mockResolvedValue({
+      data: {
+        session: {
+          user: {
+            id: "user-1",
+          },
+        },
+      },
+      error: null,
+    });
   });
 
   it("submits authenticated issue reports with normalized payload", async () => {
     const service = new ReportIssueService();
     const mocks = mockReportedIssueInsert({
-      data: {
-        id: "issue-1",
-        created_at: "2026-04-08T13:30:00.000Z",
-      },
       error: null,
     });
 
@@ -69,10 +78,8 @@ describe("ReportIssueService", () => {
       },
     });
 
-    expect(result).toEqual({
-      issueId: "issue-1",
-      createdAt: "2026-04-08T13:30:00.000Z",
-    });
+    expect(result.issueId).toBeNull();
+    expect(typeof result.createdAt).toBe("string");
     expect(mockSupabase.from).toHaveBeenCalledWith("reported_issues");
     expect(mocks.insert).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -93,9 +100,11 @@ describe("ReportIssueService", () => {
   it("records anonymous report metadata with fallback source normalization", async () => {
     const service = new ReportIssueService();
     const mocks = mockReportedIssueInsert({
+      error: null,
+    });
+    mockGetSession.mockResolvedValue({
       data: {
-        id: "issue-2",
-        created_at: "2026-04-08T13:31:00.000Z",
+        session: null,
       },
       error: null,
     });
@@ -118,6 +127,105 @@ describe("ReportIssueService", () => {
     expect(mockGetAnonymousDeviceId).toHaveBeenCalledTimes(1);
   });
 
+  it("normalizes mismatched identity flags to authenticated payload when a session user exists", async () => {
+    const service = new ReportIssueService();
+    const mocks = mockReportedIssueInsert({
+      error: null,
+    });
+    mockGetSession.mockResolvedValue({
+      data: {
+        session: {
+          user: {
+            id: "user-99",
+          },
+        },
+      },
+      error: null,
+    });
+
+    await service.submitIssue({
+      issueDetails: "Identity flag mismatch should still submit with authenticated identity.",
+      source: "settings",
+      userId: "user-99",
+      isAnonymous: true,
+    });
+
+    expect(mocks.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reporter_user_id: "user-99",
+        reporter_is_anonymous: false,
+        anonymous_device_id: null,
+      })
+    );
+    expect(mockGetAnonymousDeviceId).not.toHaveBeenCalled();
+  });
+
+  it("treats anonymous auth sessions as anonymous issue reporters", async () => {
+    const service = new ReportIssueService();
+    const mocks = mockReportedIssueInsert({
+      error: null,
+    });
+    mockGetSession.mockResolvedValue({
+      data: {
+        session: {
+          user: {
+            id: "anon-session-user",
+            app_metadata: {
+              provider: "anonymous",
+            },
+            is_anonymous: true,
+          },
+        },
+      },
+      error: null,
+    });
+
+    await service.submitIssue({
+      issueDetails: "Anonymous auth session should still submit as anonymous reporter.",
+      source: "settings",
+      userId: "anon-session-user",
+      isAnonymous: false,
+    });
+
+    expect(mocks.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reporter_user_id: null,
+        reporter_is_anonymous: true,
+        anonymous_device_id: "0f2fef51-8cc7-4c04-8ae9-fda6f1edf4f8",
+      })
+    );
+    expect(mockGetAnonymousDeviceId).toHaveBeenCalledTimes(1);
+  });
+
+  it("falls back to anonymous payload when local user id is stale and session is missing", async () => {
+    const service = new ReportIssueService();
+    const mocks = mockReportedIssueInsert({
+      error: null,
+    });
+    mockGetSession.mockResolvedValue({
+      data: {
+        session: null,
+      },
+      error: null,
+    });
+
+    await service.submitIssue({
+      issueDetails: "Session expired but local user id still exists in persisted store state.",
+      source: "settings",
+      userId: "stale-user-id",
+      isAnonymous: false,
+    });
+
+    expect(mocks.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        reporter_user_id: null,
+        reporter_is_anonymous: true,
+        anonymous_device_id: "0f2fef51-8cc7-4c04-8ae9-fda6f1edf4f8",
+      })
+    );
+    expect(mockGetAnonymousDeviceId).toHaveBeenCalledTimes(1);
+  });
+
   it("validates issue length before insert", async () => {
     const service = new ReportIssueService();
 
@@ -135,10 +243,19 @@ describe("ReportIssueService", () => {
   it("returns a friendly message when insert fails", async () => {
     const service = new ReportIssueService();
     mockReportedIssueInsert({
-      data: null,
       error: {
         message: "permission denied",
       },
+    });
+    mockGetSession.mockResolvedValue({
+      data: {
+        session: {
+          user: {
+            id: "user-2",
+          },
+        },
+      },
+      error: null,
     });
 
     await expect(
@@ -149,25 +266,6 @@ describe("ReportIssueService", () => {
         isAnonymous: false,
       })
     ).rejects.toThrow("Couldn't submit your issue right now. Please try again.");
-  });
-
-  it("rejects invalid insert payload responses", async () => {
-    const service = new ReportIssueService();
-    mockReportedIssueInsert({
-      data: {
-        id: 123,
-      },
-      error: null,
-    });
-
-    await expect(
-      service.submitIssue({
-        issueDetails: "Issue report response was malformed after submission.",
-        source: "settings",
-        userId: "user-3",
-        isAnonymous: false,
-      })
-    ).rejects.toThrow("Issue was submitted, but the response payload was invalid. Please try again.");
   });
 });
 
