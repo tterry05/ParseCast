@@ -16,8 +16,8 @@ mobile-mcp-workflow/
 
 1. Read `SKILL.md` first.
 2. Ensure Copilot MCP config contains `mobile-mcp` entry.
-3. Restart Copilot CLI, then confirm device discovery with `mobile_list_available_devices`.
-4. Follow deterministic action loop from `resources/tool-catalog.md`.
+3. Boot or connect the target simulator/emulator/device first, then restart Copilot CLI if needed and confirm discovery with `mobile_list_available_devices`.
+4. Follow the deterministic action loop from `resources/tool-catalog.md`.
 5. Use `resources/threadcast-smoke-prompts.md` when running app smoke checks.
 
 ## Scope

@@ -6,7 +6,7 @@
 - Epic: UATTesting
 - Priority: 6
 - Story Type: Feature
-- Status: Pending
+- Status: Done
 - Depends On: UAT-05
 
 ## User Story

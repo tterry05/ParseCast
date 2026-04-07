@@ -203,7 +203,7 @@ async function createIdempotencyMarker(params: {
   const nowIso = new Date().toISOString();
 
   const { data, error } = await params.serviceClient
-    .from("remote_config")
+    .from("edge_idempotency_markers")
     .upsert(
       {
         key: markerId,
@@ -214,10 +214,6 @@ async function createIdempotencyMarker(params: {
           requestId: params.requestId,
           processedAt: nowIso,
         },
-        is_public: false,
-        description: "RevenueCat webhook idempotency marker",
-        version: 1,
-        effective_at: nowIso,
       },
       {
         onConflict: "key",
@@ -256,7 +252,7 @@ async function deleteIdempotencyMarker(params: {
 }): Promise<string | null> {
   const markerId = `revenuecat-webhook:${params.eventId}`;
   const { error } = await params.serviceClient
-    .from("remote_config")
+    .from("edge_idempotency_markers")
     .delete()
     .eq("key", markerId);
   return error?.message ?? null;

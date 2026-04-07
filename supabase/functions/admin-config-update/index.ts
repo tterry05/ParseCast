@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-import { clearConfigCache } from "../_shared/config.ts";
+import { clearConfigCache, saveConfigPatch, type AppControlConfigPatch } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
@@ -11,23 +11,41 @@ interface ConfigUpdateRequest {
   value: unknown;
 }
 
+type ConfigUpdateKey = "hard_daily_limit" | "cache_precedence_mode" | "gemini_text_model" | "gemini_tts_model";
+
+const SUPPORTED_CONFIG_KEYS = new Set<ConfigUpdateKey>([
+  "hard_daily_limit",
+  "cache_precedence_mode",
+  "gemini_text_model",
+  "gemini_tts_model",
+]);
+
+function isSupportedConfigKey(key: string): key is ConfigUpdateKey {
+  return SUPPORTED_CONFIG_KEYS.has(key as ConfigUpdateKey);
+}
+
 function validateConfigInput(payload: ConfigUpdateRequest): string | null {
   if (!payload.key || payload.key.trim().length === 0) {
     return "key is required";
+  }
+
+  const key = payload.key.trim();
+  if (!isSupportedConfigKey(key)) {
+    return "key is not supported";
   }
 
   if (payload.value === undefined) {
     return "value is required";
   }
 
-  if (payload.key === "hard_daily_limit") {
+  if (key === "hard_daily_limit") {
     const value = Number(payload.value);
     if (!Number.isInteger(value) || value <= 0) {
       return "hard_daily_limit must be a positive integer";
     }
   }
 
-  if (payload.key === "cache_precedence_mode") {
+  if (key === "cache_precedence_mode") {
     const allowed = [
       "return_cached_any_voice",
       "match_requested_voice",
@@ -38,13 +56,13 @@ function validateConfigInput(payload: ConfigUpdateRequest): string | null {
     }
   }
 
-  if (payload.key === "gemini_text_model") {
+  if (key === "gemini_text_model") {
     if (typeof payload.value !== "string" || !ALLOWED_GEMINI_TEXT_MODELS.has(payload.value)) {
       return "gemini_text_model is invalid";
     }
   }
 
-  if (payload.key === "gemini_tts_model") {
+  if (key === "gemini_tts_model") {
     if (typeof payload.value !== "string" || !ALLOWED_GEMINI_TTS_MODELS.has(payload.value)) {
       return "gemini_tts_model is invalid";
     }
@@ -89,35 +107,23 @@ serveWithSentry("admin-config-update", async (request) => {
     }, request);
   }
 
-  const key = payload.key.trim();
-  const { data: current } = await context.serviceClient
-    .from("remote_config")
-    .select("version")
-    .eq("key", key)
-    .limit(1)
-    .maybeSingle<{ version: number }>();
+  const key = payload.key.trim() as ConfigUpdateKey;
+  const patch: AppControlConfigPatch =
+    key === "hard_daily_limit"
+      ? { hard_daily_limit: Number(payload.value) }
+      : key === "cache_precedence_mode"
+        ? { cache_precedence_mode: payload.value as AppControlConfigPatch["cache_precedence_mode"] }
+        : key === "gemini_text_model"
+          ? { gemini_text_model: payload.value as string }
+          : { gemini_tts_model: payload.value as string };
 
-  const nextVersion = (current?.version ?? 0) + 1;
-
-  const { error } = await context.serviceClient.from("remote_config").upsert(
-    {
-      key,
-      value: payload.value,
-      changed_by: context.userId,
-      version: nextVersion,
-      effective_at: new Date().toISOString(),
-    },
-    {
-      onConflict: "key",
-    }
-  );
-
-  if (error) {
+  const saveResult = await saveConfigPatch(context.serviceClient, context.userId, patch);
+  if (saveResult.error) {
     return problem({
       type: "urn:parsecast:problems:config-update-failed",
       title: "Config update failed",
       status: 500,
-      detail: error.message,
+      detail: saveResult.error,
       instance: `urn:parsecast:req:${requestId}`,
     }, request);
   }
@@ -127,7 +133,7 @@ serveWithSentry("admin-config-update", async (request) => {
     action: "admin-config-update",
     target: key,
     details: {
-      version: nextVersion,
+      version: saveResult.version,
     },
   });
 
@@ -137,7 +143,7 @@ serveWithSentry("admin-config-update", async (request) => {
     {
       success: true,
       action: "admin-config-update",
-      updatedAt: new Date().toISOString(),
+      updatedAt: saveResult.updatedAt,
     },
     200,
     {

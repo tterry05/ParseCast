@@ -31,7 +31,7 @@ jest.mock("@/src/features/downloads", () => ({
 }));
 
 jest.mock("@/src/features/hot-stories", () => ({
-  filterHotStoryCards: (cards: readonly unknown[]) => [...cards],
+  ...jest.requireActual("@/src/features/hot-stories"),
   useHotStoriesFeed: jest.fn(),
 }));
 

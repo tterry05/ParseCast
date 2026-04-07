@@ -86,7 +86,7 @@ describe("ReportIssueModalScreen", () => {
     mockLocalSearchSource = "settings";
     mockUserStore();
     reportIssueService.submitIssue.mockResolvedValue({
-      issueId: "30fbde0f-c5aa-4ce6-839d-10f3f0a32f5f",
+      issueId: null,
       createdAt: "2026-04-08T13:41:00.000Z",
     });
   });

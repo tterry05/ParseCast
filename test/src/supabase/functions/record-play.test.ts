@@ -66,11 +66,11 @@ function createQueryBuilder<Row>(result: QueryResult<Row>): QueryBuilder<Row> {
 function createServiceClient(results: {
   episodeSelect?: QueryResult<EpisodePlayCountRow>;
   episodeUpdate?: QueryResult<EpisodePlayCountRow>;
-  remoteConfigMarker?: QueryResult<{ key: string }>;
+  idempotencyMarker?: QueryResult<{ key: string }>;
 } = {}): ServiceClientMock {
   const episodeSelectBuilder = createQueryBuilder(results.episodeSelect ?? { data: null, error: null });
   const episodeUpdateBuilder = createQueryBuilder(results.episodeUpdate ?? { data: null, error: null });
-  const remoteConfigBuilder = createQueryBuilder(results.remoteConfigMarker ?? { data: { key: "marker" }, error: null });
+  const idempotencyMarkerBuilder = createQueryBuilder(results.idempotencyMarker ?? { data: { key: "marker" }, error: null });
 
   const episodesTable: TableMock<unknown> = {
     select: createMockFunction<(columns: string) => QueryBuilder<unknown>>().mockReturnValue(
@@ -88,25 +88,25 @@ function createServiceClient(results: {
     delete: createMockFunction<() => QueryBuilder<unknown>>().mockReturnValue(episodeSelectBuilder as QueryBuilder<unknown>),
   };
 
-  const remoteConfigTable: TableMock<unknown> = {
+  const idempotencyMarkerTable: TableMock<unknown> = {
     select: createMockFunction<(columns: string) => QueryBuilder<unknown>>().mockReturnValue(
-      remoteConfigBuilder as QueryBuilder<unknown>
+      idempotencyMarkerBuilder as QueryBuilder<unknown>
     ),
     upsert: createMockFunction<
       (payload: Record<string, unknown>, options?: Record<string, unknown>) => QueryBuilder<unknown>
-    >().mockReturnValue(remoteConfigBuilder as QueryBuilder<unknown>),
+    >().mockReturnValue(idempotencyMarkerBuilder as QueryBuilder<unknown>),
     update: createMockFunction<(payload: Record<string, unknown>) => QueryBuilder<unknown>>().mockReturnValue(
-      remoteConfigBuilder as QueryBuilder<unknown>
+      idempotencyMarkerBuilder as QueryBuilder<unknown>
     ),
     insert: createMockFunction<(payload: Record<string, unknown>) => QueryBuilder<unknown>>().mockReturnValue(
-      remoteConfigBuilder as QueryBuilder<unknown>
+      idempotencyMarkerBuilder as QueryBuilder<unknown>
     ),
-    delete: createMockFunction<() => QueryBuilder<unknown>>().mockReturnValue(remoteConfigBuilder as QueryBuilder<unknown>),
+    delete: createMockFunction<() => QueryBuilder<unknown>>().mockReturnValue(idempotencyMarkerBuilder as QueryBuilder<unknown>),
   };
 
   return {
     from: createMockFunction<(table: string) => TableMock<unknown>>().mockImplementation((table: string) =>
-      table === "remote_config" ? remoteConfigTable : episodesTable
+      table === "edge_idempotency_markers" ? idempotencyMarkerTable : episodesTable
     ),
   };
 }
@@ -321,7 +321,7 @@ describe("supabase/functions/record-play", () => {
     const episodeId = "11111111-1111-4111-8111-111111111111";
     const serviceClient = createServiceClient({
       episodeSelect: { data: { id: episodeId, play_count: 10 }, error: null },
-      remoteConfigMarker: { data: null, error: null },
+      idempotencyMarker: { data: null, error: null },
     });
 
     mockRequireAuthContext.mockResolvedValueOnce({

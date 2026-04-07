@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-import { clearConfigCache } from "../_shared/config.ts";
+import { clearConfigCache, saveConfigPatch } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
@@ -54,65 +54,44 @@ serveWithSentry("admin-voice-policy-update", async (request) => {
     }, request);
   }
 
-  const updates: Array<{ key: string; value: unknown }> = [
-    { key: "cache_precedence_mode", value: payload.mode },
-  ];
-
-  if (typeof payload.voiceGenerationAllowedOnCacheHit === "boolean") {
-    updates.push({
-      key: "voice_generation_allowed_on_cache_hit",
-      value: payload.voiceGenerationAllowedOnCacheHit,
-    });
-  }
-  if (typeof payload.voiceGenerationProOnly === "boolean") {
-    updates.push({
-      key: "voice_generation_pro_only",
-      value: payload.voiceGenerationProOnly,
-    });
-  }
-  if (typeof payload.maxVoiceVariantsPerStory === "number") {
-    updates.push({
-      key: "max_voice_variants_per_story",
-      value: payload.maxVoiceVariantsPerStory,
-    });
-  }
-  if (typeof payload.defaultVoiceId === "string" && payload.defaultVoiceId.trim().length > 0) {
-    updates.push({
-      key: "default_voice_id",
-      value: payload.defaultVoiceId.trim(),
-    });
+  if (
+    payload.maxVoiceVariantsPerStory !== undefined &&
+    (!Number.isInteger(payload.maxVoiceVariantsPerStory) || payload.maxVoiceVariantsPerStory <= 0)
+  ) {
+    return problem({
+      type: "urn:parsecast:problems:config-validation-failed",
+      title: "Voice policy validation failed",
+      status: 400,
+      detail: "maxVoiceVariantsPerStory must be a positive integer when provided.",
+      instance: `urn:parsecast:req:${requestId}`,
+    }, request);
   }
 
-  for (const update of updates) {
-    const { data: current } = await context.serviceClient
-      .from("remote_config")
-      .select("version")
-      .eq("key", update.key)
-      .limit(1)
-      .maybeSingle<{ version: number }>();
+  const patch = {
+    cache_precedence_mode: payload.mode,
+    ...(typeof payload.voiceGenerationAllowedOnCacheHit === "boolean"
+      ? { voice_generation_allowed_on_cache_hit: payload.voiceGenerationAllowedOnCacheHit }
+      : {}),
+    ...(typeof payload.voiceGenerationProOnly === "boolean"
+      ? { voice_generation_pro_only: payload.voiceGenerationProOnly }
+      : {}),
+    ...(typeof payload.maxVoiceVariantsPerStory === "number"
+      ? { max_voice_variants_per_story: payload.maxVoiceVariantsPerStory }
+      : {}),
+    ...(typeof payload.defaultVoiceId === "string" && payload.defaultVoiceId.trim().length > 0
+      ? { default_voice_id: payload.defaultVoiceId.trim() }
+      : {}),
+  };
 
-    const { error } = await context.serviceClient.from("remote_config").upsert(
-      {
-        key: update.key,
-        value: update.value,
-        changed_by: context.userId,
-        version: (current?.version ?? 0) + 1,
-        effective_at: new Date().toISOString(),
-      },
-      {
-        onConflict: "key",
-      }
-    );
-
-    if (error) {
-      return problem({
-        type: "urn:parsecast:problems:config-update-failed",
-        title: "Voice policy update failed",
-        status: 500,
-        detail: error.message,
-        instance: `urn:parsecast:req:${requestId}`,
-      }, request);
-    }
+  const saveResult = await saveConfigPatch(context.serviceClient, context.userId, patch);
+  if (saveResult.error) {
+    return problem({
+      type: "urn:parsecast:problems:config-update-failed",
+      title: "Voice policy update failed",
+      status: 500,
+      detail: saveResult.error,
+      instance: `urn:parsecast:req:${requestId}`,
+    }, request);
   }
 
   await context.serviceClient.from("admin_audit_log").insert({
@@ -128,7 +107,7 @@ serveWithSentry("admin-voice-policy-update", async (request) => {
     {
       success: true,
       action: "admin-voice-policy-update",
-      updatedAt: new Date().toISOString(),
+      updatedAt: saveResult.updatedAt,
     },
     200,
     {

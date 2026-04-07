@@ -1,19 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
+import { buildConfigEntries, readConfigSnapshot } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
-
-interface RemoteConfigRow {
-  key: string;
-  value: unknown;
-  description: string | null;
-  is_public: boolean;
-  version: number;
-  updated_at: string;
-  effective_at: string;
-  changed_by: string | null;
-}
 
 interface AdminAuditLogRow {
   id: string;
@@ -56,12 +46,8 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
     return context;
   }
 
-  const [remoteConfigResult, auditLogResult, ownerRoleResult] = await Promise.all([
-    context.serviceClient
-      .from("remote_config")
-      .select("key, value, description, is_public, version, updated_at, effective_at, changed_by")
-      .order("key", { ascending: true })
-      .returns<Array<RemoteConfigRow>>(),
+  const [configSnapshot, auditLogResult, ownerRoleResult] = await Promise.all([
+    readConfigSnapshot(context.serviceClient),
     context.serviceClient
       .from("admin_audit_log")
       .select("id, actor_user_id, action, target, details, created_at")
@@ -71,12 +57,12 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
     context.authClient.rpc("is_owner_user").returns<boolean>(),
   ]);
 
-  if (remoteConfigResult.error) {
+  if (configSnapshot.error) {
     return problem({
       type: "urn:parsecast:problems:admin-dashboard-snapshot-failed",
       title: "Admin dashboard snapshot failed",
       status: 500,
-      detail: `Could not load remote config: ${remoteConfigResult.error.message}`,
+      detail: `Could not load app config: ${configSnapshot.error}`,
       instance: `urn:parsecast:req:${requestId}`,
     }, request);
   }
@@ -123,10 +109,23 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
     lockdown = lockdownResult.data ?? null;
   }
 
+  const remoteConfig = configSnapshot.row
+    ? buildConfigEntries(configSnapshot.row).map((entry) => ({
+        key: entry.key,
+        value: entry.value,
+        description: null,
+        is_public: false,
+        version: configSnapshot.row.version,
+        updated_at: configSnapshot.row.updated_at,
+        effective_at: configSnapshot.row.updated_at,
+        changed_by: configSnapshot.row.updated_by,
+      }))
+    : [];
+
   return json(
     {
       fetchedAt: new Date().toISOString(),
-      remoteConfig: remoteConfigResult.data ?? [],
+      remoteConfig,
       auditLog: auditLogResult.data ?? [],
       lockdown,
     },

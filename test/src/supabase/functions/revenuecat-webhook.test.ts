@@ -51,7 +51,7 @@ function createQueryBuilder<Row>(result: QueryResult<Row>): QueryBuilder<Row> {
 }
 
 function createServiceClient(results: {
-  remoteConfigUpsert?: QueryResult<{ key: string }>;
+  idempotencyMarkerUpsert?: QueryResult<{ key: string }>;
   profileSelect?: QueryResult<{ id: string }>;
   profileUpdate?: QueryResult<{ id: string }>;
   profileInsert?: QueryResult<any>;
@@ -64,8 +64,8 @@ function createServiceClient(results: {
 
   return {
     from: jest.fn((table: string) => {
-      if (table === "remote_config" && results.remoteConfigUpsert) {
-        const builder = createQueryBuilder(results.remoteConfigUpsert);
+      if (table === "edge_idempotency_markers" && results.idempotencyMarkerUpsert) {
+        const builder = createQueryBuilder(results.idempotencyMarkerUpsert);
         return builder;
       }
       if (table === "profiles") {
@@ -406,7 +406,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
       const eventId = "evt_789";
 
       const serviceClient = createServiceClient({
-        remoteConfigUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
+        idempotencyMarkerUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
         profileSelect: { data: { id: userId }, error: null },
         userQuotaSelect: { data: { user_id: userId, credit_balance: 10, subscription_credits: 0 }, error: null },
         userQuotaUpdate: { data: { user_id: userId }, error: null },
@@ -446,7 +446,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
       expect(readSupabaseEnvMock).toHaveBeenCalledWith(expect.any(String), expect.any(Request));
       expect(createClientMock).toHaveBeenCalledWith("https://test.supabase.co", "test-service-key");
 
-      expect(serviceClient.from).toHaveBeenCalledWith("remote_config");
+      expect(serviceClient.from).toHaveBeenCalledWith("edge_idempotency_markers");
       expect(serviceClient.from).toHaveBeenCalledWith("profiles");
       expect(serviceClient.from).toHaveBeenCalledWith("user_quotas");
       expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
@@ -461,7 +461,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
       const eventId = "evt_sub_123";
 
       const serviceClient = createServiceClient({
-        remoteConfigUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
+        idempotencyMarkerUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
         profileSelect: { data: { id: userId }, error: null },
         profileUpdate: { data: { id: userId }, error: null },
         userQuotaSelect: { data: { user_id: userId, credit_balance: 0, subscription_credits: 0 }, error: null },
@@ -500,7 +500,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
         app_user_id: userId,
       });
 
-      expect(serviceClient.from).toHaveBeenCalledWith("remote_config");
+      expect(serviceClient.from).toHaveBeenCalledWith("edge_idempotency_markers");
       expect(serviceClient.from).toHaveBeenCalledWith("profiles");
       expect(serviceClient.from).toHaveBeenCalledWith("user_quotas");
       expect(serviceClient.profileUpdatePayloads).toContainEqual(
@@ -520,7 +520,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
       const eventId = "evt_sub_monthly_fallback";
 
       const serviceClient = createServiceClient({
-        remoteConfigUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
+        idempotencyMarkerUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
         profileSelect: { data: { id: userId }, error: null },
         profileUpdate: { data: { id: userId }, error: null },
         userQuotaSelect: { data: { user_id: userId, credit_balance: 0, subscription_credits: 0 }, error: null },
@@ -577,7 +577,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
       const eventId = "evt_duplicate";
 
       const serviceClient = createServiceClient({
-        remoteConfigUpsert: { data: null, error: null },
+        idempotencyMarkerUpsert: { data: null, error: null },
       });
 
       const { handler, readSupabaseEnvMock, createClientMock } = await loadWebhookHandler();

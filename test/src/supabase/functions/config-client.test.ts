@@ -3,11 +3,13 @@ import { jest } from "@jest/globals";
 
 type ConfigClientHandler = (request: Request) => Promise<Response> | Response;
 
-interface RemoteConfigRow {
-  key: string;
-  value: unknown;
+interface AppControlConfigRow {
+  id: number;
   version: number;
   updated_at: string;
+  updated_by: string | null;
+  hard_daily_limit?: number;
+  cache_precedence_mode?: string;
 }
 
 interface QueryError {
@@ -15,20 +17,19 @@ interface QueryError {
 }
 
 interface QueryResult<Row> {
-  data: Row[] | null;
+  data: Row | null;
   error: QueryError | null;
 }
 
 interface QueryBuilder<Row> {
   select: jest.MockedFunction<(columns: string) => QueryBuilder<Row>>;
-  eq: jest.MockedFunction<(column: string, value: boolean) => QueryBuilder<Row>>;
-  order: jest.MockedFunction<
-    (column: string, options: { ascending: boolean }) => Promise<QueryResult<Row>>
-  >;
+  eq: jest.MockedFunction<(column: string, value: number) => QueryBuilder<Row>>;
+  limit: jest.MockedFunction<(count: number) => QueryBuilder<Row>>;
+  maybeSingle: jest.MockedFunction<() => Promise<QueryResult<Row>>>;
 }
 
 interface ServiceClientMock {
-  from: jest.MockedFunction<(table: "remote_config") => QueryBuilder<RemoteConfigRow>>;
+  from: jest.MockedFunction<(table: "app_control_config") => QueryBuilder<AppControlConfigRow>>;
 }
 
 interface AuthContextMock {
@@ -43,7 +44,7 @@ interface LoadedHandler {
 interface ServiceClientSetup {
   serviceClient: ServiceClientMock;
   fromMock: ServiceClientMock["from"];
-  configQuery: QueryBuilder<RemoteConfigRow>;
+  configQuery: QueryBuilder<AppControlConfigRow>;
 }
 
 const originalDeno = (globalThis as { Deno?: unknown }).Deno;
@@ -53,14 +54,15 @@ function createQueryBuilder<Row>(result: QueryResult<Row>): QueryBuilder<Row> {
 
   builder.select = jest.fn(() => builder);
   builder.eq = jest.fn(() => builder);
-  builder.order = jest.fn(async () => result);
+  builder.limit = jest.fn(() => builder);
+  builder.maybeSingle = jest.fn(async () => result);
 
   return builder;
 }
 
-function createServiceClient(configResult: QueryResult<RemoteConfigRow>): ServiceClientSetup {
+function createServiceClient(configResult: QueryResult<AppControlConfigRow>): ServiceClientSetup {
   const configQuery = createQueryBuilder(configResult);
-  const fromMock = jest.fn((_table: "remote_config") => configQuery) as ServiceClientMock["from"];
+  const fromMock = jest.fn((_table: "app_control_config") => configQuery) as ServiceClientMock["from"];
 
   return {
     serviceClient: {
@@ -139,7 +141,7 @@ describe("supabase/functions/config-client", () => {
   });
 
   it("returns 405 problem response for unsupported methods", async () => {
-    const serviceSetup = createServiceClient({ data: [], error: null });
+    const serviceSetup = createServiceClient({ data: null, error: null });
     const { handler, requireAuthContextMock } = await loadConfigClientHandler({
       serviceClient: serviceSetup.serviceClient,
     });
@@ -192,11 +194,11 @@ describe("supabase/functions/config-client", () => {
     expect(requireAuthContextMock).toHaveBeenCalledTimes(1);
   });
 
-  it("returns 500 problem details when remote_config query fails", async () => {
+  it("returns 500 problem details when config query fails", async () => {
     const serviceSetup = createServiceClient({
       data: null,
       error: {
-        message: "remote_config exploded",
+        message: "app_control_config exploded",
       },
     });
     const { handler } = await loadConfigClientHandler({
@@ -213,34 +215,28 @@ describe("supabase/functions/config-client", () => {
         type: "urn:parsecast:problems:config-query-failed",
         title: "Config query failed",
         status: 500,
-        detail: "remote_config exploded",
+        detail: "app_control_config exploded",
         instance: expect.stringMatching(/^urn:parsecast:req:/),
       })
     );
-    expect(serviceSetup.fromMock).toHaveBeenNthCalledWith(1, "remote_config");
+    expect(serviceSetup.fromMock).toHaveBeenNthCalledWith(1, "app_control_config");
   });
 
-  it("returns remote_config, computes max version, and returns request metadata", async () => {
+  it("returns config entries and request metadata", async () => {
     jest.useFakeTimers().setSystemTime(new Date("2026-02-03T04:05:06.000Z"));
     const randomUuidSpy = jest
       .spyOn(globalThis.crypto, "randomUUID")
       .mockReturnValue("123e4567-e89b-12d3-a456-426614174000");
 
     const serviceSetup = createServiceClient({
-      data: [
-        {
-          key: "hard_daily_limit",
-          value: 25,
-          version: 2,
-          updated_at: "2026-02-01T00:00:00.000Z",
-        },
-        {
-          key: "cache_precedence_mode",
-          value: "return_cached_any_voice",
-          version: 9,
-          updated_at: "2026-02-02T00:00:00.000Z",
-        },
-      ],
+      data: {
+        id: 1,
+        version: 9,
+        updated_at: "2026-02-02T00:00:00.000Z",
+        updated_by: "admin-1",
+        hard_daily_limit: 25,
+        cache_precedence_mode: "return_cached_any_voice",
+      },
       error: null,
     });
     const { handler } = await loadConfigClientHandler({
@@ -259,29 +255,29 @@ describe("supabase/functions/config-client", () => {
       fetchedAt: "2026-02-03T04:05:06.000Z",
       config: [
         {
-          key: "hard_daily_limit",
-          value: 25,
-        },
-        {
           key: "cache_precedence_mode",
           value: "return_cached_any_voice",
+        },
+        {
+          key: "hard_daily_limit",
+          value: 25,
         },
       ],
     });
 
-    expect(serviceSetup.configQuery.select).toHaveBeenCalledWith("key, value, version, updated_at");
-    expect(serviceSetup.configQuery.eq).toHaveBeenCalledWith("is_public", true);
-    expect(serviceSetup.configQuery.order).toHaveBeenCalledWith("key", { ascending: true });
+    expect(serviceSetup.configQuery.select).toHaveBeenCalledWith("*");
+    expect(serviceSetup.configQuery.eq).toHaveBeenCalledWith("id", 1);
+    expect(serviceSetup.configQuery.limit).toHaveBeenCalledWith(1);
   });
 
-  it("uses a v1 baseline version when no remote_config rows exist", async () => {
+  it("uses a v1 baseline version when no config row exists", async () => {
     jest.useFakeTimers().setSystemTime(new Date("2026-02-03T04:05:06.000Z"));
     jest
       .spyOn(globalThis.crypto, "randomUUID")
       .mockReturnValue("123e4567-e89b-12d3-a456-426614174001");
 
     const serviceSetup = createServiceClient({
-      data: [],
+      data: null,
       error: null,
     });
     const { handler } = await loadConfigClientHandler({

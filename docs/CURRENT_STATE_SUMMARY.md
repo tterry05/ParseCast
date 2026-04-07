@@ -42,7 +42,8 @@ Current backend state is centered on:
 - `generation_events`
 - `generation_character_quota_ledger`
 - `rewarded_ad_grants`
-- `remote_config`
+- `app_control_config`
+- `edge_idempotency_markers`
 - `story_intake_requests`
 - admin allowlist/lockdown/audit tables
 - `device_trials`

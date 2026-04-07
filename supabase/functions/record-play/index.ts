@@ -155,7 +155,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     }
 
     const { error: releaseError } = await authContext.serviceClient
-      .from("remote_config")
+      .from("edge_idempotency_markers")
       .delete()
       .eq("key", idempotencyMarkerKey);
 
@@ -225,7 +225,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   if (clientRequestId && idempotencyMarkerKey) {
     const nowIso = new Date().toISOString();
     const { data, error: idempotencyAcquireError } = await authContext.serviceClient
-      .from("remote_config")
+      .from("edge_idempotency_markers")
       .upsert(
         {
           key: idempotencyMarkerKey,
@@ -235,10 +235,6 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
             requestId: clientRequestId,
             recordedAt: nowIso,
           },
-          is_public: false,
-          description: "record-play idempotency marker",
-          version: 1,
-          effective_at: nowIso,
         },
         {
           onConflict: "key",

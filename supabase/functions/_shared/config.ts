@@ -1,50 +1,179 @@
 import type { SupabaseClient } from "https://esm.sh/@supabase/supabase-js@2.57.4";
 
-export interface RemoteConfigEntry {
-  key: string;
-  value: unknown;
-  is_public: boolean;
+export type CachePrecedenceMode =
+  | "return_cached_any_voice"
+  | "match_requested_voice"
+  | "prefer_requested_voice_with_budget_guard";
+export type StorageTier = "hot" | "warm" | "archive";
+export type BannerType = "info" | "warning" | "error";
+export type PrerollProvider = "admob_test" | "house";
+
+export interface AppControlConfigRow {
+  id: number;
   version: number;
-  effective_at: string;
+  updated_at: string;
+  updated_by: string | null;
+  hot_stories_enabled: boolean;
+  account_tab_enabled: boolean;
+  session_diagnostics_enabled: boolean;
+  requested_voice_variant_generation_enabled: boolean;
+  storage_probe_enabled: boolean;
+  default_voice_id: string;
+  banner_message: string | null;
+  banner_type: BannerType | null;
+  read_only_mode_enabled: boolean;
+  ads_enabled: boolean;
+  cache_precedence_mode: CachePrecedenceMode;
+  voice_generation_allowed_on_cache_hit: boolean;
+  voice_generation_pro_only: boolean;
+  max_voice_variants_per_story: number;
+  nsfw_allowed: boolean;
+  gemini_text_model: string;
+  gemini_tts_model: string;
+  storage_generation_tier: StorageTier;
+  storage_tier_hot_bucket: string;
+  storage_tier_warm_bucket: string;
+  storage_tier_archive_bucket: string;
+  storage_probe_timeout_ms: number;
+  free_post_char_cap: number;
+  pro_post_char_cap: number;
+  premium_voice_allowlist: unknown;
+  hard_daily_limit: number;
+  count_cache_hit_as_usage: boolean;
+  admin_rate_limit_exempt: boolean;
+  minimum_text_length: number;
+  ad_reward_char_increment: number;
+  preroll_enabled: boolean;
+  preroll_frequency: number;
+  preroll_cooldown_seconds: number;
+  preroll_daily_cap: number;
+  preroll_timeout_ms: number;
+  preroll_house_ad_creative: unknown;
+  preroll_house_ad_audio_url: string | null;
+  preroll_house_ad_id: string;
+  preroll_house_ad_audio_mime_type: string;
+  preroll_house_ad_duration_seconds: number;
+  preroll_house_ad_provider: PrerollProvider;
 }
 
-const configCache = new Map<string, { expiresAt: number; value: unknown }>();
+export type AppControlConfigKey = Exclude<
+  keyof AppControlConfigRow,
+  "id" | "version" | "updated_at" | "updated_by"
+>;
+
+export type AppControlConfigPatch = Partial<Omit<AppControlConfigRow, "id" | "version" | "updated_at" | "updated_by">>;
+
+export interface ConfigEntry {
+  key: string;
+  value: unknown;
+}
+
+export interface ConfigSnapshot {
+  row: AppControlConfigRow | null;
+  error: string | null;
+}
+
+interface CachedConfigSnapshot {
+  expiresAt: number;
+  row: AppControlConfigRow | null;
+  error: string | null;
+}
+
+const APP_CONTROL_CONFIG_TABLE = "app_control_config";
+const APP_CONTROL_CONFIG_ROW_ID = 1;
 const CACHE_TTL_MS = 30_000;
+const CONFIG_METADATA_KEYS = new Set<string>(["id", "version", "updated_at", "updated_by"]);
 
-async function readConfigRow(serviceClient: SupabaseClient, key: string): Promise<RemoteConfigEntry | null> {
-  const { data, error } = await serviceClient
-    .from("remote_config")
-    .select("key, value, is_public, version, effective_at")
-    .eq("key", key)
-    .limit(1)
-    .maybeSingle<RemoteConfigEntry>();
+let configSnapshotCache: CachedConfigSnapshot | null = null;
 
-  if (error || !data) {
-    return null;
+async function loadConfigSnapshot(serviceClient: SupabaseClient): Promise<ConfigSnapshot> {
+  const cached = configSnapshotCache;
+  if (cached && cached.expiresAt > Date.now()) {
+    return {
+      row: cached.row,
+      error: cached.error,
+    };
   }
 
-  return data;
+  const { data, error } = await serviceClient
+    .from(APP_CONTROL_CONFIG_TABLE)
+    .select("*")
+    .eq("id", APP_CONTROL_CONFIG_ROW_ID)
+    .limit(1)
+    .maybeSingle<AppControlConfigRow>();
+
+  const nextSnapshot: ConfigSnapshot = {
+    row: error || !data ? null : data,
+    error: error?.message ?? null,
+  };
+
+  configSnapshotCache = {
+    expiresAt: Date.now() + CACHE_TTL_MS,
+    row: nextSnapshot.row,
+    error: nextSnapshot.error,
+  };
+
+  return nextSnapshot;
+}
+
+export async function readConfigSnapshot(serviceClient: SupabaseClient): Promise<ConfigSnapshot> {
+  return loadConfigSnapshot(serviceClient);
 }
 
 export async function getConfigValue<TValue>(
   serviceClient: SupabaseClient,
-  key: string,
+  key: AppControlConfigKey,
   fallback: TValue
 ): Promise<TValue> {
-  const cached = configCache.get(key);
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.value as TValue;
+  const snapshot = await loadConfigSnapshot(serviceClient);
+  if (!snapshot.row) {
+    return fallback;
   }
 
-  const row = await readConfigRow(serviceClient, key);
-  const nextValue = (row?.value as TValue | undefined) ?? fallback;
-  configCache.set(key, {
-    value: nextValue,
-    expiresAt: Date.now() + CACHE_TTL_MS,
-  });
-  return nextValue;
+  const value = snapshot.row[key];
+  return (value ?? fallback) as TValue;
+}
+
+export function buildConfigEntries(row: AppControlConfigRow): ConfigEntry[] {
+  return Object.entries(row)
+    .filter(([key, value]) => !CONFIG_METADATA_KEYS.has(key) && value !== undefined)
+    .map(([key, value]) => ({ key, value }))
+    .sort((left, right) => left.key.localeCompare(right.key));
+}
+
+export async function saveConfigPatch(
+  serviceClient: SupabaseClient,
+  changedBy: string,
+  patch: AppControlConfigPatch
+): Promise<{ version: number; updatedAt: string; error: string | null }> {
+  const { data: current } = await serviceClient
+    .from(APP_CONTROL_CONFIG_TABLE)
+    .select("version")
+    .eq("id", APP_CONTROL_CONFIG_ROW_ID)
+    .limit(1)
+    .maybeSingle<{ version: number }>();
+
+  const version = (current?.version ?? 0) + 1;
+  const updatedAt = new Date().toISOString();
+  const { error } = await serviceClient.from(APP_CONTROL_CONFIG_TABLE).upsert(
+    {
+      id: APP_CONTROL_CONFIG_ROW_ID,
+      version,
+      updated_by: changedBy,
+      ...patch,
+    },
+    {
+      onConflict: "id",
+    }
+  );
+
+  return {
+    version,
+    updatedAt,
+    error: error?.message ?? null,
+  };
 }
 
 export function clearConfigCache(): void {
-  configCache.clear();
+  configSnapshotCache = null;
 }

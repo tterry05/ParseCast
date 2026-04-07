@@ -1,15 +1,9 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
 import { requireAuthContext } from "../_shared/auth.ts";
+import { buildConfigEntries, readConfigSnapshot } from "../_shared/config.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
-
-interface RemoteConfigRow {
-  key: string;
-  value: unknown;
-  version: number;
-  updated_at: string;
-}
 
 initSentry();
 
@@ -35,33 +29,22 @@ serveWithSentry("config-client", async (request) => {
     return authContext;
   }
 
-  const configResult = await authContext.serviceClient
-    .from("remote_config")
-    .select("key, value, version, updated_at")
-    .eq("is_public", true)
-    .order("key", { ascending: true });
-
-  if (configResult.error) {
+  const configSnapshot = await readConfigSnapshot(authContext.serviceClient);
+  if (configSnapshot.error) {
     return problem({
       type: "urn:parsecast:problems:config-query-failed",
       title: "Config query failed",
       status: 500,
-      detail: configResult.error.message,
+      detail: configSnapshot.error,
       instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
-  const configRows = (configResult.data ?? []) as RemoteConfigRow[];
-  const mergedConfig = configRows.map((row) => ({
-    key: row.key,
-    value: row.value,
-  }));
-
-  const maxVersion = configRows.reduce((max, row) => (row.version > max ? row.version : max), 1);
+  const mergedConfig = configSnapshot.row ? buildConfigEntries(configSnapshot.row) : [];
 
   return json(
     {
-      version: `v${maxVersion}`,
+      version: `v${configSnapshot.row?.version ?? 1}`,
       fetchedAt: new Date().toISOString(),
       config: mergedConfig,
     },

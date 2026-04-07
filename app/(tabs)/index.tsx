@@ -6,46 +6,78 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useDownloads } from "@/src/features/downloads";
-import { filterHotStoryCards, useHotStoriesFeed, type HotStoriesFilterState } from "@/src/features/hot-stories";
+import { deriveHotStoriesFacetOptions, filterHotStoryCards, useHotStoriesFeed, type HotStoriesFacetOptions, type HotStoriesFilterState, type HotStoryCardModel } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
-import type { Episode } from "@/src/types";
+import type { DownloadProgress, Episode } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const logger = createClientLogger("hot-stories-screen");
 
+type AppUiStyles = ReturnType<typeof createAppUiStyles>;
+
+const hotStoriesSortOptions: Array<{ value: HotStoriesFilterState["sort"]; label: string }> = [
+  { value: "popular", label: "Popular" },
+  { value: "most_liked", label: "Most liked" },
+  { value: "trending", label: "Trending" },
+  { value: "newest", label: "Newest" },
+];
+
+const hotStoriesAgeOptions: Array<{ value: HotStoriesFilterState["age"]; label: string }> = [
+  { value: "all", label: "Any time" },
+  { value: "24h", label: "24h" },
+  { value: "3d", label: "3 days" },
+  { value: "7d", label: "7 days" },
+];
+
+const hotStoriesGenerationModeOptions: Array<{ value: HotStoriesFilterState["generationMode"]; label: string }> = [
+  { value: "all", label: "All modes" },
+  { value: "narration", label: "Narration" },
+  { value: "podcast", label: "Podcast" },
+];
+
 type HotStoriesState = {
   filters: HotStoriesFilterState;
   searchQueryDraft: string;
-  searchSubredditDraft: string;
   isApplyingSearch: boolean;
   filtersExpanded: boolean;
 };
 
 type HotStoriesAction =
   | { type: "SYNC_PARAMS"; payload: { query?: string; subreddit?: string; sort?: string } }
-  | { type: "UPDATE_FILTER"; key: keyof HotStoriesFilterState; value: any }
+  | { type: "UPDATE_FILTER"; key: keyof HotStoriesFilterState; value: HotStoriesFilterState[keyof HotStoriesFilterState] }
   | { type: "CLEAR_FILTERS" }
-  | { type: "START_SEARCH"; payload: { query: string; subreddit: string } }
+  | { type: "START_SEARCH"; payload: { query: string } }
   | { type: "FINISH_SEARCH" }
   | { type: "SET_SEARCH_QUERY_DRAFT"; payload: string }
-  | { type: "SET_SEARCH_SUBREDDIT_DRAFT"; payload: string }
   | { type: "TOGGLE_FILTERS" };
+
+function createDefaultFilters(overrides: Partial<HotStoriesFilterState> = {}): HotStoriesFilterState {
+  return {
+    query: "",
+    subreddit: "all",
+    voiceId: "all",
+    generationMode: "all",
+    age: "all",
+    sort: "popular",
+    blockBadLanguage: false,
+    ...overrides,
+  };
+}
 
 function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): HotStoriesState {
   switch (action.type) {
     case "SYNC_PARAMS":
       return {
         ...state,
-        filters: {
+        filters: createDefaultFilters({
           ...state.filters,
           query: action.payload.query ?? state.filters.query,
           subreddit: action.payload.subreddit ?? state.filters.subreddit,
           sort: (action.payload.sort as HotStoriesFilterState["sort"]) ?? state.filters.sort,
-        },
+        }),
         searchQueryDraft: action.payload.query ?? state.searchQueryDraft,
-        searchSubredditDraft: action.payload.subreddit ?? state.searchSubredditDraft,
         filtersExpanded: true,
       };
     case "UPDATE_FILTER":
@@ -53,19 +85,75 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
     case "CLEAR_FILTERS":
       return {
         ...state,
-        filters: { query: "", subreddit: "all", voiceId: "all", generationMode: "all", age: "all", sort: "popular" },
+        filters: createDefaultFilters(),
         searchQueryDraft: "",
-        searchSubredditDraft: "",
       };
     case "START_SEARCH":
-      return { ...state, isApplyingSearch: true, filters: { ...state.filters, query: action.payload.query, subreddit: action.payload.subreddit } };
+      return { ...state, isApplyingSearch: true, filters: { ...state.filters, query: action.payload.query } };
     case "FINISH_SEARCH":
       return { ...state, isApplyingSearch: false };
-    case "SET_SEARCH_QUERY_DRAFT": return { ...state, searchQueryDraft: action.payload };
-    case "SET_SEARCH_SUBREDDIT_DRAFT": return { ...state, searchSubredditDraft: action.payload };
-    case "TOGGLE_FILTERS": return { ...state, filtersExpanded: !state.filtersExpanded };
-    default: return state;
+    case "SET_SEARCH_QUERY_DRAFT":
+      return { ...state, searchQueryDraft: action.payload };
+    case "TOGGLE_FILTERS":
+      return { ...state, filtersExpanded: !state.filtersExpanded };
+    default:
+      return state;
   }
+}
+
+function formatSubredditLabel(subreddit: string): string {
+  const trimmed = subreddit.trim();
+  if (trimmed.length === 0) {
+    return "r/unknown";
+  }
+
+  return trimmed.toLowerCase().startsWith("r/") ? trimmed : `r/${trimmed}`;
+}
+
+function formatGenerationModeLabel(mode: HotStoriesFilterState["generationMode"]): string {
+  if (mode === "podcast") {
+    return "Podcast";
+  }
+
+  if (mode === "narration") {
+    return "Narration";
+  }
+
+  return "All modes";
+}
+
+function mapHotStoryCardToEpisode(pick: HotStoryCardModel): Episode {
+  return {
+    id: pick.episodeId ?? `hot-${pick.key}`,
+    redditUrl: pick.redditUrl ?? "",
+    redditUrlHash: pick.redditUrlHash ?? "",
+    subreddit: pick.subreddit,
+    title: pick.title,
+    sourcePostId: pick.sourcePostId,
+    sourceAuthor: pick.sourceAuthor,
+    audioUrl: pick.audioUrl ?? "",
+    audioMimeType: pick.audioMimeType ?? "audio/wav",
+    durationSeconds: pick.durationSeconds,
+    voiceId: pick.voiceId ?? "Puck",
+    generationMode: pick.generationMode,
+    podcastHostVoiceId: pick.podcastHostVoiceId,
+    podcastGuestVoiceId: pick.podcastGuestVoiceId,
+    generationModel: "hot-stories-feed",
+    generationPromptVersion: "hot-stories-feed",
+    createdAt: pick.createdAt,
+    containsSwearing: pick.containsSwearing,
+    likeCount: pick.likeCount,
+    playCount: pick.playCount,
+    likedByMe: pick.likedByMe,
+  };
+}
+
+function isValueSelected(current: string | null | undefined, candidate: string): boolean {
+  return (current ?? "").trim().toLowerCase() === candidate.trim().toLowerCase();
+}
+
+function isSelectedMode(current: HotStoriesFilterState["generationMode"], candidate: HotStoriesFilterState["generationMode"]): boolean {
+  return current === candidate;
 }
 
 export default function HotStoriesScreen() {
@@ -73,12 +161,10 @@ export default function HotStoriesScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
-  
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const setQueue = useAudioStore((state) => state.setQueue);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const blockBadLanguageEnabled = useUserStore((state) => state.blockBadLanguageEnabled);
-  const setBlockBadLanguageEnabled = useUserStore((state) => state.setBlockBadLanguageEnabled);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const profile = useUserStore((state) => state.profile);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
@@ -90,29 +176,43 @@ export default function HotStoriesScreen() {
   const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry, toggleLike } = useHotStoriesFeed();
 
   const [state, dispatch] = useReducer(hotStoriesReducer, {
-    filters: {
+    filters: createDefaultFilters({
       query: searchParams.query ?? "",
       subreddit: searchParams.subreddit ?? "all",
-      voiceId: "all",
-      generationMode: "all",
-      age: "all",
       sort: (searchParams.sort as HotStoriesFilterState["sort"]) ?? "popular",
-    },
+    }),
     searchQueryDraft: searchParams.query ?? "",
-    searchSubredditDraft: searchParams.subreddit ?? "",
     isApplyingSearch: false,
     filtersExpanded: Boolean(searchParams.query || searchParams.subreddit || searchParams.sort),
   });
 
-  const { filters, searchQueryDraft, searchSubredditDraft, isApplyingSearch, filtersExpanded } = state;
+  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded } = state;
 
   useEffect(() => {
     if (searchParams.query !== undefined || searchParams.subreddit !== undefined || searchParams.sort !== undefined) {
-      setTimeout(() => {
-        dispatch({ type: "SYNC_PARAMS", payload: { query: searchParams.query, subreddit: searchParams.subreddit, sort: searchParams.sort } });
-      }, 0);
+      const syncPayload: { query?: string; subreddit?: string; sort?: string } = {};
+      if (searchParams.query !== undefined) {
+        syncPayload.query = searchParams.query;
+      }
+      if (searchParams.subreddit !== undefined) {
+        syncPayload.subreddit = searchParams.subreddit;
+      }
+      if (searchParams.sort !== undefined) {
+        syncPayload.sort = searchParams.sort;
+      }
+
+      dispatch({ type: "SYNC_PARAMS", payload: syncPayload });
     }
   }, [searchParams.query, searchParams.subreddit, searchParams.sort]);
+
+  useEffect(() => {
+    void refetch("mount", {
+      sort: filters.sort,
+      window: filters.age,
+    });
+    // Intentionally runs once so the feed hydrates on mount without waiting for focus transitions.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [refetch]);
 
   useFocusEffect(
     useCallback(() => {
@@ -122,143 +222,766 @@ export default function HotStoriesScreen() {
   );
 
   const languageFilteredCards = useMemo(() => {
-    return blockBadLanguageEnabled ? cards.filter((card) => !card.containsSwearing) : cards;
-  }, [blockBadLanguageEnabled, cards]);
+    const shouldBlockBadLanguage = blockBadLanguageEnabled || Boolean(filters.blockBadLanguage);
+    return shouldBlockBadLanguage ? cards.filter((card) => !card.containsSwearing) : cards;
+  }, [blockBadLanguageEnabled, cards, filters.blockBadLanguage]);
+
+  const facetOptions = useMemo<HotStoriesFacetOptions>(() => deriveHotStoriesFacetOptions(languageFilteredCards), [languageFilteredCards]);
 
   const filteredCards = useMemo(() => filterHotStoryCards(languageFilteredCards, filters), [languageFilteredCards, filters]);
 
+  const hasFilteredPicks = filteredCards.length > 0;
+
   const handleSearchStories = useCallback(async () => {
     const query = searchQueryDraft.trim();
-    const subreddit = searchSubredditDraft.trim() || "all";
-    dispatch({ type: "START_SEARCH", payload: { query, subreddit } });
+    dispatch({ type: "START_SEARCH", payload: { query } });
+
     try {
       await refetch("manual", { sort: filters.sort, window: filters.age });
-      dispatch({ type: "FINISH_SEARCH" });
-    } catch (err) {
+    } catch (error) {
+      logger.warn("hot-stories.search.failed", {
+        errorMessage: error instanceof Error ? error.message : "Unknown search failure",
+      });
+    } finally {
       dispatch({ type: "FINISH_SEARCH" });
     }
-  }, [filters.age, filters.sort, refetch, searchQueryDraft, searchSubredditDraft]);
+  }, [filters.age, filters.sort, refetch, searchQueryDraft]);
 
-  const handlePlayPick = useCallback((pick: any) => {
-    if (!pick.audioUrl) return;
-    const episode: Episode = {
-      id: pick.episodeId ?? `hot-${pick.key}`,
-      redditUrl: pick.redditUrl ?? "",
-      redditUrlHash: pick.redditUrlHash ?? "",
-      subreddit: pick.subreddit,
-      title: pick.title,
-      sourcePostId: pick.sourcePostId,
-      sourceAuthor: pick.sourceAuthor,
-      audioUrl: pick.audioUrl,
-      audioMimeType: pick.audioMimeType ?? "audio/wav",
-      durationSeconds: pick.durationSeconds,
-      voiceId: pick.voiceId ?? "Puck",
-      generationMode: pick.generationMode,
-      createdAt: pick.createdAt,
-    };
-    setCurrentEpisode(resolvePlaybackEpisode(episode));
-    router.push("/player");
-  }, [setCurrentEpisode, resolvePlaybackEpisode]);
+  const handleAccountPress = useCallback(() => {
+    router.push(accountRoute);
+  }, [accountRoute]);
+
+  const handleLikePress = useCallback(
+    (episodeId: string) => {
+      if (isAnonymous) {
+        Alert.alert("Sign in to like stories", "Create an account to like stories from the feed.", [
+          {
+            text: "Not now",
+            style: "cancel",
+          },
+          {
+            text: "Sign In",
+            onPress: handleAccountPress,
+          },
+        ]);
+        return;
+      }
+
+      void toggleLike(episodeId);
+    },
+    [handleAccountPress, isAnonymous, toggleLike]
+  );
+
+  const handleDownloadPick = useCallback(
+    (pick: HotStoryCardModel) => {
+      if (!pick.episodeId || !pick.audioUrl) {
+        return;
+      }
+
+      if (isAnonymous) {
+        Alert.alert("Sign in to download", "Download episodes are available to Premium members with an account.", [
+          {
+            text: "Not now",
+            style: "cancel",
+          },
+          {
+            text: "Sign In",
+            onPress: handleAccountPress,
+          },
+        ]);
+        return;
+      }
+
+      if (!hasDownloadAccess) {
+        Alert.alert("Premium required", "Offline downloads are a Premium feature.", [
+          {
+            text: "Not now",
+            style: "cancel",
+          },
+          {
+            text: "Upgrade",
+            onPress: () => {
+              router.push("/(modals)/paywall");
+            },
+          },
+        ]);
+        return;
+      }
+
+      void downloadEpisode(mapHotStoryCardToEpisode(pick));
+    },
+    [downloadEpisode, handleAccountPress, hasDownloadAccess, isAnonymous]
+  );
+
+  const handlePlayPick = useCallback(
+    (pick: HotStoryCardModel) => {
+      if (!pick.audioUrl) {
+        return;
+      }
+
+      const episode = mapHotStoryCardToEpisode(pick);
+      const queueEpisodes = filteredCards
+        .filter((card) => Boolean(card.audioUrl))
+        .map((card) => resolvePlaybackEpisode(mapHotStoryCardToEpisode(card)));
+
+      setQueue(queueEpisodes);
+      setCurrentEpisode(resolvePlaybackEpisode(episode));
+      router.push("/player");
+    },
+    [filteredCards, resolvePlaybackEpisode, setCurrentEpisode, setQueue]
+  );
+
+  const handleClearFilters = useCallback(() => {
+    dispatch({ type: "CLEAR_FILTERS" });
+  }, []);
 
   return (
-    <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}>
-      <View style={styles.header}><Text style={ui.heroTitle}>Hot This Week</Text></View>
+    <ScrollView
+      style={ui.screen}
+      contentContainerStyle={[
+        ui.contentContainer,
+        {
+          paddingTop: insets.top + spacing.sm,
+          paddingBottom: insets.bottom + spacing.xxxl,
+        },
+      ]}
+      contentInsetAdjustmentBehavior="automatic"
+    >
+      <View style={styles.header}>
+        <Text style={ui.heroTitle}>Hot This Week</Text>
+      </View>
 
-      {isAnonymous && !readOnlyModeEnabled && (
-        <View style={styles.authCtaCard}>
-          <Text style={styles.authCtaTitle}>Sign in to sync your library.</Text>
-          <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
-            <Text style={ui.primaryButtonText}>Sign In</Text>
-          </Pressable>
+      {isAnonymous && !readOnlyModeEnabled ? (
+        <View style={[ui.card, styles.authCtaCard]}>
+          <Text style={[styles.authCtaTitle, { color: palette.textPrimary }]}>Sign in to sync your library and preferences.</Text>
+          <View style={styles.authCtaActions}>
+            <Pressable style={[ui.primaryButton, styles.authCtaPrimaryButton]} onPress={handleAccountPress}>
+              <Text style={ui.primaryButtonText}>Sign In</Text>
+            </Pressable>
+            <Pressable style={[ui.secondaryButton, styles.authCtaSecondaryButton]} onPress={handleAccountPress}>
+              <Text style={ui.secondaryButtonText}>Create Account</Text>
+            </Pressable>
+          </View>
         </View>
-      )}
+      ) : null}
 
       <SearchAndFilterSection
         searchQueryDraft={searchQueryDraft}
-        onSearchQueryChange={(val) => dispatch({ type: "SET_SEARCH_QUERY_DRAFT", payload: val })}
+        onSearchQueryChange={(value) => dispatch({ type: "SET_SEARCH_QUERY_DRAFT", payload: value })}
         isApplyingSearch={isApplyingSearch}
-        onSearch={handleSearchStories}
+        onSearch={() => {
+          void handleSearchStories();
+        }}
         filtersExpanded={filtersExpanded}
         onToggleFilters={() => dispatch({ type: "TOGGLE_FILTERS" })}
         filters={filters}
-        onUpdateFilter={(key, val) => dispatch({ type: "UPDATE_FILTER", key, value: val })}
-        onRefetch={(sort, window) => void refetch("manual", { sort, window })}
+        facetOptions={facetOptions}
+        onUpdateFilter={(key, value) => dispatch({ type: "UPDATE_FILTER", key, value })}
+        onClearFilters={handleClearFilters}
         palette={palette}
+        ui={ui}
       />
 
       {status === "loading" && !hasPicks ? <LoadingSkeleton palette={palette} ui={ui} /> : null}
 
-      {filteredCards.map((pick) => (
-        <StoryCard
-          key={pick.key}
-          pick={pick}
-          isDownloaded={isDownloaded(pick.episodeId ?? "")}
-          onPlay={() => handlePlayPick(pick)}
-          onLike={() => pick.episodeId && toggleLike(pick.episodeId)}
-          onDownload={() => downloadEpisode(pick as any)}
-          palette={palette}
-        />
-      ))}
+      {hasFilteredPicks
+        ? filteredCards.map((pick) => {
+            const downloadProgress = pick.episodeId ? progressByEpisodeId[pick.episodeId] : undefined;
+            const isPickDownloaded = pick.episodeId ? isDownloaded(pick.episodeId) : false;
 
-      {status === "empty" && <Text style={ui.bodyText}>No stories found.</Text>}
+            return (
+              <StoryCard
+                key={pick.key}
+                pick={pick}
+                isAnonymous={isAnonymous}
+                isDownloaded={isPickDownloaded}
+                downloadProgress={downloadProgress}
+                onPlay={() => handlePlayPick(pick)}
+                onLike={() => {
+                  if (pick.episodeId) {
+                    handleLikePress(pick.episodeId);
+                  }
+                }}
+                onDownload={() => handleDownloadPick(pick)}
+                palette={palette}
+                ui={ui}
+              />
+            );
+          })
+        : null}
+
+      {status === "empty" || (hasPicks && !hasFilteredPicks) ? (
+        <View style={ui.placeholderCard}>
+          <Text style={ui.placeholderTitle}>{status === "empty" ? "No hot stories yet" : "No stories match filters"}</Text>
+          <Text style={ui.bodyText}>
+            {status === "empty"
+              ? "No episodes are currently available in the ranked feed. Check back after more stories are generated."
+              : "Try clearing filters or broadening your search query to discover more stories."}
+          </Text>
+        </View>
+      ) : null}
+
+      {status !== "error" && errorMessage && hasFilteredPicks ? (
+        <View style={[ui.card, styles.refreshWarningCard]}>
+          <Text style={styles.refreshWarningTitle}>Couldn&apos;t refresh feed</Text>
+          <Text style={[ui.bodyText, styles.refreshWarningText]}>{errorMessage}</Text>
+        </View>
+      ) : null}
+
+      {status === "error" ? (
+        <View style={ui.errorCard}>
+          <Text style={ui.sectionTitle}>Unable to load hot stories</Text>
+          <Text style={ui.errorText} selectable>
+            {errorMessage ?? "The feed request failed. Retry to load the latest ranked stories."}
+          </Text>
+          <Pressable style={styles.retryButton} onPress={() => void retry()}>
+            <Text style={styles.retryButtonText}>Retry</Text>
+          </Pressable>
+        </View>
+      ) : null}
+
+      {isFetching && hasFilteredPicks ? (
+        <View style={styles.fetchingInline}>
+          <ActivityIndicator size="small" color={palette.accent} />
+          <Text style={styles.fetchingInlineText}>Refreshing hot stories…</Text>
+        </View>
+      ) : null}
     </ScrollView>
   );
 }
 
-function SearchAndFilterSection({ searchQueryDraft, onSearchQueryChange, isApplyingSearch, onSearch, filtersExpanded, onToggleFilters, filters, onUpdateFilter, onRefetch, palette }: any) {
+interface SearchAndFilterSectionProps {
+  searchQueryDraft: string;
+  onSearchQueryChange: (value: string) => void;
+  isApplyingSearch: boolean;
+  onSearch: () => void;
+  filtersExpanded: boolean;
+  onToggleFilters: () => void;
+  filters: HotStoriesFilterState;
+  facetOptions: HotStoriesFacetOptions;
+  onUpdateFilter: (key: keyof HotStoriesFilterState, value: HotStoriesFilterState[keyof HotStoriesFilterState]) => void;
+  onClearFilters: () => void;
+  palette: AppPalette;
+  ui: AppUiStyles;
+}
+
+function SearchAndFilterSection({
+  searchQueryDraft,
+  onSearchQueryChange,
+  isApplyingSearch,
+  onSearch,
+  filtersExpanded,
+  onToggleFilters,
+  filters,
+  facetOptions,
+  onUpdateFilter,
+  onClearFilters,
+  palette,
+  ui,
+}: SearchAndFilterSectionProps) {
   return (
-    <View style={styles.searchContainer}>
+    <View style={[ui.card, styles.searchContainer]}>
+      <Text style={[styles.searchSectionTitle, { color: palette.textPrimary }]}>Search stories</Text>
       <TextInput
         value={searchQueryDraft}
         onChangeText={onSearchQueryChange}
         placeholder="Search stories..."
         placeholderTextColor={palette.textMuted}
-        style={styles.input}
+        autoCapitalize="none"
+        autoCorrect={false}
+        style={ui.input}
       />
-      <Pressable style={styles.searchButton} onPress={onSearch} disabled={isApplyingSearch}>
-        <Text style={styles.searchButtonText}>{isApplyingSearch ? "Searching..." : "Search"}</Text>
+      <Pressable style={[ui.primaryButton, styles.searchButton, isApplyingSearch ? styles.searchButtonDisabled : null]} onPress={onSearch} disabled={isApplyingSearch}>
+        {isApplyingSearch ? <ActivityIndicator testID="hot-stories-search-loading-indicator" size="small" color="#000000" /> : null}
+        <Text style={ui.primaryButtonText}>{isApplyingSearch ? "Searching…" : "Search"}</Text>
       </Pressable>
-      <Pressable onPress={onToggleFilters}><Text style={styles.filterToggle}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</Text></Pressable>
+      <Pressable onPress={onToggleFilters}>
+        <Text style={[styles.filterToggle, { color: palette.accent }]}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</Text>
+      </Pressable>
+
+      {filtersExpanded ? (
+        <View style={styles.filterPanel}>
+          <FilterSection title="Subreddit" palette={palette}>
+            <View style={styles.filterChipRow}>
+              <FilterChip
+                label="All"
+                selected={filters.subreddit === "all"}
+                onPress={() => onUpdateFilter("subreddit", "all")}
+                palette={palette}
+              />
+              {facetOptions.subreddits.map((subreddit) => (
+                <FilterChip
+                  key={subreddit}
+                  label={subreddit}
+                  selected={isValueSelected(filters.subreddit, subreddit)}
+                  onPress={() => onUpdateFilter("subreddit", subreddit)}
+                  palette={palette}
+                />
+              ))}
+            </View>
+          </FilterSection>
+
+          <FilterSection title="Voice" palette={palette}>
+            <View style={styles.filterChipRow}>
+              <FilterChip
+                label="All"
+                selected={filters.voiceId === "all"}
+                onPress={() => onUpdateFilter("voiceId", "all")}
+                palette={palette}
+              />
+              {facetOptions.voices.map((voice) => (
+                <FilterChip
+                  key={voice}
+                  label={voice}
+                  selected={isValueSelected(filters.voiceId, voice)}
+                  onPress={() => onUpdateFilter("voiceId", voice)}
+                  palette={palette}
+                />
+              ))}
+            </View>
+          </FilterSection>
+
+          <FilterSection title="Generation mode" palette={palette}>
+            <View style={styles.filterChipRow}>
+              {hotStoriesGenerationModeOptions.map((option) => (
+                <FilterChip
+                  key={option.value}
+                  label={option.label}
+                  selected={isSelectedMode(filters.generationMode, option.value)}
+                  onPress={() => onUpdateFilter("generationMode", option.value)}
+                  palette={palette}
+                />
+              ))}
+            </View>
+          </FilterSection>
+
+          <FilterSection title="Time range" palette={palette}>
+            <View style={styles.filterChipRow}>
+              {hotStoriesAgeOptions.map((option) => (
+                <FilterChip
+                  key={option.value}
+                  label={option.label}
+                  selected={filters.age === option.value}
+                  onPress={() => onUpdateFilter("age", option.value)}
+                  palette={palette}
+                />
+              ))}
+            </View>
+          </FilterSection>
+
+          <FilterSection title="Sort" palette={palette}>
+            <View style={styles.filterChipRow}>
+              {hotStoriesSortOptions.map((option) => (
+                <FilterChip
+                  key={option.value}
+                  label={option.label}
+                  selected={filters.sort === option.value}
+                  onPress={() => onUpdateFilter("sort", option.value)}
+                  palette={palette}
+                />
+              ))}
+            </View>
+          </FilterSection>
+
+          <View style={styles.switchRow}>
+            <View style={{ flex: 1, marginRight: spacing.sm }}>
+              <Text style={[styles.filterSectionTitle, { color: palette.textPrimary }]}>Block swearing stories</Text>
+              <Text style={[styles.filterHelpText, { color: palette.textSecondary }]}>Hide stories flagged for swearing in the feed.</Text>
+            </View>
+            <Switch
+              value={Boolean(filters.blockBadLanguage)}
+              onValueChange={(value) => onUpdateFilter("blockBadLanguage", value)}
+              trackColor={{ false: palette.border, true: palette.accentMuted }}
+              thumbColor={filters.blockBadLanguage ? palette.accent : palette.surfaceElevated}
+            />
+          </View>
+
+          <Pressable onPress={onClearFilters} style={styles.resetButton}>
+            <Text style={[styles.resetButtonText, { color: palette.accent }]}>Reset All</Text>
+          </Pressable>
+        </View>
+      ) : null}
     </View>
   );
 }
 
-function StoryCard({ pick, isDownloaded, onPlay, onLike, onDownload, palette }: any) {
+interface FilterSectionProps {
+  title: string;
+  palette: AppPalette;
+  children: React.ReactNode;
+}
+
+function FilterSection({ title, palette, children }: FilterSectionProps) {
   return (
-    <Pressable style={styles.card} onPress={onPlay}>
-      <View style={styles.cardHeader}>
-        <Image source={pick.iconUrl ? { uri: pick.iconUrl } : require("@/assets/images/icon.png")} style={styles.icon} />
-        <View style={{ flex: 1, marginLeft: spacing.sm }}>
-          <Text style={styles.title} numberOfLines={2}>{pick.title}</Text>
-          <Text style={styles.subreddit}>r/{pick.subreddit}</Text>
-        </View>
-      </View>
-      <View style={styles.cardFooter}>
-        <Text style={styles.stats}>{pick.likeCount} likes • {pick.playCount} plays</Text>
-        <Pressable onPress={onLike}><Text style={{ color: palette.accent }}>{pick.likedByMe ? "Liked" : "Like"}</Text></Pressable>
-      </View>
+    <View style={styles.filterSection}>
+      <Text style={[styles.filterSectionTitle, { color: palette.textPrimary }]}>{title}</Text>
+      {children}
+    </View>
+  );
+}
+
+interface FilterChipProps {
+  label: string;
+  selected: boolean;
+  onPress: () => void;
+  palette: AppPalette;
+}
+
+function FilterChip({ label, selected, onPress, palette }: FilterChipProps) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityState={{ selected }}
+      onPress={onPress}
+      style={[
+        styles.filterChip,
+        {
+          backgroundColor: selected ? palette.accentMuted : palette.surfaceElevated,
+          borderColor: selected ? palette.accent : palette.border,
+        },
+      ]}
+    >
+      <Text style={[styles.filterChipText, { color: selected ? palette.textPrimary : palette.textSecondary }]}>{label}</Text>
     </Pressable>
   );
 }
 
-function LoadingSkeleton({ palette, ui }: any) {
-  return <View style={{ padding: spacing.md }}><ActivityIndicator color={palette.accent} /><Text style={ui.bodyText}>Loading...</Text></View>;
+interface StoryCardProps {
+  pick: HotStoryCardModel;
+  isAnonymous: boolean;
+  isDownloaded: boolean;
+  downloadProgress: DownloadProgress | undefined;
+  onPlay: () => void;
+  onLike: () => void;
+  onDownload: () => void;
+  palette: AppPalette;
+  ui: AppUiStyles;
+}
+
+function StoryCard({ pick, isAnonymous, isDownloaded, downloadProgress, onPlay, onLike, onDownload, palette, ui }: StoryCardProps) {
+  const isDownloadInProgress = downloadProgress !== undefined && downloadProgress.status !== "completed" && downloadProgress.status !== "failed";
+  const likeButtonLabel = isAnonymous ? "Sign in to like" : pick.likedByMe ? "Liked" : "Like";
+  const likeButtonBackgroundColor = isAnonymous ? palette.surfaceElevated : pick.likedByMe ? palette.accentMuted : palette.surfaceElevated;
+  const likeButtonBorderColor = isAnonymous ? palette.warning : pick.likedByMe ? palette.accent : palette.border;
+  const likeButtonTextColor = isAnonymous ? palette.warning : pick.likedByMe ? palette.textPrimary : palette.textSecondary;
+  const downloadButtonLabel = isDownloadInProgress ? "Downloading…" : isDownloaded ? "Downloaded" : "Download";
+  const downloadButtonBackgroundColor = isDownloaded ? palette.accentMuted : palette.surfaceElevated;
+  const downloadButtonBorderColor = isDownloaded ? palette.success : palette.border;
+  const downloadButtonTextColor = isDownloaded ? palette.success : palette.textSecondary;
+
+  return (
+    <View style={[ui.card, styles.storyCard]}>
+      <Pressable style={styles.storyPressable} onPress={onPlay} disabled={!pick.audioUrl} accessibilityRole="button">
+        <View style={styles.storyHeader}>
+          <Image source={pick.iconUrl ? { uri: pick.iconUrl } : require("@/assets/images/icon.png")} style={styles.storyIcon} />
+          <View style={styles.storyTitleStack}>
+            <View style={styles.storyTitleRow}>
+              <Text style={[styles.rankBadge, { backgroundColor: palette.accentMuted, color: palette.accent }]}>#{pick.rank}</Text>
+              <Text style={[styles.storyTitle, { color: palette.textPrimary }]} numberOfLines={2} selectable>
+                {pick.title}
+              </Text>
+            </View>
+            <Text style={[styles.storyStats, { color: palette.textSecondary }]}>
+              {pick.likeCount.toLocaleString()} likes • {pick.playCount.toLocaleString()} plays
+            </Text>
+          </View>
+        </View>
+
+        <View style={styles.storyMetaRow}>
+          <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
+            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{formatSubredditLabel(pick.subreddit)}</Text>
+          </View>
+          <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
+            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{pick.voiceId ?? "Unknown voice"}</Text>
+          </View>
+          <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
+            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{formatGenerationModeLabel(pick.generationMode)}</Text>
+          </View>
+        </View>
+      </Pressable>
+
+      <View style={styles.storyActionsRow}>
+        {pick.episodeId ? (
+          <Pressable
+            style={[
+              styles.actionButton,
+              {
+                backgroundColor: likeButtonBackgroundColor,
+                borderColor: likeButtonBorderColor,
+              },
+            ]}
+            onPress={onLike}
+          >
+            <Text style={[styles.actionButtonText, { color: likeButtonTextColor }]}>{likeButtonLabel}</Text>
+          </Pressable>
+        ) : null}
+
+        {pick.episodeId && pick.audioUrl ? (
+          <Pressable
+            style={[
+              styles.actionButton,
+              {
+                backgroundColor: downloadButtonBackgroundColor,
+                borderColor: downloadButtonBorderColor,
+              },
+            ]}
+            onPress={onDownload}
+            disabled={isDownloadInProgress}
+          >
+            <Text style={[styles.actionButtonText, { color: downloadButtonTextColor }]}>{downloadButtonLabel}</Text>
+          </Pressable>
+        ) : null}
+      </View>
+    </View>
+  );
+}
+
+interface LoadingSkeletonProps {
+  palette: AppPalette;
+  ui: AppUiStyles;
+}
+
+function LoadingSkeleton({ palette, ui }: LoadingSkeletonProps) {
+  return (
+    <View style={[ui.card, styles.loadingContainer]} testID="hot-stories-loading-skeleton">
+      {Array.from({ length: 3 }, (_, index) => (
+        <View key={index} testID={`hot-story-skeleton-${index + 1}`} style={styles.skeletonCard}>
+          <View style={[styles.skeletonLine, { width: "20%", height: 12, backgroundColor: palette.border }]} />
+          <View style={[styles.skeletonLine, { width: "100%", height: 18, backgroundColor: palette.border }]} />
+          <View style={[styles.skeletonLine, { width: "64%", height: 12, backgroundColor: palette.border }]} />
+          <View style={styles.skeletonActionsRow}>
+            <View style={[styles.skeletonButton, { width: 86, backgroundColor: palette.border }]} />
+            <View style={[styles.skeletonButton, { width: 86, backgroundColor: palette.border }]} />
+          </View>
+        </View>
+      ))}
+      <Text style={ui.bodyText}>Loading hot stories...</Text>
+    </View>
+  );
 }
 
 const styles = StyleSheet.create({
-  header: { marginBottom: spacing.lg },
-  authCtaCard: { backgroundColor: colors.dark.surface, padding: spacing.md, borderRadius: 12, marginBottom: spacing.md },
-  authCtaTitle: { color: colors.dark.textPrimary, marginBottom: spacing.sm, fontWeight: "700" },
-  searchContainer: { backgroundColor: colors.dark.surface, padding: spacing.md, borderRadius: 12, marginBottom: spacing.md },
-  input: { borderWidth: 1, borderColor: colors.dark.border, borderRadius: 8, padding: spacing.sm, color: colors.dark.textPrimary, marginBottom: spacing.sm },
-  searchButton: { backgroundColor: colors.dark.accent, padding: spacing.sm, borderRadius: 8, alignItems: "center" },
-  searchButtonText: { color: "#000", fontWeight: "700" },
-  filterToggle: { color: colors.dark.accent, marginTop: spacing.sm, textAlign: "center" },
-  card: { backgroundColor: colors.dark.surface, padding: spacing.md, borderRadius: 16, marginBottom: spacing.md, borderWidth: 1, borderColor: colors.dark.border },
-  cardHeader: { flexDirection: "row", alignItems: "center" },
-  icon: { width: 40, height: 40, borderRadius: 20 },
-  title: { color: colors.dark.textPrimary, fontSize: 16, fontWeight: "700" },
-  subreddit: { color: colors.dark.textMuted, fontSize: 12 },
-  cardFooter: { flexDirection: "row", justifyContent: "space-between", marginTop: spacing.md, alignItems: "center" },
-  stats: { color: colors.dark.textMuted, fontSize: 12 },
+  header: {
+    marginBottom: spacing.lg,
+  },
+  authCtaCard: {
+    marginBottom: spacing.md,
+  },
+  authCtaTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+    marginBottom: spacing.sm,
+  },
+  authCtaActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  authCtaPrimaryButton: {
+    flex: 1,
+  },
+  authCtaSecondaryButton: {
+    flex: 1,
+  },
+  searchContainer: {
+    marginBottom: spacing.md,
+  },
+  searchSectionTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+    marginBottom: spacing.sm,
+  },
+  searchButton: {
+    marginBottom: spacing.sm,
+  },
+  searchButtonDisabled: {
+    opacity: 0.7,
+  },
+  filterToggle: {
+    fontSize: 14,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  filterPanel: {
+    gap: spacing.md,
+    marginTop: spacing.md,
+  },
+  filterSection: {
+    gap: spacing.xs,
+  },
+  filterSectionTitle: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  filterHelpText: {
+    fontSize: 12,
+    lineHeight: 18,
+  },
+  filterChipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  filterChip: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 32,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+  },
+  filterChipText: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  switchRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  resetButton: {
+    alignSelf: "flex-start",
+  },
+  resetButtonText: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  storyCard: {
+    marginBottom: spacing.md,
+    gap: spacing.md,
+  },
+  storyPressable: {
+    gap: spacing.sm,
+  },
+  storyHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  storyIcon: {
+    borderRadius: 22,
+    height: 44,
+    width: 44,
+  },
+  storyTitleStack: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  storyTitleRow: {
+    alignItems: "flex-start",
+    flexDirection: "row",
+    gap: spacing.xs,
+  },
+  rankBadge: {
+    borderRadius: 999,
+    fontSize: 12,
+    fontWeight: "800",
+    overflow: "hidden",
+    paddingHorizontal: spacing.sm,
+    paddingVertical: 2,
+  },
+  storyTitle: {
+    flex: 1,
+    fontSize: 16,
+    fontWeight: "700",
+    letterSpacing: -0.2,
+  },
+  storyStats: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  storyMetaRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  storyMetaPill: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 28,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  storyMetaText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  storyActionsRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    justifyContent: "space-between",
+  },
+  actionButton: {
+    alignItems: "center",
+    borderRadius: 999,
+    borderWidth: 1,
+    flex: 1,
+    justifyContent: "center",
+    minHeight: 40,
+    paddingHorizontal: spacing.md,
+  },
+  actionButtonText: {
+    fontSize: 12,
+    fontWeight: "700",
+    textAlign: "center",
+  },
+  loadingContainer: {
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  skeletonCard: {
+    gap: spacing.xs,
+  },
+  skeletonLine: {
+    borderRadius: 999,
+  },
+  skeletonActionsRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  skeletonButton: {
+    borderRadius: 999,
+    height: 34,
+  },
+  refreshWarningCard: {
+    borderColor: colors.light.warning,
+    gap: spacing.xs,
+    marginBottom: spacing.md,
+  },
+  refreshWarningTitle: {
+    color: colors.light.warning,
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  refreshWarningText: {
+    color: colors.light.textSecondary,
+  },
+  retryButton: {
+    alignItems: "center",
+    backgroundColor: colors.dark.accent,
+    borderRadius: 999,
+    marginTop: spacing.sm,
+    minHeight: 40,
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+  },
+  retryButtonText: {
+    color: "#000000",
+    fontSize: 14,
+    fontWeight: "800",
+  },
+  fetchingInline: {
+    alignItems: "center",
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  fetchingInlineText: {
+    color: colors.light.textSecondary,
+    fontSize: 13,
+    fontWeight: "600",
+  },
 });

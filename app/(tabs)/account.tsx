@@ -109,6 +109,14 @@ function inferFriendlyAuthError(error: unknown): string {
   return message.length > 0 ? message : "Authentication failed. Please try again.";
 }
 
+function isGuidanceAuthMessage(message: string): boolean {
+  return message.toLowerCase().includes("check");
+}
+
+function isEmailNotConfirmedError(error: unknown): boolean {
+  return error instanceof Error && error.message.toLowerCase().includes("email not confirmed");
+}
+
 export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -198,6 +206,7 @@ export default function AccountScreen() {
   const executeAuth = useCallback(
     async (mode: AuthMode) => {
       const email = state.email.trim();
+      const normalizedEmail = email.toLowerCase();
       const password = state.password;
       const domain = resolveEmailDomain(email);
       logger.info("auth.request.start", { mode, emailDomain: domain, isAnonymous });
@@ -219,18 +228,28 @@ export default function AccountScreen() {
             dispatch({ type: "SET_LOADING", payload: false });
             return;
           }
-          const p = res.profile;
+          const profile = res.profile;
           dispatch({ type: "RESET_AUTH" });
           savePendingVerification(null);
-          setUserSession({ userId: p.id, isAnonymous: false, profile: p });
+          setUserSession({ userId: profile.id, isAnonymous: false, profile });
         } else {
-          const res = await profileService.signInWithEmail(email, password);
-          const p = res.profile;
+          const profile = await profileService.signInWithEmail(email, password);
           dispatch({ type: "RESET_AUTH" });
           savePendingVerification(null);
-          setUserSession({ userId: p.id, isAnonymous: false, profile: p });
+          setUserSession({ userId: profile.id, isAnonymous: false, profile });
         }
       } catch (err) {
+        if (mode === "signin" && isEmailNotConfirmedError(err)) {
+          const pending = { email: normalizedEmail };
+          dispatch({ type: "SET_PENDING_VERIFICATION", payload: pending });
+          savePendingVerification(pending);
+          dispatch({ type: "SET_STEP", payload: "verify-email" });
+          dispatch({ type: "SET_VERIFICATION_CODE", payload: "" });
+          dispatch({ type: "SET_PASSWORD", payload: "" });
+          dispatch({ type: "SET_MESSAGE", payload: inferFriendlyAuthError(err) });
+          dispatch({ type: "SET_LOADING", payload: false });
+          return;
+        }
         logger.error("auth.request.failed", err, { mode, emailDomain: domain });
         dispatch({ type: "SET_MESSAGE", payload: inferFriendlyAuthError(err) });
         dispatch({ type: "SET_LOADING", payload: false });
@@ -248,11 +267,10 @@ export default function AccountScreen() {
     dispatch({ type: "SET_MESSAGE", payload: null });
 
     try {
-      const res = await profileService.verifyOtp(email, code);
-      const p = res.profile;
+      const profile = await profileService.verifyEmailCode(email, code);
       dispatch({ type: "RESET_AUTH" });
       savePendingVerification(null);
-      setUserSession({ userId: p.id, isAnonymous: false, profile: p });
+      setUserSession({ userId: profile.id, isAnonymous: false, profile });
     } catch (err) {
       logger.error("auth.verify-code.failed", err, { email });
       dispatch({ type: "SET_MESSAGE", payload: inferFriendlyAuthError(err) });
@@ -268,8 +286,8 @@ export default function AccountScreen() {
     dispatch({ type: "SET_MESSAGE", payload: null });
 
     try {
-      const res = await profileService.resendOtp(email);
-      dispatch({ type: "SET_MESSAGE", payload: res.message });
+      await profileService.resendSignUpCode(email);
+      dispatch({ type: "SET_MESSAGE", payload: "Verification code sent. Check your inbox for the latest code." });
       dispatch({ type: "SET_LOADING", payload: false });
     } catch (err) {
       logger.error("auth.resend-code.failed", err, { email });
@@ -364,8 +382,8 @@ export default function AccountScreen() {
                 password={state.password}
                 loading={state.loading}
                 message={state.message}
-                onEmailChange={(val) => dispatch({ type: "SET_EMAIL", payload: val })}
-                onPasswordChange={(val) => dispatch({ type: "SET_PASSWORD", payload: val })}
+                onEmailChange={(val: string) => dispatch({ type: "SET_EMAIL", payload: val })}
+                onPasswordChange={(val: string) => dispatch({ type: "SET_PASSWORD", payload: val })}
                 onSignIn={() => executeAuth("signin")}
                 onSignUp={() => executeAuth("signup")}
                 palette={palette}
@@ -378,7 +396,7 @@ export default function AccountScreen() {
                 code={state.verificationCode}
                 loading={state.loading}
                 message={state.message}
-                onCodeChange={(val) => dispatch({ type: "SET_VERIFICATION_CODE", payload: val })}
+                onCodeChange={(val: string) => dispatch({ type: "SET_VERIFICATION_CODE", payload: val })}
                 onVerify={executeVerifyCode}
                 onResend={executeResendCode}
                 onBack={() => dispatch({ type: "SET_STEP", payload: "credentials" })}
@@ -417,7 +435,7 @@ function AuthCredentialsForm({ email, password, loading, message, onEmailChange,
       <Text style={ui.sectionTitle}>Sign In or Create Account</Text>
       <TextInput
         style={[styles.input, { color: palette.textPrimary, borderColor: palette.border }]}
-        placeholder="Email Address"
+        placeholder="Email"
         placeholderTextColor={palette.textMuted}
         value={email}
         onChangeText={onEmailChange}
@@ -434,7 +452,7 @@ function AuthCredentialsForm({ email, password, loading, message, onEmailChange,
         secureTextEntry
         editable={!loading}
       />
-      {message && <Text style={[styles.authMessage, { color: message.includes("Check") ? palette.success : palette.danger }]}>{message}</Text>}
+      {message && <Text style={[styles.authMessage, { color: isGuidanceAuthMessage(message) ? palette.success : palette.danger }]}>{message}</Text>}
       <Pressable style={[ui.primaryButton, { marginTop: spacing.lg }, loading && { opacity: 0.7 }]} onPress={onSignIn} disabled={loading}>
         <Text style={ui.primaryButtonText}>{loading ? "Please wait..." : "Sign In"}</Text>
       </Pressable>
@@ -448,7 +466,7 @@ function AuthCredentialsForm({ email, password, loading, message, onEmailChange,
 function AuthVerifyEmailForm({ email, code, loading, message, onCodeChange, onVerify, onResend, onBack, palette, ui, styles }: any) {
   return (
     <View>
-      <Text style={ui.sectionTitle}>Verify Email</Text>
+      <Text style={ui.sectionTitle}>Verify your email</Text>
       <Text style={[ui.bodyText, { marginBottom: spacing.md }]}>Enter the 6-digit code sent to {email}</Text>
       <TextInput
         style={[styles.input, { color: palette.textPrimary, borderColor: palette.border }]}
@@ -460,7 +478,7 @@ function AuthVerifyEmailForm({ email, code, loading, message, onCodeChange, onVe
         maxLength={6}
         editable={!loading}
       />
-      {message && <Text style={[styles.authMessage, { color: palette.danger }]}>{message}</Text>}
+      {message && <Text style={[styles.authMessage, { color: isGuidanceAuthMessage(message) ? palette.success : palette.danger }]}>{message}</Text>}
       <Pressable style={[ui.primaryButton, { marginTop: spacing.lg }]} onPress={onVerify} disabled={loading}>
         <Text style={ui.primaryButtonText}>{loading ? "Verifying..." : "Verify Code"}</Text>
       </Pressable>

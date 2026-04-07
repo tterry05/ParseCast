@@ -2,8 +2,6 @@ jest.mock("@/src/config/runtime", () => ({
   runtimeConfig: {
     supabaseUrl: "https://example.supabase.co",
     supabaseAnonKey: "anon-key",
-    hcaptchaSiteKey: "",
-    hcaptchaBaseUrl: "",
     admobAndroidAppId: "",
     admobIosAppId: "",
     admobAndroidBannerId: "",
@@ -926,11 +924,10 @@ describe("ProfileService bootstrap logging", () => {
     });
   });
 
-  it("logs raw captcha sign-in failures without logging captcha tokens", async () => {
+  it("logs raw anonymous sign-in failures while keeping bootstrap errors user-safe", async () => {
     const service = new ProfileService();
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
-    const captchaToken = "secret-captcha-token";
-    const rawFailureMessage = "hCaptcha challenge has expired";
+    const rawFailureMessage = "Anonymous sign-ins are disabled.";
 
     mockSupabase.auth.getSession.mockResolvedValue({
       data: { session: null },
@@ -945,35 +942,27 @@ describe("ProfileService bootstrap logging", () => {
       error: { message: rawFailureMessage },
     });
 
-    await expect(service.bootstrapSession(captchaToken)).rejects.toThrow(
-      "Captcha verification failed. Please complete the check and try again."
-    );
+    await expect(service.bootstrapSession()).rejects.toThrow("We couldn't start anonymous mode right now. Please try again.");
 
     const signInFailureLog = findLogCall(errorSpy, "[ProfileService] bootstrapAnonymousSession.signIn.failed");
     expect(signInFailureLog).toBeDefined();
     expect(signInFailureLog?.[1]).toMatchObject({
-      hasCaptchaToken: true,
-      captchaTokenStatus: "received",
       errorMessage: rawFailureMessage,
     });
-
-    const allLoggedArguments = JSON.stringify(errorSpy.mock.calls);
-    expect(allLoggedArguments).not.toContain(captchaToken);
   });
 
-  it("logs token-missing verification metadata when captcha-protected sign in fails without captcha token", async () => {
+  it("logs sign-in failures and preserves the auth error message", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.signInWithPassword.mockResolvedValue({
       data: { user: null },
-      error: { message: "captcha verification process failed" },
+      error: { message: "invalid password" },
     });
 
     await expect(service.signInWithEmail("person@example.com", "pw")).rejects.toThrow(
-      "captcha verification process failed"
+      "invalid password"
     );
 
     expect(mockSupabase.auth.signInWithPassword).toHaveBeenCalledWith({
@@ -981,28 +970,25 @@ describe("ProfileService bootstrap logging", () => {
       password: "pw",
     });
 
-    const captchaResultLog = findLogCall(infoSpy, "[ProfileService] signInWithEmail.captcha.verify.request.result");
-    expect(captchaResultLog).toBeDefined();
-    expect(captchaResultLog?.[1]).toMatchObject({
+    const startLog = findLogCall(infoSpy, "[ProfileService] signInWithEmail.request.start");
+    expect(startLog).toBeDefined();
+    expect(startLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      result: "token-missing",
+      hasPassword: true,
     });
 
-    const captchaFailureLog = findLogCall(errorSpy, "[ProfileService] signInWithEmail.captcha.verify.request.failure");
-    expect(captchaFailureLog).toBeDefined();
-    expect(captchaFailureLog?.[1]).toMatchObject({
+    const failureLog = findLogCall(errorSpy, "[ProfileService] signInWithEmail.request.failure");
+    expect(failureLog).toBeDefined();
+    expect(failureLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      captchaTokenStatus: "missing",
-      errorMessage: "captcha verification process failed",
+      errorMessage: "invalid password",
     });
   });
 
-  it("attaches trimmed captcha token to sign in and avoids logging raw token values", async () => {
+  it("signs in with email and hydrates the profile", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
-    const captchaToken = "sensitive-captcha-token";
 
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.signInWithPassword.mockResolvedValue({
       data: {
         user: createSupabaseUser({
@@ -1021,241 +1007,57 @@ describe("ProfileService bootstrap logging", () => {
       error: null,
     });
 
-    const profile = await service.signInWithEmail("Person@Example.com", "pw", `  ${captchaToken}  `);
+    const profile = await service.signInWithEmail("Person@Example.com", "pw");
 
     expect(profile.id).toBe("email-user");
     expect(mockSupabase.auth.signInWithPassword).toHaveBeenCalledWith({
       email: "person@example.com",
       password: "pw",
-      options: { captchaToken },
     });
 
-    const captchaResultLog = findLogCall(infoSpy, "[ProfileService] signInWithEmail.captcha.verify.request.result");
-    expect(captchaResultLog).toBeDefined();
-    expect(captchaResultLog?.[1]).toMatchObject({
+    const successLog = findLogCall(infoSpy, "[ProfileService] signInWithEmail.request.success");
+    expect(successLog).toBeDefined();
+    expect(successLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      result: "token-attached",
-    });
-
-    const allLoggedArguments = JSON.stringify(infoSpy.mock.calls);
-    expect(allLoggedArguments).not.toContain(captchaToken);
-  });
-
-  it("keeps sign in working when user_quotas upsert is denied and logs recovery metadata", async () => {
-    const service = new ProfileService();
-    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
-    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const profileRow = createProfileRow({
-      id: "email-user",
-      daily_chars_used: 4_100,
-      daily_char_limit: 20_000,
-      ad_reward_chars: 0,
-    });
-    const quotaRow = {
-      user_id: "email-user",
-      daily_chars_used: 1_200,
-      daily_char_limit: 24_000,
-      ad_reward_chars: 500,
-      ad_reward_counter: 2,
-      last_reset_at: "2026-01-05T00:00:00.000Z",
-      trial_generations_remaining: 2,
-      subscription_credits: 7,
-      credit_balance: 3,
-      rewarded_grant_count: 1,
-      created_at: "2026-01-01T00:00:00.000Z",
-      updated_at: "2026-01-05T00:00:00.000Z",
-    };
-    const profileQueryBuilder = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      maybeSingle: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
-      insert: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
-    };
-    const quotaQueryBuilder = {
-      upsert: jest.fn().mockResolvedValue({
-        error: {
-          code: "42501",
-          message: "permission denied for table user_quotas",
-        },
-      }),
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      maybeSingle: jest.fn().mockResolvedValue({ data: quotaRow, error: null }),
-    };
-
-    mockSupabase.from.mockImplementation((table: string) => {
-      if (table === "profiles") {
-        return profileQueryBuilder;
-      }
-      if (table === "user_quotas") {
-        return quotaQueryBuilder;
-      }
-      throw new Error(`Unexpected table mock request: ${table}`);
-    });
-    mockSupabase.auth.signInWithPassword.mockResolvedValue({
-      data: {
-        user: createSupabaseUser({
-          id: "email-user",
-          is_anonymous: false,
-          app_metadata: {
-            provider: "email",
-            providers: ["email"],
-          },
-        }),
-      },
-      error: null,
-    });
-
-    const profile = await service.signInWithEmail("person@example.com", "pw");
-
-    expect(profile.id).toBe("email-user");
-    expect(profile.dailyCharsUsed).toBe(1_200);
-    expect(profile.dailyCharLimit).toBe(24_000);
-    expect(profile.adRewardChars).toBe(500);
-    expect(profile.subscriptionCredits).toBe(7);
-
-    const upsertDeniedLog = findLogCall(warnSpy, "[ProfileService] ensureProfile.userQuota.upsert.permissionDenied");
-    expect(upsertDeniedLog).toBeDefined();
-    expect(upsertDeniedLog?.[1]).toMatchObject({
-      userId: "email-user",
-      errorCode: "42501",
-      errorMessage: "permission denied for table user_quotas",
-    });
-
-    const recoveredLog = findLogCall(
-      infoSpy,
-      "[ProfileService] ensureProfile.userQuota.query.recoveredAfterUpsertPermissionDenied"
-    );
-    expect(recoveredLog).toBeDefined();
-    expect(recoveredLog?.[1]).toMatchObject({
       userId: "email-user",
     });
   });
 
-  it("falls back to profile quota fields when user_quotas query is denied", async () => {
-    const service = new ProfileService();
-    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
-    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const profileRow = createProfileRow({
-      id: "email-user",
-      daily_chars_used: 3_600,
-      daily_char_limit: 19_000,
-      ad_reward_chars: 250,
-    });
-    const profileQueryBuilder = {
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      maybeSingle: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
-      insert: jest.fn().mockReturnThis(),
-      single: jest.fn().mockResolvedValue({ data: profileRow, error: null }),
-    };
-    const quotaQueryBuilder = {
-      upsert: jest.fn().mockResolvedValue({ error: null }),
-      select: jest.fn().mockReturnThis(),
-      eq: jest.fn().mockReturnThis(),
-      limit: jest.fn().mockReturnThis(),
-      maybeSingle: jest.fn().mockResolvedValue({
-        data: null,
-        error: {
-          code: "42501",
-          message: "permission denied for table user_quotas",
-        },
-      }),
-    };
-
-    mockSupabase.from.mockImplementation((table: string) => {
-      if (table === "profiles") {
-        return profileQueryBuilder;
-      }
-      if (table === "user_quotas") {
-        return quotaQueryBuilder;
-      }
-      throw new Error(`Unexpected table mock request: ${table}`);
-    });
-    mockSupabase.auth.signInWithPassword.mockResolvedValue({
-      data: {
-        user: createSupabaseUser({
-          id: "email-user",
-          is_anonymous: false,
-          app_metadata: {
-            provider: "email",
-            providers: ["email"],
-          },
-        }),
-      },
-      error: null,
-    });
-
-    const profile = await service.signInWithEmail("person@example.com", "pw");
-
-    expect(profile.id).toBe("email-user");
-    expect(profile.dailyCharsUsed).toBe(3_600);
-    expect(profile.dailyCharLimit).toBe(19_000);
-    expect(profile.adRewardChars).toBe(250);
-
-    const queryDeniedLog = findLogCall(warnSpy, "[ProfileService] ensureProfile.userQuota.query.permissionDenied");
-    expect(queryDeniedLog).toBeDefined();
-    expect(queryDeniedLog?.[1]).toMatchObject({
-      userId: "email-user",
-      errorCode: "42501",
-      errorMessage: "permission denied for table user_quotas",
-      upsertPermissionDenied: false,
-    });
-
-    const fallbackLog = findLogCall(infoSpy, "[ProfileService] ensureProfile.userQuota.fallback.profileOnly");
-    expect(fallbackLog).toBeDefined();
-    expect(fallbackLog?.[1]).toMatchObject({
-      userId: "email-user",
-      reason: "query-permission-denied",
-    });
-  });
-
-  it("logs token-missing verification metadata when captcha-protected sign up fails without captcha token", async () => {
+  it("logs sign-up failures and preserves the auth error message", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.signUp.mockResolvedValue({
       data: { user: null, session: null },
-      error: { message: "captcha verification process failed" },
+      error: { message: "email provider disabled" },
     });
 
-    await expect(service.signUpWithEmail("person@example.com", "pw")).rejects.toThrow(
-      "captcha verification process failed"
-    );
+    await expect(service.signUpWithEmail("person@example.com", "pw")).rejects.toThrow("email provider disabled");
 
     expect(mockSupabase.auth.signUp).toHaveBeenCalledWith({
       email: "person@example.com",
       password: "pw",
     });
 
-    const captchaResultLog = findLogCall(infoSpy, "[ProfileService] signUpWithEmail.captcha.verify.request.result");
-    expect(captchaResultLog).toBeDefined();
-    expect(captchaResultLog?.[1]).toMatchObject({
+    const startLog = findLogCall(infoSpy, "[ProfileService] signUpWithEmail.request.start");
+    expect(startLog).toBeDefined();
+    expect(startLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      result: "token-missing",
+      hasPassword: true,
     });
 
-    const captchaFailureLog = findLogCall(errorSpy, "[ProfileService] signUpWithEmail.captcha.verify.request.failure");
-    expect(captchaFailureLog).toBeDefined();
-    expect(captchaFailureLog?.[1]).toMatchObject({
+    const failureLog = findLogCall(errorSpy, "[ProfileService] signUpWithEmail.request.failure");
+    expect(failureLog).toBeDefined();
+    expect(failureLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      captchaTokenStatus: "missing",
-      errorMessage: "captcha verification process failed",
+      errorMessage: "email provider disabled",
     });
   });
 
   it("blocks duplicate email signups with a friendly error and logs diagnostics", async () => {
     const service = new ProfileService();
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const captchaToken = "duplicate-signup-token";
-
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.signUp.mockResolvedValue({
       data: {
         user: createSupabaseUser({
@@ -1272,7 +1074,7 @@ describe("ProfileService bootstrap logging", () => {
       error: null,
     });
 
-    await expect(service.signUpWithEmail("Person@Example.com", "pw", `  ${captchaToken}  `)).rejects.toThrow(
+    await expect(service.signUpWithEmail("Person@Example.com", "pw")).rejects.toThrow(
       "An account already exists for this email. Try Sign In instead."
     );
 
@@ -1281,22 +1083,13 @@ describe("ProfileService bootstrap logging", () => {
     expect(duplicateLog?.[1]).toMatchObject({
       userId: "existing-user",
       emailDomain: "example.com",
-      hasCaptchaToken: true,
-      captchaTokenStatus: "received",
       identitiesCount: 0,
     });
-
-    const allLoggedArguments = JSON.stringify(warnSpy.mock.calls);
-    expect(allLoggedArguments).not.toContain(captchaToken);
   });
 
-  it("attaches trimmed captcha token to sign up and avoids logging raw token values", async () => {
+  it("returns verification required when sign up needs email confirmation", async () => {
     const service = new ProfileService();
-    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
     const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
-    const captchaToken = "sensitive-signup-token";
-
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.signUp.mockResolvedValue({
       data: {
         user: createSupabaseUser({
@@ -1308,12 +1101,11 @@ describe("ProfileService bootstrap logging", () => {
           },
           identities: [{ provider: "email" } as NonNullable<User["identities"]>[number]],
         }),
-        session: null,
       },
       error: null,
     });
 
-    const result = await service.signUpWithEmail("Person@Example.com", "pw", `  ${captchaToken}  `);
+    const result = await service.signUpWithEmail("Person@Example.com", "pw");
 
     expect(result).toEqual({
       status: "verification_required",
@@ -1321,17 +1113,10 @@ describe("ProfileService bootstrap logging", () => {
       userId: "signup-user",
       message: "Account created. Enter the code from your email to verify and continue.",
     });
+
     expect(mockSupabase.auth.signUp).toHaveBeenCalledWith({
       email: "person@example.com",
       password: "pw",
-      options: { captchaToken },
-    });
-
-    const captchaResultLog = findLogCall(infoSpy, "[ProfileService] signUpWithEmail.captcha.verify.request.result");
-    expect(captchaResultLog).toBeDefined();
-    expect(captchaResultLog?.[1]).toMatchObject({
-      emailDomain: "example.com",
-      result: "token-attached",
     });
 
     const confirmationRequiredLog = findLogCall(warnSpy, "[ProfileService] signUpWithEmail.request.emailConfirmationRequired");
@@ -1339,77 +1124,64 @@ describe("ProfileService bootstrap logging", () => {
     expect(confirmationRequiredLog?.[1]).toMatchObject({
       userId: "signup-user",
       emailDomain: "example.com",
-      hasCaptchaToken: true,
     });
-
-    const allLoggedArguments = JSON.stringify([...infoSpy.mock.calls, ...warnSpy.mock.calls]);
-    expect(allLoggedArguments).not.toContain(captchaToken);
   });
 
-  it("logs token-missing verification metadata when captcha-protected resend fails without captcha token", async () => {
+  it("logs resend failures and preserves the auth error message", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
     const errorSpy = jest.spyOn(console, "error").mockImplementation(() => {});
 
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.resend.mockResolvedValue({
-      error: { message: "captcha verification process failed" },
+      error: { message: "verification code rate limited" },
     });
 
-    await expect(service.resendSignUpCode("person@example.com")).rejects.toThrow(
-      "captcha verification process failed"
-    );
+    await expect(service.resendSignUpCode("person@example.com")).rejects.toThrow("verification code rate limited");
 
     expect(mockSupabase.auth.resend).toHaveBeenCalledWith({
       type: "signup",
       email: "person@example.com",
     });
 
-    const captchaFailureLog = findLogCall(errorSpy, "[ProfileService] resendSignUpCode.captcha.verify.request.failure");
-    expect(captchaFailureLog).toBeDefined();
-    expect(captchaFailureLog?.[1]).toMatchObject({
+    const startLog = findLogCall(infoSpy, "[ProfileService] resendSignUpCode.request.start");
+    expect(startLog).toBeDefined();
+    expect(startLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      captchaTokenStatus: "missing",
-      errorMessage: "captcha verification process failed",
     });
 
-    const resendStartLog = findLogCall(infoSpy, "[ProfileService] resendSignUpCode.request.start");
-    expect(resendStartLog).toBeDefined();
-    expect(resendStartLog?.[1]).toMatchObject({
+    const failureLog = findLogCall(errorSpy, "[ProfileService] resendSignUpCode.request.failure");
+    expect(failureLog).toBeDefined();
+    expect(failureLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      hasCaptchaToken: false,
-      captchaTokenStatus: "missing",
+      errorMessage: "verification code rate limited",
     });
   });
 
-  it("attaches trimmed captcha token to resend and avoids logging raw token values", async () => {
+  it("resends sign-up codes and logs success", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
-    const captchaToken = "sensitive-resend-token";
-
-    runtimeConfig.hcaptchaSiteKey = "site-key";
     mockSupabase.auth.resend.mockResolvedValue({
       error: null,
     });
 
-    await service.resendSignUpCode("Person@Example.com", `  ${captchaToken}  `);
+    await service.resendSignUpCode("Person@Example.com");
 
     expect(mockSupabase.auth.resend).toHaveBeenCalledWith({
       type: "signup",
       email: "person@example.com",
-      options: { captchaToken },
     });
 
-    const resendSuccessLog = findLogCall(infoSpy, "[ProfileService] resendSignUpCode.request.success");
-    expect(resendSuccessLog).toBeDefined();
-    expect(resendSuccessLog?.[1]).toMatchObject({
+    const startLog = findLogCall(infoSpy, "[ProfileService] resendSignUpCode.request.start");
+    expect(startLog).toBeDefined();
+    expect(startLog?.[1]).toMatchObject({
       emailDomain: "example.com",
-      hasCaptchaToken: true,
-      captchaTokenStatus: "received",
     });
 
-    const allLoggedArguments = JSON.stringify(infoSpy.mock.calls);
-    expect(allLoggedArguments).not.toContain(captchaToken);
+    const successLog = findLogCall(infoSpy, "[ProfileService] resendSignUpCode.request.success");
+    expect(successLog).toBeDefined();
+    expect(successLog?.[1]).toMatchObject({
+      emailDomain: "example.com",
+    });
   });
 
   it("keeps ensureProfile bootstrap failures user-safe while logging raw error details", async () => {

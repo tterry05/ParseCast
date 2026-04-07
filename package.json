@@ -6,6 +6,9 @@
   "scripts": {
     "start": "expo start",
     "android": "expo run:android",
+    "android:build": "cd android && .\\gradlew.bat assembleRelease -PreactNativeArchitectures=arm64-v8a",
+    "android:install": "adb install -r android/app/build/outputs/apk/release/app-release.apk",
+    "android:deploy": "npm run android:build && npm run android:install",
     "ios": "expo run:ios",
     "eas:build:android": "npx --yes eas-cli@latest build -p android --profile production",
     "eas:build:android:apk": "npx --yes eas-cli@latest build -p android --profile preview",

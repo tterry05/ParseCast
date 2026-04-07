@@ -88,18 +88,19 @@ export default function ReportIssueModalScreen() {
           platform: Platform.OS,
         },
       });
-      const issuePreview = issue.issueId.slice(0, 8);
       setIssueDetails("");
-      setSuccessMessage(`Thanks — issue ${issuePreview} has been submitted.`);
+      setSuccessMessage("Thanks — your issue has been submitted.");
       logger.info("report-issue.modal.submit.success", {
         source,
         issueId: issue.issueId,
+        createdAt: issue.createdAt,
       });
     } catch (error) {
       const message = error instanceof Error ? error.message : "Couldn't submit your issue right now. Please try again.";
       setErrorMessage(message);
-      logger.error("report-issue.modal.submit.failure", error, {
+      logger.info("report-issue.modal.submit.failure", {
         source,
+        error,
       });
     } finally {
       setSubmitting(false);

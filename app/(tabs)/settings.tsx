@@ -15,7 +15,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { downloadCacheService, getSupportedVoices } from "@/src/services";
-import { useAudioStore, useUserStore } from "@/src/store";
+import { useAudioStore, useSystemStore, useUserStore } from "@/src/store";
 import type { VoiceId } from "@/src/types";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -181,6 +181,8 @@ export default function SettingsScreen() {
   const setPlaybackSpeed = useAudioStore((state) => state.setPlaybackSpeed);
   const userId = useUserStore((state) => state.userId);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const themePreference = useSystemStore((state) => state.themePreference);
+  const setThemePreference = useSystemStore((state) => state.setThemePreference);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const isPremiumUser = useUserStore((state) => state.profile?.planTier === "pro");
   const profileRole = useUserStore((state) => state.profile?.role ?? "user");

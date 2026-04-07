@@ -4,6 +4,7 @@ Use this order unless a task explicitly needs a different path.
 
 ## 1) Device discovery and setup
 
+- Boot/connect the target simulator, emulator, or real device outside MCP first.
 - `mobile_list_available_devices`
 - `mobile_get_screen_size`
 - `mobile_get_orientation`
@@ -20,7 +21,7 @@ Use this order unless a task explicitly needs a different path.
 
 - Preferred: `mobile_list_elements_on_screen` (a11y-first and deterministic)
 - Fallback: `mobile_take_screenshot`
-- Artifact capture: `mobile_save_screenshot`
+- Artifact capture: `mobile_save_screenshot` (create the destination directory first)
 
 ## 4) Interaction primitives
 
@@ -39,9 +40,11 @@ Use this order unless a task explicitly needs a different path.
 3. Re-observe immediately.
 4. Assert expected state in text.
 5. Save screenshot when state changes or on failure.
+6. If Metro or another backend has just restarted, relaunch the app before continuing.
 
 ## Guardrails
 
 - Do not store credentials in prompts, screenshots, or logs.
 - Avoid blind coordinate tapping if a11y elements are available.
 - Prefer short, explicit sequences over large ambiguous prompts.
+- `mobile_save_screenshot` will not create directories; point it at an existing path.

@@ -35,6 +35,7 @@ type BootstrapUserState = Pick<
   | "bootstrapStatus"
   | "bootstrapError"
   | "setBootstrapStatus"
+  | "clearUserSession"
   | "setUserSession"
   | "setAuthGuidance"
   | "recordSessionRefreshOutcome"
@@ -82,6 +83,7 @@ const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSyste
 const mockGetClientConfig = audioService.getClientConfig as jest.MockedFunction<typeof audioService.getClientConfig>;
 
 const setBootstrapStatus = jest.fn();
+const clearUserSession = jest.fn();
 const setUserSession = jest.fn();
 const setAuthGuidance = jest.fn();
 const recordSessionRefreshOutcome = jest.fn();
@@ -95,6 +97,7 @@ function mockStoreState(overrides?: Partial<BootstrapUserState>, systemOverrides
     bootstrapStatus: "idle",
     bootstrapError: null,
     setBootstrapStatus,
+    clearUserSession,
     setUserSession,
     setAuthGuidance,
     recordSessionRefreshOutcome,
@@ -141,6 +144,25 @@ describe("useBootstrap voice defaults", () => {
         guidanceMessage: null,
         failureReason: null,
       },
+    });
+  });
+
+  it("falls back to ready state when anonymous bootstrap is rate-limited", async () => {
+    mockBootstrapSession.mockRejectedValue(new Error("We couldn't start anonymous mode right now. Please try again."));
+
+    const { result } = renderBootstrapHook();
+
+    act(() => {
+      result.current.bootstrap();
+    });
+
+    await waitFor(() => {
+      expect(clearUserSession).toHaveBeenCalled();
+      expect(setLastSignOutReason).toHaveBeenCalledWith("session_missing");
+      expect(setAuthGuidance).toHaveBeenCalledWith(
+        "Anonymous startup is temporarily unavailable. Sign in to continue syncing your account."
+      );
+      expect(setBootstrapStatus).toHaveBeenLastCalledWith("ready");
     });
   });
 

@@ -1,6 +1,6 @@
 import "jsr:@supabase/functions-js/edge-runtime.d.ts";
 
-import { clearConfigCache } from "../_shared/config.ts";
+import { clearConfigCache, saveConfigPatch, type AppControlConfigPatch } from "../_shared/config.ts";
 import { requireAdminContext } from "../_shared/auth.ts";
 import { initSentry, serveWithSentry } from "../_shared/sentry.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
@@ -66,36 +66,26 @@ serveWithSentry("admin-safety-rules-update", async (request) => {
     }, request);
   }
 
+  const patch: AppControlConfigPatch = {};
   for (const update of updates) {
-    const { data: current } = await context.serviceClient
-      .from("remote_config")
-      .select("version")
-      .eq("key", update.key)
-      .limit(1)
-      .maybeSingle<{ version: number }>();
-
-    const { error } = await context.serviceClient.from("remote_config").upsert(
-      {
-        key: update.key,
-        value: update.value,
-        changed_by: context.userId,
-        version: (current?.version ?? 0) + 1,
-        effective_at: new Date().toISOString(),
-      },
-      {
-        onConflict: "key",
-      }
-    );
-
-    if (error) {
-      return problem({
-        type: "urn:parsecast:problems:config-update-failed",
-        title: "Safety rules update failed",
-        status: 500,
-        detail: error.message,
-        instance: `urn:parsecast:req:${requestId}`,
-      }, request);
+    if (update.key === "minimum_text_length") {
+      patch.minimum_text_length = update.value as number;
+      continue;
     }
+
+    if (update.key === "nsfw_allowed") {
+      patch.nsfw_allowed = update.value as boolean;
+    }
+  }
+  const saveResult = await saveConfigPatch(context.serviceClient, context.userId, patch);
+  if (saveResult.error) {
+    return problem({
+      type: "urn:parsecast:problems:config-update-failed",
+      title: "Safety rules update failed",
+      status: 500,
+      detail: saveResult.error,
+      instance: `urn:parsecast:req:${requestId}`,
+    }, request);
   }
 
   await context.serviceClient.from("admin_audit_log").insert({
@@ -111,7 +101,7 @@ serveWithSentry("admin-safety-rules-update", async (request) => {
     {
       success: true,
       action: "admin-safety-rules-update",
-      updatedAt: new Date().toISOString(),
+      updatedAt: saveResult.updatedAt,
     },
     200,
     {

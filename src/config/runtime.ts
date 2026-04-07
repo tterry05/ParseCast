@@ -13,28 +13,20 @@ export interface PublicRuntimeConfig {
   revenueCatGoogleApiKey: string;
 }
 
-function readValue(key: string): string {
-  const value = process.env[key];
-  if (!value || value.trim().length === 0) {
-    return "";
-  }
-
-  return value.trim();
-}
-
 export const runtimeConfig: PublicRuntimeConfig = {
-  supabaseUrl: readValue("EXPO_PUBLIC_SUPABASE_URL"),
-  supabaseAnonKey: readValue("EXPO_PUBLIC_SUPABASE_ANON_KEY"),
-  admobAndroidAppId: readValue("EXPO_PUBLIC_ADMOB_ANDROID_APP_ID"),
-  admobIosAppId: readValue("EXPO_PUBLIC_ADMOB_IOS_APP_ID"),
-  admobAndroidBannerId: readValue("EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID"),
-  admobIosBannerId: readValue("EXPO_PUBLIC_ADMOB_IOS_BANNER_ID"),
-  admobAndroidInterstitialId: readValue("EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID"),
-  admobIosInterstitialId: readValue("EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL_ID"),
-  admobAndroidRewardedId: readValue("EXPO_PUBLIC_ADMOB_ANDROID_REWARDED_ID"),
-  admobIosRewardedId: readValue("EXPO_PUBLIC_ADMOB_IOS_REWARDED_ID"),
-  revenueCatAppleApiKey: readValue("EXPO_PUBLIC_REVENUECAT_APPLE_KEY"),
-  revenueCatGoogleApiKey: readValue("EXPO_PUBLIC_REVENUECAT_GOOGLE_KEY"),
+  supabaseUrl: process.env.EXPO_PUBLIC_SUPABASE_URL?.trim() ?? "",
+  supabaseAnonKey: process.env.EXPO_PUBLIC_SUPABASE_ANON_KEY?.trim() ?? "",
+  admobAndroidAppId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_APP_ID?.trim() ?? "",
+  admobIosAppId: process.env.EXPO_PUBLIC_ADMOB_IOS_APP_ID?.trim() ?? "",
+  admobAndroidBannerId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_BANNER_ID?.trim() ?? "",
+  admobIosBannerId: process.env.EXPO_PUBLIC_ADMOB_IOS_BANNER_ID?.trim() ?? "",
+  admobAndroidInterstitialId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_INTERSTITIAL_ID?.trim() ?? "",
+  admobIosInterstitialId: process.env.EXPO_PUBLIC_ADMOB_IOS_INTERSTITIAL_ID?.trim() ?? "",
+  // Note: .env key is EXPO_PUBLIC_ADMOB_ANDROID_REWARD_ID (no 'ed')
+  admobAndroidRewardedId: process.env.EXPO_PUBLIC_ADMOB_ANDROID_REWARD_ID?.trim() ?? "",
+  admobIosRewardedId: process.env.EXPO_PUBLIC_ADMOB_IOS_REWARD_ID?.trim() ?? "",
+  revenueCatAppleApiKey: process.env.EXPO_PUBLIC_REVENUECAT_APPLE_KEY?.trim() ?? "",
+  revenueCatGoogleApiKey: process.env.EXPO_PUBLIC_REVENUECAT_GOOGLE_KEY?.trim() ?? "",
 };
 
 export function hasSupabaseClientConfig(): boolean {

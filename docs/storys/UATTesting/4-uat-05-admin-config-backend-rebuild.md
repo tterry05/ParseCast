@@ -6,7 +6,7 @@
 - Epic: UATTesting
 - Priority: 5
 - Story Type: Refactoring
-- Status: Pending
+- Status: Done
 - Depends On: none
 
 ## User Story
@@ -37,6 +37,6 @@ As an admin, I want a smaller, reliable config backend so app-control settings a
 
 ## Validation Checkpoint
 
-- [ ] Run the targeted Supabase/function tests for config readers and writers.
-- [ ] Run the repo typecheck after the schema and API updates.
+- [x] Run the targeted Supabase/function tests for config readers and writers.
+- [x] Run the repo typecheck after the schema and API updates.
 

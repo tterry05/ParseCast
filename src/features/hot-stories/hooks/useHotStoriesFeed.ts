@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { audioService, hasActiveSupabaseSession, subredditIconService } from "@/src/services";
 import { HOT_STORIES_AUTO_REFETCH_COOLDOWN_MS, shouldSkipHotStoriesAutoRefetch } from "@/src/features/hot-stories/refresh";
-import { useAppStore } from "@/src/store";
+import { useAppStore, useUserStore } from "@/src/store";
 import type { HotStoriesRequest, HotStoriesResponse, HotStoryItem, ProblemDetails, ToggleEpisodeLikeResponse, VoiceId } from "@/src/types";
 import { coerceSubredditLabel } from "@/src/utils/reddit-normalization";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -302,6 +302,7 @@ function resolveErrorMessage(problem: ProblemDetails | null): string | null {
 export function useHotStoriesFeed(): UseHotStoriesFeedResult {
   const initialCacheEntry = readFreshCacheEntry(undefined);
   const bootstrapStatus = useAppStore((state) => state.bootstrapStatus);
+  const isAnonymous = useUserStore((state) => state.isAnonymous);
   const [state, setState] = useState<HotStoriesInternalState>({
     status: initialCacheEntry ? (initialCacheEntry.cards.length > 0 ? "success" : "empty") : "idle",
     feed: initialCacheEntry?.feed ?? null,
@@ -647,6 +648,10 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
 
   const toggleLike = useCallback(
     async (episodeId: string): Promise<ToggleEpisodeLikeResponse | null> => {
+      if (isAnonymous) {
+        return null;
+      }
+
       const previousCard = state.cards.find((card) => card.episodeId === episodeId) ?? null;
       const previousSnapshot: LikeStateSnapshot | null = previousCard
         ? {
@@ -732,7 +737,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       });
       return result.data;
     },
-    [state.cards]
+    [isAnonymous, state.cards]
   );
 
   return useMemo(

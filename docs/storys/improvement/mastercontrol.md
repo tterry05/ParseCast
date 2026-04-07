@@ -243,3 +243,10 @@ Use this file as the orchestration contract for sequential/phased implementation
   - `npm run --silent typecheck`
   - `npm test -- --runInBand --watchAll=false`
   - `npm run --silent test:smoke`
+
+## UAT Review Attempt
+
+- UATTesting work is complete in `docs/storys/UATTesting/mastercontrol.md`.
+- Mobile MCP review resumed after booting the Android emulator; `Pixel_9a` is visible to Mobile MCP as `emulator-5554`.
+- Metro is now serving on port 8081, so the app can be rechecked from a live bundle instead of the earlier redbox state.
+- Save UAT screenshots to an existing session directory so `mobile_save_screenshot` has a valid destination.

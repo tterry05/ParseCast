@@ -119,6 +119,20 @@ function resolveFallbackPodcastGuestVoice(hostVoice: VoiceId): VoiceId {
   return hostVoice === "Kore" ? "Puck" : "Kore";
 }
 
+function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, guestVoiceId: VoiceId): { label: string; body: string } {
+  if (mode === "podcast") {
+    return {
+      label: "Podcast ready",
+      body: `Podcast mode will queue a two-voice episode using ${hostVoiceId} and ${guestVoiceId}.`,
+    };
+  }
+
+  return {
+    label: "Narration ready",
+    body: `Narration mode will queue a single-voice episode using ${hostVoiceId}.`,
+  };
+}
+
 function buildRetryRequestFromGenerationJob(job: GenerationJobListItem): GenerateAudioRequest {
   if (job.generationMode === "podcast") {
     const hostVoice = job.podcastHostVoiceId ?? job.requestedVoiceId;
@@ -229,6 +243,16 @@ export default function HomeScreen() {
     isAutoRefreshing: false,
   });
 
+  useEffect(() => {
+    const nextGuestVoice = resolveFallbackPodcastGuestVoice(voicePreference);
+    if (state.podcastHostVoiceId !== voicePreference) {
+      dispatch({ type: "SET_HOST_VOICE", payload: voicePreference });
+    }
+    if (state.podcastGuestVoiceId !== nextGuestVoice) {
+      dispatch({ type: "SET_GUEST_VOICE", payload: nextGuestVoice });
+    }
+  }, [state.podcastGuestVoiceId, state.podcastHostVoiceId, voicePreference]);
+
   const lastSubmittedGenerateRequestRef = useRef<GenerateAudioRequest | null>(null);
   const generationRetryAttemptsRef = useRef<Map<string, number>>(new Map());
   const jobNotificationStateRef = useRef<Map<string, JobNotificationTracker>>(new Map());
@@ -252,7 +276,7 @@ export default function HomeScreen() {
       dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
 
       const result = await generate(requestPayload);
-      if (result.outcome === "enqueued") {
+      if (result.outcome === "queued") {
         dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
         lastSubmittedGenerateRequestRef.current = null;
         logger.info("generation.request.completed", { requestKey, isRetry });
@@ -297,13 +321,18 @@ export default function HomeScreen() {
       dispatch({ type: "SET_ERROR_MESSAGE", payload: "Please enter a valid Reddit URL." });
       return;
     }
+    const isPodcastMode = state.generationMode === "podcast";
     const requestPayload: GenerateAudioRequest = {
       redditUrl: cleanUrl,
-      voiceId: voicePreference,
+      voiceId: isPodcastMode ? state.podcastHostVoiceId : voicePreference,
       mode: state.generationMode,
-      podcastHostVoiceId: state.generationMode === "podcast" ? state.podcastHostVoiceId : undefined,
-      podcastGuestVoiceId: state.generationMode === "podcast" ? state.podcastGuestVoiceId : undefined,
       requestId: `mobile-submit-${Date.now()}`,
+      ...(isPodcastMode
+        ? {
+            podcastHostVoiceId: state.podcastHostVoiceId,
+            podcastGuestVoiceId: state.podcastGuestVoiceId,
+          }
+        : {}),
     };
     await submitGenerationRequest(requestPayload, false);
   }, [state.redditUrl, state.generationMode, state.podcastHostVoiceId, state.podcastGuestVoiceId, voicePreference, submitGenerationRequest]);
@@ -323,16 +352,16 @@ export default function HomeScreen() {
 
         <GenerationForm
           redditUrl={state.redditUrl}
-          setRedditUrl={(val) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
+          setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
           isGenerating={isGenerating}
           onGenerate={handleGeneratePress}
           errorMessage={state.errorMessage}
           generationMode={state.generationMode}
-          setGenerationMode={(val) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
+          setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
           podcastHostVoiceId={state.podcastHostVoiceId}
-          setHostVoice={(val) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
+          setHostVoice={(val: VoiceId) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
           podcastGuestVoiceId={state.podcastGuestVoiceId}
-          setGuestVoice={(val) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
+          setGuestVoice={(val: VoiceId) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
           palette={palette}
           ui={ui}
         />
@@ -376,6 +405,8 @@ function AuthCtaCard({ accountRoute, ui }: any) {
 }
 
 function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
+  const modePreview = describeGenerationMode(generationMode, podcastHostVoiceId, podcastGuestVoiceId);
+
   return (
     <View style={ui.card}>
       <Text style={ui.sectionTitle}>Reddit Link</Text>
@@ -404,6 +435,23 @@ function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, err
             </Pressable>
           ))}
         </View>
+      </View>
+
+      <View
+        style={[
+          styles.modeSummaryCard,
+          {
+            backgroundColor: generationMode === "podcast" ? palette.accentMuted : palette.surfaceElevated,
+            borderColor: generationMode === "podcast" ? palette.accent : palette.border,
+          },
+        ]}
+      >
+        <Text style={[styles.modeSummaryLabel, { color: generationMode === "podcast" ? palette.accent : palette.textMuted }]}>
+          {modePreview.label}
+        </Text>
+        <Text style={[ui.bodyText, styles.modeSummaryBody, { color: palette.textPrimary }]}>
+          {modePreview.body}
+        </Text>
       </View>
 
       <Pressable style={[ui.primaryButton, { marginTop: spacing.lg }, isGenerating && { opacity: 0.7 }]} onPress={onGenerate} disabled={isGenerating}>
@@ -460,6 +508,22 @@ const styles = StyleSheet.create({
   modeRow: {
     flexDirection: "row",
     gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  modeSummaryCard: {
+    borderWidth: 1,
+    borderRadius: 12,
+    marginTop: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  modeSummaryLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.4,
+    textTransform: "uppercase",
+  },
+  modeSummaryBody: {
     marginTop: spacing.xs,
   },
   modeChip: {

@@ -70,6 +70,11 @@ function toBootstrapGuidance(message: string): string {
   return "Startup unexpected failure. See bootstrap logs for details.";
 }
 
+function shouldUseAnonymousRateLimitFallback(message: string): boolean {
+  const normalized = message.trim().toLowerCase();
+  return normalized.includes("anonymous mode") || normalized.includes("rate limit");
+}
+
 export interface BootstrapState {
   isReady: boolean;
   isLoading: boolean;
@@ -81,6 +86,7 @@ export function useBootstrap(): BootstrapState {
   const bootstrapStatus = useUserStore((state) => state.bootstrapStatus);
   const bootstrapError = useUserStore((state) => state.bootstrapError);
   const setBootstrapStatus = useUserStore((state) => state.setBootstrapStatus);
+  const clearUserSession = useUserStore((state) => state.clearUserSession);
   const setUserSession = useUserStore((state) => state.setUserSession);
   const setAuthGuidance = useUserStore((state) => state.setAuthGuidance);
   const recordSessionRefreshOutcome = useUserStore((state) => state.recordSessionRefreshOutcome);
@@ -203,6 +209,19 @@ export function useBootstrap(): BootstrapState {
           error instanceof Error && error.message.trim().length > 0
             ? error.message.trim()
             : "bootstrap-unknown-error";
+        if (shouldUseAnonymousRateLimitFallback(technicalMessage)) {
+          logger.info("bootstrap.anonymous-rate-limit.fallback", {
+            elapsedMs: Date.now() - startedAt,
+            fromStatus: "loading",
+            toStatus: "ready",
+            technicalMessage,
+          });
+          clearUserSession();
+          setLastSignOutReason("session_missing");
+          setAuthGuidance("Anonymous startup is temporarily unavailable. Sign in to continue syncing your account.");
+          setBootstrapStatus("ready");
+          return;
+        }
         logger.error("bootstrap.failed", error, {
           elapsedMs: Date.now() - startedAt,
           fromStatus: "loading",
@@ -223,6 +242,7 @@ export function useBootstrap(): BootstrapState {
     bootstrapStatus,
     recordSessionRefreshOutcome,
     setAuthGuidance,
+    clearUserSession,
     setBootstrapStatus,
     setConfiguredDefaultVoice,
     setSafetyToggles,

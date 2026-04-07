@@ -51,14 +51,17 @@ export function useGenerateAudio(): GenerationState {
 
   const generate = useCallback(
     async (request: GenerateAudioRequest): Promise<GenerateRequestResult> => {
-      const requestKey = `${request.mode ?? "narration"}:${request.voiceId}:${request.podcastHostVoiceId ?? "none"}:${request.podcastGuestVoiceId ?? "none"}:${request.confirmVoiceVariant === true ? "confirm" : "default"}:${request.redditUrl.trim().toLowerCase()}`;
+      const mode = request.mode ?? "narration";
+      const podcastHostVoiceId = mode === "podcast" ? request.podcastHostVoiceId : undefined;
+      const podcastGuestVoiceId = mode === "podcast" ? request.podcastGuestVoiceId : undefined;
+      const requestKey = `${mode}:${request.voiceId}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${request.confirmVoiceVariant === true ? "confirm" : "default"}:${request.redditUrl.trim().toLowerCase()}`;
       const inputLog = sanitizeUrlForLog(request.redditUrl);
       logger.info("generation.start", {
         requestId: request.requestId ?? null,
         voiceId: request.voiceId,
-        mode: request.mode ?? "narration",
-        podcastHostVoiceId: request.podcastHostVoiceId ?? null,
-        podcastGuestVoiceId: request.podcastGuestVoiceId ?? null,
+        mode,
+        podcastHostVoiceId: podcastHostVoiceId ?? null,
+        podcastGuestVoiceId: podcastGuestVoiceId ?? null,
         redditInputLength: request.redditUrl.trim().length,
         redditInputHost: inputLog.host,
         redditInputPathPreview: inputLog.pathPreview,
@@ -83,15 +86,14 @@ export function useGenerateAudio(): GenerationState {
       setStatusMessage("Submitting to the queue...");
 
       try {
-        const mode = request.mode ?? "narration";
         const result = await audioService.submitGenerationJob({
           redditUrl: request.redditUrl,
           voiceId: request.voiceId,
           mode,
           ...(mode === "podcast"
             ? {
-                podcastHostVoiceId: request.podcastHostVoiceId,
-                podcastGuestVoiceId: request.podcastGuestVoiceId,
+                podcastHostVoiceId: request.podcastHostVoiceId!,
+                podcastGuestVoiceId: request.podcastGuestVoiceId!,
               }
             : {}),
           ...(request.confirmVoiceVariant !== undefined

@@ -4,6 +4,7 @@ import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotS
 import { useHotStoriesFeed } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 import { audioService, hasActiveSupabaseSession, subredditIconService } from "@/src/services";
 import { useAppStore } from "@/src/store";
+import type { UserProfile } from "@/src/types";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
 jest.mock("@/src/services", () => ({
@@ -61,6 +62,39 @@ const defaultFilters: HotStoriesFilterState = {
   generationMode: "all",
   age: "all",
   sort: "popular",
+};
+
+const authenticatedProfile: UserProfile = {
+  id: "user-1",
+  role: "user",
+  planTier: "free",
+  dailyCount: 0,
+  dailyLimit: 5,
+  dailyCharsUsed: 0,
+  dailyCharLimit: 20000,
+  adRewardChars: 0,
+  adRewardCounter: 0,
+  lastResetAt: "2026-04-02T12:30:00.000Z",
+  createdAt: "2026-01-01T00:00:00.000Z",
+  updatedAt: "2026-01-01T00:00:00.000Z",
+  quota: {
+    charsUsedToday: 0,
+    baseCharLimit: 20000,
+    adRewardChars: 0,
+    totalBudgetChars: 20000,
+    remainingChars: 20000,
+    resetAt: "2026-04-02T12:30:00.000Z",
+  },
+  trialGenerationsRemaining: 0,
+  subscriptionCredits: 0,
+  creditBalance: 0,
+  isPremium: false,
+  premiumExpiresAt: null,
+  rewardedGrantCount: 0,
+  libraryItemCount: 0,
+  preferredVoice: null,
+  preferredPlaybackSpeed: 1,
+  preferredAudioQuality: "standard",
 };
 
 function makeHotStoriesResponse(overrides?: { likedByMe?: boolean; likeCount?: number }) {
@@ -239,6 +273,11 @@ describe("useHotStoriesFeed cache behavior", () => {
     jest.clearAllMocks();
     jest.useFakeTimers();
     jest.setSystemTime(new Date("2026-04-02T12:30:00.000Z"));
+    useAppStore.getState().setUserSession({
+      userId: "user-1",
+      isAnonymous: false,
+      profile: authenticatedProfile,
+    });
     useAppStore.getState().setBootstrapStatus("ready");
     (subredditIconService.getIconUrl as jest.Mock).mockResolvedValue("https://example.com/icon.png");
     (subredditIconService.getCachedIconUrl as jest.Mock).mockReturnValue(null);
@@ -256,6 +295,7 @@ describe("useHotStoriesFeed cache behavior", () => {
   });
 
   afterEach(() => {
+    useAppStore.getState().clearUserSession();
     jest.useRealTimers();
   });
 
@@ -684,5 +724,25 @@ describe("useHotStoriesFeed cache behavior", () => {
     expect(result.current.cards[0]?.likeCount).toBe(4);
     expect(result.current.errorMessage).toBe("Unable to save like right now.");
     expect(audioService.toggleEpisodeLike).toHaveBeenCalledTimes(1);
+  });
+
+  it("no-ops likes for anonymous users", async () => {
+    useAppStore.getState().clearUserSession();
+    (audioService.getHotStories as jest.Mock).mockResolvedValue(makeHotStoriesResponse());
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "popular",
+        window: "all",
+      });
+    });
+
+    const toggleResult = await result.current.toggleLike("ep1");
+
+    expect(toggleResult).toBeNull();
+    expect(audioService.toggleEpisodeLike).not.toHaveBeenCalled();
+    expect(result.current.cards[0]?.likedByMe).toBe(false);
+    expect(result.current.cards[0]?.likeCount).toBe(4);
   });
 });

@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -9,6 +9,8 @@ type ExpoFileSystemMockModule = typeof import("expo-file-system") & {
   __getFileContent(path: string): string | null;
   __seedFile(path: string, content: string): void;
 };
+
+let mockFocusEffectInvoked = false;
 
 type MockProfileService = {
   signUpWithEmail: jest.Mock;
@@ -37,7 +39,13 @@ jest.mock("@/src/config/runtime", () => ({
 }));
 
 jest.mock("expo-router", () => ({
-  useFocusEffect: (callback: () => void | (() => void)) => callback(),
+  useFocusEffect: (callback: () => void | (() => void)) => {
+    if (mockFocusEffectInvoked) {
+      return undefined;
+    }
+    mockFocusEffectInvoked = true;
+    return callback();
+  },
 }));
 
 jest.mock("react-native-safe-area-context", () => ({
@@ -135,6 +143,7 @@ describe("Account screen pending verification storage", () => {
   beforeEach(() => {
     jest.useRealTimers();
     jest.clearAllMocks();
+    mockFocusEffectInvoked = false;
     mockStores();
     const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
     services.__mockProfileService.signUpWithEmail.mockResolvedValue({
@@ -164,6 +173,27 @@ describe("Account screen pending verification storage", () => {
 
     expect(savedContent).toBe(JSON.stringify({ email: "newuser@example.com" }));
     expect(savedContent).not.toContain("super-secret-password");
+  });
+
+  it("uses the returned profile directly when sign-in succeeds", async () => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    const profile = { id: "signed-in-user", planTier: "free" } as unknown as AppStore["profile"];
+    services.__mockProfileService.signInWithEmail.mockResolvedValue(profile);
+
+    render(<AccountScreen />);
+
+    fireEvent.changeText(screen.getByPlaceholderText("Email"), "SignedIn@example.com");
+    fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
+    fireEvent.press(screen.getByText("Sign In"));
+
+    await waitFor(() => {
+      expect(services.__mockProfileService.signInWithEmail).toHaveBeenCalledTimes(1);
+      expect(baseUserState.setUserSession).toHaveBeenCalledWith({
+        userId: "signed-in-user",
+        isAnonymous: false,
+        profile,
+      });
+    });
   });
 
   it("rewrites an old verification file without the password", async () => {
@@ -202,8 +232,43 @@ describe("Account screen pending verification storage", () => {
     fireEvent.press(screen.getByText("Sign In"));
 
     await screen.findByText("Verify your email");
+    expect(services.__mockProfileService.signInWithEmail).toHaveBeenCalledTimes(1);
 
     const savedContent = fileSystemMock.__getFileContent("document/parsecast/pending-email-verification.json");
     expect(savedContent).toBe(JSON.stringify({ email: "unverified@example.com" }));
+  });
+
+  it("uses the real verification and resend methods on the verification screen", async () => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fileSystemMock = require("expo-file-system") as ExpoFileSystemMockModule;
+    const verifiedProfile = { id: "verified-user", planTier: "pro" } as unknown as AppStore["profile"];
+    fileSystemMock.__seedFile(
+      "document/parsecast/pending-email-verification.json",
+      JSON.stringify({ email: "pending@example.com" })
+    );
+    services.__mockProfileService.verifyEmailCode.mockResolvedValue(verifiedProfile);
+    services.__mockProfileService.resendSignUpCode.mockResolvedValue(undefined);
+
+    render(<AccountScreen />);
+
+    await screen.findByText("Verify your email");
+
+    fireEvent.press(screen.getByText("Resend Code"));
+    await screen.findByText("Verification code sent. Check your inbox for the latest code.");
+    expect(services.__mockProfileService.resendSignUpCode).toHaveBeenCalledWith("pending@example.com");
+
+    fireEvent.changeText(screen.getByPlaceholderText("6-digit code"), "123456");
+    fireEvent.press(screen.getByText("Verify Code"));
+
+    await waitFor(() => {
+      expect(services.__mockProfileService.verifyEmailCode).toHaveBeenCalledWith("pending@example.com", "123456");
+    });
+    expect(baseUserState.setUserSession).toHaveBeenCalledWith({
+      userId: "verified-user",
+      isAnonymous: false,
+      profile: verifiedProfile,
+    });
+    expect(fileSystemMock.__getFileContent("document/parsecast/pending-email-verification.json")).toBeNull();
   });
 });

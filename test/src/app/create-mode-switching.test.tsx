@@ -1,0 +1,228 @@
+import React from "react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { router } from "expo-router";
+
+import CreateScreen from "@/app/(tabs)/create";
+import { useGenerateAudio } from "@/src/features/generation";
+import { useLibrary } from "@/src/features/library";
+import { useUserStore } from "@/src/store";
+import type { AppStore } from "@/src/store/store.types";
+
+jest.mock("expo-router", () => ({
+  router: {
+    push: jest.fn(),
+  },
+  useFocusEffect: jest.fn(),
+}));
+
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
+}));
+
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
+jest.mock("@/src/features/generation", () => ({
+  useGenerateAudio: jest.fn(),
+}));
+
+jest.mock("@/src/features/library", () => ({
+  useLibrary: jest.fn(),
+}));
+
+jest.mock("@/src/features/auth", () => ({
+  resolveAccountEntryRoute: jest.fn(() => "/(tabs)/account"),
+}));
+
+jest.mock("@/src/store", () => ({
+  useAudioStore: jest.fn(),
+  useSystemStore: jest.fn(),
+  useUserStore: jest.fn(),
+}));
+
+jest.mock("@/src/components/ui/AlbumCard", () => ({
+  AlbumCard: () => null,
+}));
+
+jest.mock("@/src/components/ui/GenerationErrorNotice", () => ({
+  GenerationErrorNotice: () => null,
+}));
+
+jest.mock("@/src/services", () => ({
+  adminService: {},
+  audioService: {},
+  subredditIconService: {},
+}));
+
+type CreateUserState = Pick<AppStore, "voicePreference" | "profile" | "isAnonymous" | "safetyToggles">;
+
+const mockUseGenerateAudio = useGenerateAudio as jest.MockedFunction<typeof useGenerateAudio>;
+const mockUseLibrary = useLibrary as jest.MockedFunction<typeof useLibrary>;
+const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
+const mockGenerateAudio = jest.fn();
+
+const baseUserState: CreateUserState = {
+  voicePreference: "Zephyr",
+  profile: null,
+  isAnonymous: false,
+  safetyToggles: {
+    hotStoriesEnabled: true,
+    accountTabEnabled: true,
+    sessionDiagnosticsEnabled: false,
+    bannerMessage: null,
+    bannerType: null,
+    readOnlyModeEnabled: false,
+    adsEnabled: true,
+  },
+};
+
+function mockUserStore(overrides?: Partial<CreateUserState>): void {
+  const state: CreateUserState = {
+    ...baseUserState,
+    ...overrides,
+  };
+
+  mockUseUserStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(state as unknown as AppStore)) as typeof useUserStore
+  );
+}
+
+function mockLibraryState(): void {
+  mockUseLibrary.mockReturnValue(
+    {
+      episodes: [],
+      pendingGenerations: [],
+      refresh: jest.fn(async () => undefined),
+    } as never
+  );
+}
+
+function mockGenerateHook(): void {
+  mockUseGenerateAudio.mockReturnValue(
+    {
+      loading: false,
+      problem: null,
+      statusMessage: "Ready to queue your first episode.",
+      generate: mockGenerateAudio,
+    } as never
+  );
+}
+
+function renderCreateScreen(overrides?: Partial<CreateUserState>): void {
+  mockUserStore(overrides);
+  mockLibraryState();
+  mockGenerateHook();
+  render(<CreateScreen />);
+}
+
+describe("Create mode switching", () => {
+  beforeEach(() => {
+    jest.clearAllMocks();
+    renderCreateScreen();
+  });
+
+  it("updates the visible mode copy when the toggle changes", () => {
+    expect(screen.getByText("Narration ready")).toBeTruthy();
+    expect(screen.getByText("Narration mode will queue a single-voice episode using Zephyr.")).toBeTruthy();
+
+    act(() => {
+      fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
+    });
+
+    expect(screen.queryByText("Narration ready")).toBeNull();
+    expect(screen.getByText("Podcast ready")).toBeTruthy();
+    expect(screen.getByText("Podcast mode will queue a two-voice episode using Zephyr and Kore.")).toBeTruthy();
+  });
+
+  it("queues a narration request with the selected voice and returns to library on success", async () => {
+    mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
+
+    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mockGenerateAudio).toHaveBeenCalledWith(
+        expect.objectContaining({
+          redditUrl,
+          voiceId: "Zephyr",
+          mode: "narration",
+        })
+      )
+    );
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/library"));
+    expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
+  });
+
+  it("queues a podcast request with the selected host and guest voices", async () => {
+    mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
+
+    act(() => {
+      fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
+    });
+
+    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mockGenerateAudio).toHaveBeenCalledWith(
+        expect.objectContaining({
+          redditUrl,
+          voiceId: "Zephyr",
+          mode: "podcast",
+          podcastHostVoiceId: "Zephyr",
+          podcastGuestVoiceId: "Kore",
+        })
+      )
+    );
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/library"));
+  });
+
+  it("shows cache reuse without navigating away", async () => {
+    mockGenerateAudio.mockResolvedValue(
+      {
+        outcome: "cache_reused",
+        response: {
+          requestId: "request-cache",
+          accepted: false,
+          outcome: "cache_reused",
+          resolvedReddit: {
+            canonicalUrl: "https://www.reddit.com/r/reactnative/comments/abc123/example_post/",
+            redditUrlHash: "hash-abc123",
+          },
+          episode: {
+            id: "episode-1",
+          },
+        },
+      } as never
+    );
+
+    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() => expect(screen.getByText("Already Generated")).toBeTruthy());
+    expect(mockRouterPush).not.toHaveBeenCalled();
+    expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
+  });
+});

@@ -1,10 +1,10 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import HomeScreen from "@/app/(tabs)/index";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { useHotStoriesFeed } from "@/src/features/hot-stories";
-import type { HotStoryCardModel } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
+import type { HotStoryCardModel, UseHotStoriesFeedResult } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -34,8 +34,8 @@ jest.mock("@/src/features/auth", () => ({
 }));
 
 jest.mock("@/src/features/hot-stories", () => ({
+  ...jest.requireActual("@/src/features/hot-stories"),
   useHotStoriesFeed: jest.fn(),
-  filterHotStoryCards: jest.fn((cards: readonly HotStoryCardModel[]) => [...cards]),
 }));
 
 jest.mock("@/src/features/downloads", () => ({
@@ -153,6 +153,23 @@ function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsSta
   };
 }
 
+function createHotStoriesState(overrides?: Partial<UseHotStoriesFeedResult>): UseHotStoriesFeedResult {
+  return {
+    status: "success",
+    feed: null,
+    cards: [baseCard],
+    error: null,
+    errorMessage: null,
+    isFetching: false,
+    hasPicks: true,
+    lastSuccessfulFetchAt: "2026-01-01T00:00:00.000Z",
+    refetch: async () => undefined,
+    retry: async () => undefined,
+    toggleLike: async () => null,
+    ...overrides,
+  };
+}
+
 function mockStores(overrides?: { user?: Partial<UserState>; audio?: Partial<AudioState> }): void {
   const userState = {
     ...baseUserState,
@@ -226,6 +243,40 @@ describe("Hot This Week card polish", () => {
     expect(screen.getByTestId("hot-stories-loading-skeleton")).toBeTruthy();
     expect(screen.getByTestId("hot-story-skeleton-1")).toBeTruthy();
     expect(screen.getByText("Loading hot stories...")).toBeTruthy();
+  });
+
+  it("reveals the filter controls when the filter toggle is expanded", () => {
+    const olderCard: HotStoryCardModel = {
+      ...baseCard,
+      key: "2-story",
+      rank: 2,
+      title: "Older story",
+      subreddit: "r/other",
+      ageHours: 100,
+      createdAt: "2025-12-31T00:00:00.000Z",
+      cacheHitCount: 4,
+      likeCount: 12,
+      playCount: 18,
+      voiceId: "Kore",
+      generationMode: "podcast",
+    };
+
+    mockUseHotStoriesFeed.mockReturnValue(
+      createHotStoriesState({
+        cards: [baseCard, olderCard],
+      })
+    );
+
+    render(<HomeScreen />);
+
+    fireEvent.press(screen.getByText("Show Filters"));
+    expect(screen.getByText("24h")).toBeTruthy();
+    expect(screen.getByText("Reset All")).toBeTruthy();
+
+    fireEvent.press(screen.getByText("24h"));
+
+    expect(screen.getByText("Story title")).toBeTruthy();
+    expect(screen.queryByText("Older story")).toBeNull();
   });
 
   it("hides stories flagged for swearing when block bad language is enabled", () => {

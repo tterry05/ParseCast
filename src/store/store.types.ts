@@ -82,10 +82,12 @@ export interface UserSlice {
 }
 
 export interface SystemSlice {
+  themePreference: "system" | "light" | "dark";
   isGenerationLocked: boolean;
   lockdownReason: string | null;
   configuredDefaultVoiceId: VoiceId;
   configuredDefaultVoiceIdRaw: string | null;
+  setThemePreference: (themePreference: "system" | "light" | "dark") => void;
   setGenerationLockdown: (locked: boolean, reason?: string | null) => void;
   setConfiguredDefaultVoice: (voiceId: VoiceId, configuredDefaultVoiceIdRaw?: string | null) => void;
   clearGenerationLockdown: () => void;
