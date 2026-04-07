@@ -189,4 +189,4 @@ Execution rule: run test -> log issues -> fix -> retest in repeated iterations, 
 | Iteration-02 post-relaunch state | `docs/storys/UATTesting/artifacts/iteration-02-post-relaunch-state.png` | Shows app returns to Home after force-stop/relaunch from player state |
 | Iteration-03 player save premium gate | `docs/storys/UATTesting/artifacts/iteration-03-player-save-premium-gate.png` | Confirms Save-to-Playlist action is no longer a no-op and now opens premium-gate modal |
 | Iteration-03 report submit success | `docs/storys/UATTesting/artifacts/iteration-03-report-issue-anon-submit-success.png` | Confirms anonymous report-issue submission succeeds after RLS policy fix |
-| Iteration-03 post-relaunch signed-out home | `docs/storys/UATTesting/artifacts/2026-04-07-credentialed-relaunch-home-signedout.png` | Captures remaining relaunch persistence defect (auth/player context lost) |
+| Iteration-03 post-relaunch signed-out home | `docs/storys/UATTesting/artifacts/iteration-03-post-relaunch-signedout-home.png` | Captures remaining relaunch persistence defect (auth/player context lost) |
