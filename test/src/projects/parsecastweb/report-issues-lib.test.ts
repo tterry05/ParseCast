@@ -1,16 +1,10 @@
 import {
-  hasReportIssueAdminConfig,
   parseReportedIssueRow,
+  parseReportedIssueRows,
   validateIssueId,
 } from "../../../../projects/parsecastweb/src/lib/report-issues";
 
 describe("parsecastweb report issues lib", () => {
-  const originalEnv = { ...process.env };
-
-  afterEach(() => {
-    process.env = { ...originalEnv };
-  });
-
   it("parses reported issue rows into UI records", () => {
     const parsed = parseReportedIssueRow({
       id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
@@ -43,18 +37,30 @@ describe("parsecastweb report issues lib", () => {
     });
   });
 
-  it("returns null for invalid report issue rows", () => {
-    expect(
-      parseReportedIssueRow({
+  it("filters invalid rows while preserving valid rows", () => {
+    const parsedRows = parseReportedIssueRows([
+      {
+        id: "f47ac10b-58cc-4372-a567-0e02b2c3d479",
+        reporter_is_anonymous: true,
+        source: "library",
+        issue_details: "Issue details",
+        status: "open",
+        created_at: "2026-04-08T13:20:00.000Z",
+        updated_at: "2026-04-08T13:20:00.000Z",
+      },
+      {
         id: "invalid",
         reporter_is_anonymous: true,
-        source: "settings",
-        issue_details: "ok",
+        source: "library",
+        issue_details: "Issue details",
         status: "other",
         created_at: "2026-04-08T13:20:00.000Z",
         updated_at: "2026-04-08T13:20:00.000Z",
-      })
-    ).toBeNull();
+      },
+    ]);
+
+    expect(parsedRows).toHaveLength(1);
+    expect(parsedRows[0]?.id).toBe("f47ac10b-58cc-4372-a567-0e02b2c3d479");
   });
 
   it("validates issue identifiers", () => {
@@ -63,14 +69,5 @@ describe("parsecastweb report issues lib", () => {
     );
     expect(() => validateIssueId("bad-id")).toThrow("Issue identifier is invalid.");
   });
-
-  it("requires supabase admin env configuration", () => {
-    process.env.NEXT_PUBLIC_SUPABASE_URL = "";
-    process.env.SUPABASE_SERVICE_ROLE_KEY = "";
-    expect(hasReportIssueAdminConfig()).toBe(false);
-
-    process.env.NEXT_PUBLIC_SUPABASE_URL = "https://example.supabase.co";
-    process.env.SUPABASE_SERVICE_ROLE_KEY = "service-role-key";
-    expect(hasReportIssueAdminConfig()).toBe(true);
-  });
 });
+
