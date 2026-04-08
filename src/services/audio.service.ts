@@ -692,15 +692,111 @@ export class AudioService implements IAudioService {
       podcastGuestVoiceId: request.podcastGuestVoiceId ?? null,
       confirmVoiceVariant: request.confirmVoiceVariant ?? false,
       triggerSource: request.triggerSource ?? "home",
+      hasInlineRedditPayload: Boolean(request.reddit),
       redditInputLength: sanitizedInput.inputLength,
       redditInputHost: sanitizedInput.host,
       redditInputPathPreview: sanitizedInput.pathPreview,
     });
 
+    let canonicalized: Awaited<ReturnType<typeof canonicalizeAndHashRedditUrl>>;
+    try {
+      canonicalized = await canonicalizeAndHashRedditUrl(request.redditUrl);
+      audioServiceLogger.debug("generation-job.submit.canonicalized", {
+        requestId,
+        canonicalUrl: canonicalized.normalized.canonicalUrl,
+        redditUrlHashPrefix: canonicalized.hash.value.slice(0, 12),
+      });
+    } catch (error) {
+      audioServiceLogger.warn("generation-job.submit.failed.invalid-reddit-input", {
+        requestId,
+        errorMessage: error instanceof Error ? error.message : "Could not normalize Reddit input.",
+      });
+      return {
+        data: null,
+        error: mapProblem(
+          400,
+          "Invalid Reddit input",
+          error instanceof Error ? error.message : "Could not normalize Reddit input.",
+          "urn:parsecast:problems:invalid-request"
+        ),
+      };
+    }
+
+    let redditPayload: GenerateAudioInternalRequest["reddit"] | undefined;
+    if (request.reddit) {
+      const redditData: RedditPostForGeneration = {
+        title: request.reddit.title,
+        body: request.reddit.body,
+        author: request.reddit.author ?? "unknown",
+        subreddit: request.reddit.subreddit ?? canonicalized.normalized.subreddit ?? UNKNOWN_SUBREDDIT_LABEL,
+        ...(request.reddit.sourcePostId ? { sourcePostId: request.reddit.sourcePostId } : {}),
+        mediaHints: {
+          mediaType: request.reddit.mediaHints?.mediaType ?? "unknown",
+          hasMedia: request.reddit.mediaHints?.hasMedia ?? false,
+          hasImage: request.reddit.mediaHints?.hasImage ?? false,
+          hasVideo: request.reddit.mediaHints?.hasVideo ?? false,
+          isNsfw: request.reddit.mediaHints?.isNsfw ?? false,
+          ...(request.reddit.mediaHints?.domain ? { domain: request.reddit.mediaHints.domain } : {}),
+          ...(request.reddit.mediaHints?.outboundUrl ? { outboundUrl: request.reddit.mediaHints.outboundUrl } : {}),
+        },
+      };
+      redditPayload = {
+        canonicalUrl: canonicalized.normalized.canonicalUrl,
+        title: redditData.title,
+        body: redditData.body,
+        author: redditData.author,
+        subreddit: redditData.subreddit,
+        ...(redditData.sourcePostId ? { sourcePostId: redditData.sourcePostId } : {}),
+        mediaHints: {
+          mediaType: redditData.mediaHints.mediaType,
+          hasMedia: redditData.mediaHints.hasMedia,
+          hasImage: redditData.mediaHints.hasImage,
+          hasVideo: redditData.mediaHints.hasVideo,
+          isNsfw: redditData.mediaHints.isNsfw,
+          ...(redditData.mediaHints.domain ? { domain: redditData.mediaHints.domain } : {}),
+          ...(redditData.mediaHints.outboundUrl ? { outboundUrl: redditData.mediaHints.outboundUrl } : {}),
+        },
+      };
+    } else {
+      try {
+        const redditData = await this.fetchRedditPostForGeneration(canonicalized.normalized);
+        audioServiceLogger.debug("generation-job.submit.reddit-fetch.success", {
+          requestId,
+          subreddit: redditData.subreddit,
+          sourcePostId: redditData.sourcePostId ?? null,
+          mediaType: redditData.mediaHints.mediaType,
+          hasMedia: redditData.mediaHints.hasMedia,
+        });
+        redditPayload = {
+          canonicalUrl: canonicalized.normalized.canonicalUrl,
+          title: redditData.title,
+          body: redditData.body,
+          author: redditData.author,
+          subreddit: redditData.subreddit,
+          ...(redditData.sourcePostId ? { sourcePostId: redditData.sourcePostId } : {}),
+          mediaHints: {
+            mediaType: redditData.mediaHints.mediaType,
+            hasMedia: redditData.mediaHints.hasMedia,
+            hasImage: redditData.mediaHints.hasImage,
+            hasVideo: redditData.mediaHints.hasVideo,
+            isNsfw: redditData.mediaHints.isNsfw,
+            ...(redditData.mediaHints.domain ? { domain: redditData.mediaHints.domain } : {}),
+            ...(redditData.mediaHints.outboundUrl ? { outboundUrl: redditData.mediaHints.outboundUrl } : {}),
+          },
+        };
+      } catch (error) {
+        audioServiceLogger.warn("generation-job.submit.failed.reddit-fetch", {
+          requestId,
+          errorMessage: error instanceof Error ? error.message : "Could not fetch Reddit post content.",
+        });
+      }
+    }
+
     const { data, error } = await invokeEdgeFunction<GenerationJobCreateResponse>("generation-jobs", {
       body: {
         mode: "submit",
         redditUrl: request.redditUrl,
+        ...(redditPayload ? { reddit: redditPayload } : {}),
         voiceId: request.voiceId,
         generationMode: request.mode ?? "narration",
         podcastHostVoiceId: request.podcastHostVoiceId,

@@ -83,6 +83,8 @@ const MAX_CONCURRENCY_RETRIES = 8;
 const UUID_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
 const IDEMPOTENCY_ALLOWED_PREFIX = "allowed:";
 const ENTITLEMENT_LEDGER_REDDIT_URL_HASH = "entitlement-check";
+const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
+const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
 
 function parseRequiredCredits(value: unknown): 1 | 2 | null {
   if (value === 1 || value === 2) {
@@ -580,7 +582,7 @@ async function readIdempotentLedgerResult(
     }
 
     const { data, error } = await authContext.serviceClient
-      .from("anonymous_generation_usage_ledger")
+      .from(ANONYMOUS_ENTITLEMENT_LEDGER_TABLE)
       .select("allowed, denial_reason")
       .eq("device_id", anonymousDeviceId)
       .eq("request_id", resolvedRequestId)
@@ -625,7 +627,7 @@ async function readIdempotentLedgerResult(
   }
 
   const { data, error } = await authContext.serviceClient
-    .from("generation_usage_ledger")
+    .from(USER_ENTITLEMENT_LEDGER_TABLE)
     .select("allowed, denial_reason")
     .eq("user_id", authContext.userId)
     .eq("request_id", resolvedRequestId)
@@ -689,16 +691,19 @@ async function writeIdempotentLedgerResult(params: {
     }
 
     const { error } = await params.authContext.serviceClient
-      .from("anonymous_generation_usage_ledger")
+      .from(ANONYMOUS_ENTITLEMENT_LEDGER_TABLE)
       .insert({
         device_id: anonymousDeviceId,
         request_id: params.resolvedRequestId,
         reddit_url_hash: params.redditUrlHash,
+        input_chars: 0,
         is_cache_hit: false,
         counted_as_usage: params.result.allowed,
         allowed: params.result.allowed,
-        used_today: 0,
-        daily_limit: params.requiredCredits,
+        chars_used_today: 0,
+        char_limit: params.requiredCredits,
+        ad_reward_chars: 0,
+        total_budget: params.requiredCredits,
         remaining: 0,
         denial_reason: denialReason,
       });
@@ -720,16 +725,19 @@ async function writeIdempotentLedgerResult(params: {
   }
 
   const { error } = await params.authContext.serviceClient
-    .from("generation_usage_ledger")
+    .from(USER_ENTITLEMENT_LEDGER_TABLE)
     .insert({
       user_id: params.authContext.userId,
       request_id: params.resolvedRequestId,
       reddit_url_hash: params.redditUrlHash,
+      input_chars: 0,
       is_cache_hit: false,
       counted_as_usage: params.result.allowed,
       allowed: params.result.allowed,
-      used_today: 0,
-      daily_limit: params.requiredCredits,
+      chars_used_today: 0,
+      char_limit: params.requiredCredits,
+      ad_reward_chars: 0,
+      total_budget: params.requiredCredits,
       remaining: 0,
       denial_reason: denialReason,
     });

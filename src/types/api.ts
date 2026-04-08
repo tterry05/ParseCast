@@ -65,6 +65,7 @@ export interface GenerationJobCreateRequest {
   confirmVoiceVariant?: boolean;
   triggerSource?: GenerationJobTriggerSource;
   requestId?: string;
+  reddit?: GenerateAudioInternalRequest["reddit"];
 }
 
 export interface GenerationJobResolvedRedditIdentity {

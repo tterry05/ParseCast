@@ -479,6 +479,7 @@ const generationJobsRequestSchema = z.object({
   confirmVoiceVariant: z.unknown().optional(),
   triggerSource: z.unknown().optional(),
   requestId: z.unknown().optional(),
+  reddit: z.unknown().optional(),
 }).superRefine((payload, ctx) => {
   if (payload.mode !== "submit") {
     return;
@@ -564,6 +565,20 @@ function toBoundedErrorMessage(input: string): string {
 function trimTrailingSlash(input: string): string {
   return input.endsWith("/") ? input.slice(0, -1) : input;
 }
+
+const REDDIT_FETCH_HEADERS = {
+  "User-Agent":
+    "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
+  Accept: "application/json",
+  "Accept-Language": "en-US,en;q=0.9",
+  "Cache-Control": "max-age=0",
+  "Sec-Ch-Ua": '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"',
+  "Sec-Ch-Ua-Mobile": "?0",
+  "Sec-Ch-Ua-Platform": '"Windows"',
+  "Sec-Fetch-Dest": "empty",
+  "Sec-Fetch-Mode": "cors",
+  "Sec-Fetch-Site": "none",
+} as const;
 
 function normalizeSubreddit(subredditRaw: string | null): string | null {
   if (!subredditRaw) {
@@ -683,6 +698,71 @@ function parseRedditMediaType(post: Record<string, unknown>): {
   };
 }
 
+const INLINE_REDDIT_MEDIA_TYPES = ["self", "image", "video", "link", "gallery", "unknown"] as const;
+type InlineRedditMediaType = (typeof INLINE_REDDIT_MEDIA_TYPES)[number];
+
+function parseInlineRedditMediaType(value: string | null): InlineRedditMediaType {
+  if (!value) {
+    return "unknown";
+  }
+
+  const normalized = value.toLowerCase();
+  if ((INLINE_REDDIT_MEDIA_TYPES as readonly string[]).includes(normalized)) {
+    return normalized as InlineRedditMediaType;
+  }
+  return "unknown";
+}
+
+function parseInlineRedditPayload(params: {
+  payload: unknown;
+  canonicalUrl: string;
+  fallbackSubreddit: string | null;
+  fallbackSourcePostId: string | null;
+}): RedditGenerationPayload | null {
+  if (!isRecord(params.payload)) {
+    return null;
+  }
+
+  const title = readString(params.payload, "title");
+  const body = readString(params.payload, "body");
+  if (!title || !body) {
+    return null;
+  }
+
+  const mediaHintsPayload = readRecord(params.payload, "mediaHints");
+  const mediaType = parseInlineRedditMediaType(readString(mediaHintsPayload ?? {}, "mediaType"));
+  const hasMedia = readBoolean(mediaHintsPayload ?? {}, "hasMedia") ?? false;
+  const hasImage = readBoolean(mediaHintsPayload ?? {}, "hasImage") ?? false;
+  const hasVideo = readBoolean(mediaHintsPayload ?? {}, "hasVideo") ?? false;
+  const isNsfw = readBoolean(mediaHintsPayload ?? {}, "isNsfw") ?? false;
+  const domain = readString(mediaHintsPayload ?? {}, "domain");
+  const outboundUrl = readString(mediaHintsPayload ?? {}, "outboundUrl");
+
+  const parsedSubreddit =
+    normalizeSubreddit(readString(params.payload, "subreddit")) ?? params.fallbackSubreddit ?? "r/unknown";
+  const parsedSourcePostId =
+    normalizeSourcePostId(readString(params.payload, "sourcePostId")) ?? params.fallbackSourcePostId;
+  const author = readString(params.payload, "author") ?? "unknown";
+
+  return {
+    canonicalUrl: params.canonicalUrl,
+    title,
+    body,
+    author,
+    subreddit: parsedSubreddit,
+    sourcePostId: parsedSourcePostId,
+    mediaHints: {
+      mediaType,
+      hasMedia,
+      hasImage,
+      hasVideo,
+      isNsfw,
+      domain,
+      outboundUrl,
+    },
+  };
+}
+
 async function sha256Hex(input: string): Promise<string> {
   const bytes = new TextEncoder().encode(input);
   const digest = await crypto.subtle.digest("SHA-256", bytes);
@@ -725,53 +805,105 @@ async function resolveCanonicalRedditUrl(input: string): Promise<string> {
   return `https://www.reddit.com/comments/${sourcePostId.toLowerCase()}/`;
 }
 
-async function fetchRedditPayload(canonicalUrl: string): Promise<RedditGenerationPayload> {
-  const redditJsonUrl = `${trimTrailingSlash(canonicalUrl)}.json?raw_json=1`;
-  const response = await fetch(redditJsonUrl, {
-    method: "GET",
-    headers: {
-      "User-Agent":
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/121.0.0.0 Safari/537.36",
-      Accept: "application/json",
-      "Accept-Language": "en-US,en;q=0.9",
-      "Cache-Control": "max-age=0",
-      "Sec-Ch-Ua": '"Not A(Brand";v="99", "Google Chrome";v="121", "Chromium";v="121"',
-      "Sec-Ch-Ua-Mobile": "?0",
-      "Sec-Ch-Ua-Platform": '"Windows"',
-      "Sec-Fetch-Dest": "empty",
-      "Sec-Fetch-Mode": "cors",
-      "Sec-Fetch-Site": "none",
-    },
-    signal: AbortSignal.timeout(REDDIT_FETCH_TIMEOUT_MS),
-  });
+function extractFirstRedditPostData(payload: unknown): Record<string, unknown> | null {
+  if (Array.isArray(payload)) {
+    const listing = payload[0];
+    if (!isRecord(listing)) {
+      return null;
+    }
 
-  if (!response.ok) {
-    throw new Error(`Reddit fetch failed with HTTP ${response.status}.`);
+    const listingData = readRecord(listing, "data");
+    if (!listingData) {
+      return null;
+    }
+
+    const children = listingData.children;
+    if (!Array.isArray(children) || children.length === 0 || !isRecord(children[0])) {
+      return null;
+    }
+
+    return readRecord(children[0], "data");
   }
 
-  const payload = await response.json();
-  if (!Array.isArray(payload)) {
-    throw new Error("Reddit JSON payload shape was unexpected.");
+  if (!isRecord(payload)) {
+    return null;
   }
 
-  const listing = payload[0];
-  if (!isRecord(listing)) {
-    throw new Error("Reddit listing payload was malformed.");
-  }
-
-  const listingData = readRecord(listing, "data");
+  const listingData = readRecord(payload, "data");
   if (!listingData) {
-    throw new Error("Reddit listing data was missing.");
+    return null;
   }
 
   const children = listingData.children;
   if (!Array.isArray(children) || children.length === 0 || !isRecord(children[0])) {
-    throw new Error("Reddit post data was not found.");
+    return null;
   }
 
-  const firstChildData = readRecord(children[0], "data");
+  return readRecord(children[0], "data");
+}
+
+async function fetchRedditPayload(canonicalUrl: string): Promise<RedditGenerationPayload> {
+  const normalizedCanonical = normalizeRedditUrl(canonicalUrl);
+  const sourcePostId = normalizeSourcePostId(normalizedCanonical.postId) ?? normalizedCanonical.postId;
+  const redditJsonUrl = `${trimTrailingSlash(canonicalUrl)}.json?raw_json=1`;
+  const candidateUrls = new Set<string>([redditJsonUrl]);
+  if (sourcePostId) {
+    candidateUrls.add(`https://www.reddit.com/by_id/t3_${sourcePostId}.json?raw_json=1`);
+    candidateUrls.add(`https://www.reddit.com/api/info.json?id=t3_${sourcePostId}&raw_json=1`);
+    candidateUrls.add(`https://api.reddit.com/comments/${sourcePostId}.json?raw_json=1`);
+    candidateUrls.add(`https://api.reddit.com/api/info.json?id=t3_${sourcePostId}`);
+    candidateUrls.add(`https://old.reddit.com/comments/${sourcePostId}/.json?raw_json=1`);
+  }
+
+  let lastHttpStatus: number | null = null;
+  const fetchAttemptDiagnostics: string[] = [];
+  let firstChildData: Record<string, unknown> | null = null;
+  for (const candidateUrl of candidateUrls) {
+    const candidateLabel = candidateUrl.replace(/^https?:\/\//, "").replace(/\?.*$/, "");
+    let response: Response;
+    try {
+      response = await fetch(candidateUrl, {
+        method: "GET",
+        headers: REDDIT_FETCH_HEADERS,
+        signal: AbortSignal.timeout(REDDIT_FETCH_TIMEOUT_MS),
+      });
+    } catch {
+      fetchAttemptDiagnostics.push(`${candidateLabel}=network_error`);
+      continue;
+    }
+
+    if (!response.ok) {
+      lastHttpStatus = response.status;
+      fetchAttemptDiagnostics.push(`${candidateLabel}=${response.status}`);
+      continue;
+    }
+
+    let payload: unknown;
+    try {
+      payload = await response.json();
+    } catch {
+      fetchAttemptDiagnostics.push(`${candidateLabel}=invalid_json`);
+      continue;
+    }
+
+    const extractedPostData = extractFirstRedditPostData(payload);
+    if (!extractedPostData) {
+      fetchAttemptDiagnostics.push(`${candidateLabel}=payload_missing_post_data`);
+      continue;
+    }
+
+    firstChildData = extractedPostData;
+    fetchAttemptDiagnostics.push(`${candidateLabel}=ok`);
+    break;
+  }
+
   if (!firstChildData) {
-    throw new Error("Reddit post record was malformed.");
+    const diagnosticsSuffix =
+      fetchAttemptDiagnostics.length > 0 ? ` Attempts: ${fetchAttemptDiagnostics.join(", ")}.` : "";
+    if (lastHttpStatus !== null) {
+      throw new Error(`Reddit fetch failed with HTTP ${lastHttpStatus}.${diagnosticsSuffix}`);
+    }
+    throw new Error(`Reddit post data was not found.${diagnosticsSuffix}`);
   }
 
   const title = readString(firstChildData, "title");
@@ -779,11 +911,10 @@ async function fetchRedditPayload(canonicalUrl: string): Promise<RedditGeneratio
     throw new Error("Reddit post title was missing.");
   }
 
-  const normalizedCanonical = normalizeRedditUrl(canonicalUrl);
   const canonicalSubreddit = normalizedCanonical.subreddit;
   const subredditFromPost = normalizeSubreddit(readString(firstChildData, "subreddit"));
   const subreddit = subredditFromPost ?? canonicalSubreddit ?? "r/unknown";
-  const sourcePostId = normalizeSourcePostId(readString(firstChildData, "id")) ?? normalizedCanonical.postId;
+  const normalizedPostId = normalizeSourcePostId(readString(firstChildData, "id")) ?? normalizedCanonical.postId;
   const author = readString(firstChildData, "author") ?? "unknown";
   const isNsfw = readBoolean(firstChildData, "over_18") ?? false;
   const domain = readString(firstChildData, "domain");
@@ -801,7 +932,7 @@ async function fetchRedditPayload(canonicalUrl: string): Promise<RedditGeneratio
     body,
     author,
     subreddit,
-    sourcePostId: sourcePostId ?? null,
+    sourcePostId: normalizedPostId ?? null,
     mediaHints: {
       mediaType: mediaInfo.mediaType,
       hasMedia: mediaInfo.hasMedia,
@@ -2062,6 +2193,7 @@ async function processGenerationJob(params: {
   authorizationHeader: string;
   job: GenerationJobRow;
   requestId: string;
+  redditPayloadOverride?: RedditGenerationPayload | null;
 }): Promise<void> {
   const logger = createRequestLogger(FUNCTION_NAME, params.requestId);
   const processStartedAt = performance.now();
@@ -2104,7 +2236,7 @@ async function processGenerationJob(params: {
       voiceId: runningJob.requested_voice_id,
     });
 
-    const redditPayload = await fetchRedditPayload(runningJob.canonical_url);
+    const redditPayload = params.redditPayloadOverride ?? await fetchRedditPayload(runningJob.canonical_url);
     const execution = await executeGenerationJob({
       authContext: params.authContext,
       authorizationHeader: params.authorizationHeader,
@@ -2321,6 +2453,24 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
 
   const redditUrlHash = await sha256Hex(canonicalUrl);
   const canonicalPostId = normalizeSourcePostId(normalizeRedditUrl(canonicalUrl).postId);
+  const fallbackSubreddit = normalizeSubreddit(normalizeRedditUrl(redditUrl).subreddit);
+  const hasInlineRedditPayload = requestPayload.reddit !== undefined;
+  const inlineRedditPayload = parseInlineRedditPayload({
+    payload: requestPayload.reddit,
+    canonicalUrl,
+    fallbackSubreddit,
+    fallbackSourcePostId: canonicalPostId,
+  });
+  if (hasInlineRedditPayload && !inlineRedditPayload) {
+    return problem({
+      type: "urn:parsecast:problems:invalid-request",
+      title: "Invalid request",
+      status: 400,
+      detail: "reddit payload is invalid.",
+      instance: `urn:parsecast:req:${requestId}`,
+    });
+  }
+
   const { data: existingJob, error: existingJobError } = await authContext.serviceClient
     .from("generation_jobs")
     .select("*")
@@ -2348,6 +2498,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
           authorizationHeader,
           job: existingJob,
           requestId,
+          redditPayloadOverride: inlineRedditPayload,
         })
       );
     }
@@ -2510,6 +2661,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
           authorizationHeader,
           job: duplicateVariantJob,
           requestId,
+          redditPayloadOverride: inlineRedditPayload,
         })
       );
     }
@@ -2571,6 +2723,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       authorizationHeader,
       job: insertedJob,
       requestId,
+      redditPayloadOverride: inlineRedditPayload,
     })
   );
 

@@ -31,6 +31,8 @@ interface RewardedGrantRow {
 type UsageLedgerState = "marked" | "already_refunded" | "missing_ledger";
 
 const MAX_QUOTA_REFUND_RETRIES = 5;
+const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
+const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
 
 function assertAnonymousDeviceId(authContext: AuthContext): string {
   if (authContext.anonymousDeviceId && authContext.anonymousDeviceId.trim().length > 0) {
@@ -47,7 +49,7 @@ async function markUsageLedgerForRefund(
   if (authContext.isAnonymous) {
     const anonymousDeviceId = assertAnonymousDeviceId(authContext);
     const { data, error } = await authContext.serviceClient
-      .from("anonymous_generation_usage_ledger")
+      .from(ANONYMOUS_ENTITLEMENT_LEDGER_TABLE)
       .update({
         counted_as_usage: false,
       })
@@ -67,7 +69,7 @@ async function markUsageLedgerForRefund(
     }
 
     const { data: ledgerRow, error: lookupError } = await authContext.serviceClient
-      .from("anonymous_generation_usage_ledger")
+      .from(ANONYMOUS_ENTITLEMENT_LEDGER_TABLE)
       .select("counted_as_usage")
       .eq("device_id", anonymousDeviceId)
       .eq("request_id", canonicalRequestId)
@@ -86,7 +88,7 @@ async function markUsageLedgerForRefund(
   }
 
   const { data, error } = await authContext.serviceClient
-    .from("generation_usage_ledger")
+    .from(USER_ENTITLEMENT_LEDGER_TABLE)
     .update({
       counted_as_usage: false,
     })
@@ -106,7 +108,7 @@ async function markUsageLedgerForRefund(
   }
 
   const { data: ledgerRow, error: lookupError } = await authContext.serviceClient
-    .from("generation_usage_ledger")
+    .from(USER_ENTITLEMENT_LEDGER_TABLE)
     .select("counted_as_usage")
     .eq("user_id", authContext.userId)
     .eq("request_id", canonicalRequestId)
@@ -132,7 +134,7 @@ async function restoreUsageLedgerFlag(
   if (authContext.isAnonymous) {
     const anonymousDeviceId = assertAnonymousDeviceId(authContext);
     const { error } = await authContext.serviceClient
-      .from("anonymous_generation_usage_ledger")
+      .from(ANONYMOUS_ENTITLEMENT_LEDGER_TABLE)
       .update({
         counted_as_usage: true,
       })
@@ -152,7 +154,7 @@ async function restoreUsageLedgerFlag(
   }
 
   const { error } = await authContext.serviceClient
-    .from("generation_usage_ledger")
+    .from(USER_ENTITLEMENT_LEDGER_TABLE)
     .update({
       counted_as_usage: true,
     })
