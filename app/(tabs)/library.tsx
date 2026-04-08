@@ -1,18 +1,20 @@
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, Alert, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { TrackRow } from "@/src/components/ui/TrackRow";
 import { isAccountTabAvailable, resolveAccountEntryRoute } from "@/src/features/auth";
 import { useDownloads } from "@/src/features/downloads";
 import { useLibrary, usePlaylists } from "@/src/features/library";
+import { useAppDialog } from "@/src/hooks/useAppDialog";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, spacing, type AppPalette } from "@/src/theme";
 import type { Episode, GenerationJobListItem } from "@/src/types";
 import type { DownloadedEpisode, PlaylistWithItems } from "@/src/types/downloads";
+import type { MonetizationState } from "@/src/types/monetization";
 import type { UserProfile } from "@/src/types/profile";
 import { createClientLogger } from "@/src/utils/client-logger";
 
@@ -32,6 +34,10 @@ function trimSubredditLabel(subreddit: string): string {
     return "r/unknown";
   }
   return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
+}
+
+function generationModeLabel(generationMode: Episode["generationMode"]): string {
+  return generationMode === "podcast" ? "Podcast" : "Narration";
 }
 
 function pendingStatusLabel(status: GenerationJobListItem["status"]): string {
@@ -56,12 +62,22 @@ function pendingSourceLabel(canonicalUrl: string): string {
   }
 }
 
-function hasPlaylistEntitlement(profile: UserProfile | null, isAnonymous: boolean): boolean {
-  if (!profile || isAnonymous) {
+function hasPlaylistEntitlement(
+  profile: UserProfile | null,
+  monetization: MonetizationState | null | undefined,
+  isAnonymous: boolean
+): boolean {
+  if (isAnonymous) {
     return false;
   }
 
-  return profile.isPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner";
+  return Boolean(
+    profile?.planTier === "pro" ||
+      profile?.role === "admin" ||
+      profile?.role === "owner" ||
+      monetization?.planTier === "pro" ||
+      monetization?.entitlements?.proAccess === "active"
+  );
 }
 
 type LibraryRoute = "/(tabs)/account" | "/(tabs)/settings" | "/player" | "/(modals)/paywall";
@@ -73,6 +89,10 @@ const LIBRARY_ROW_HIT_SLOP = 8;
 const LIBRARY_PLAY_BUTTON_HIT_SLOP = 12;
 const LIBRARY_PLAY_BUTTON_SIZE = 48;
 const LIBRARY_PLAY_ICON_SIZE = 24;
+const PLAYLIST_ROW_HIT_SLOP = 8;
+const PLAYLIST_PLAY_BUTTON_HIT_SLOP = 10;
+const PLAYLIST_PLAY_BUTTON_SIZE = 40;
+const PLAYLIST_PLAY_ICON_SIZE = 20;
 const LIBRARY_QUEUE_AUTO_REFRESH_MS = 10_000;
 
 function navigateWithLogging(route: LibraryRoute, source: string): void {
@@ -88,6 +108,7 @@ export default function LibraryScreen() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const styles = useMemo(() => createStyles(palette), [palette]);
+  const dialog = useAppDialog();
 
   const {
     loading: episodesLoading,
@@ -121,6 +142,7 @@ export default function LibraryScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const profile = useUserStore((state) => state.profile);
+  const monetization = useUserStore((state) => state.monetization);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const [activeTab, setActiveTab] = useState<LibraryTab>("episodes");
   const [localError, setLocalError] = useState<string | null>(null);
@@ -133,7 +155,7 @@ export default function LibraryScreen() {
   const [editingPlaylistDescription, setEditingPlaylistDescription] = useState("");
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
   const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
-  const hasPlaylistAccess = hasPlaylistEntitlement(profile, isAnonymous);
+  const hasPlaylistAccess = hasPlaylistEntitlement(profile, monetization, isAnonymous);
   const hasDownloadAccess = hasPlaylistAccess;
 
   const episodeLookup = useMemo(() => {
@@ -141,8 +163,18 @@ export default function LibraryScreen() {
     for (const episode of episodes) {
       lookup.set(episode.id, episode);
     }
+    for (const download of downloads) {
+      lookup.set(download.episode.id, download.episode);
+    }
+    for (const playlist of playlists) {
+      for (const playlistItem of playlist.items) {
+        if (playlistItem.episode) {
+          lookup.set(playlistItem.episode.id, playlistItem.episode);
+        }
+      }
+    }
     return lookup;
-  }, [episodes]);
+  }, [downloads, episodes, playlists]);
 
   useFocusEffect(
     useCallback(() => {
@@ -177,72 +209,63 @@ export default function LibraryScreen() {
 
   const openPremiumUpgradePrompt = useCallback(
     (source: string) => {
-      Alert.alert("Premium required", "Playlists are a Premium feature. Upgrade to continue.", [
-        {
-          style: "cancel",
-          text: "Not now",
+      dialog.showConfirm({
+        title: "Premium required",
+        message: "Playlists are a Premium feature. Upgrade to continue.",
+        confirmLabel: "Upgrade",
+        cancelLabel: "Not now",
+        onConfirm: () => {
+          navigateWithLogging(PAYWALL_ROUTE, source);
         },
-        {
-          text: "Upgrade",
-          onPress: () => {
-            navigateWithLogging(PAYWALL_ROUTE, source);
-          },
-        },
-      ]);
+      });
     },
-    []
+    [dialog]
   );
 
   const confirmRemoveEpisode = useCallback(
     (episode: Episode) => {
-      Alert.alert("Delete saved episode?", "This removes the story from your library.", [
-        {
-          style: "cancel",
-          text: "Cancel",
+      dialog.showConfirm({
+        title: "Delete saved episode?",
+        message: "This removes the story from your library.",
+        confirmLabel: "Delete",
+        cancelLabel: "Cancel",
+        destructive: true,
+        onConfirm: () => {
+          setLocalError(null);
+          setStatusMessage(null);
+          void removeEpisode(episode.id).catch((error: unknown) => {
+            setLocalError(error instanceof Error ? error.message : "Unable to delete saved episode.");
+          });
         },
-        {
-          style: "destructive",
-          text: "Delete",
-          onPress: () => {
-            setLocalError(null);
-            setStatusMessage(null);
-            void removeEpisode(episode.id).catch((error: unknown) => {
-              setLocalError(error instanceof Error ? error.message : "Unable to delete saved episode.");
-            });
-          },
-        },
-      ]);
+      });
     },
-    [removeEpisode]
+    [dialog, removeEpisode]
   );
 
   const confirmRemoveDownload = useCallback(
     (download: DownloadedEpisode) => {
-      Alert.alert("Remove download?", "This removes the offline file from this device.", [
-        {
-          style: "cancel",
-          text: "Cancel",
+      dialog.showConfirm({
+        title: "Remove download?",
+        message: "This removes the offline file from this device.",
+        confirmLabel: "Remove",
+        cancelLabel: "Cancel",
+        destructive: true,
+        onConfirm: () => {
+          setLocalError(null);
+          setStatusMessage(null);
+          void removeOfflineDownload(download.episodeId)
+            .then((removed) => {
+              if (removed) {
+                setStatusMessage("Offline download removed.");
+              }
+            })
+            .catch((error: unknown) => {
+              setLocalError(error instanceof Error ? error.message : "Unable to remove downloaded episode.");
+            });
         },
-        {
-          style: "destructive",
-          text: "Remove",
-          onPress: () => {
-            setLocalError(null);
-            setStatusMessage(null);
-            void removeOfflineDownload(download.episodeId)
-              .then((removed) => {
-                if (removed) {
-                  setStatusMessage("Offline download removed.");
-                }
-              })
-              .catch((error: unknown) => {
-                setLocalError(error instanceof Error ? error.message : "Unable to remove downloaded episode.");
-              });
-          },
-        },
-      ]);
+      });
     },
-    [removeOfflineDownload]
+    [dialog, removeOfflineDownload]
   );
 
   const handleCreatePlaylist = useCallback(() => {
@@ -272,35 +295,32 @@ export default function LibraryScreen() {
 
   const handleDeletePlaylist = useCallback(
     (playlist: PlaylistWithItems) => {
-      Alert.alert("Delete playlist?", `Delete "${playlist.name}" and all playlist items?`, [
-        {
-          style: "cancel",
-          text: "Cancel",
+      dialog.showConfirm({
+        title: "Delete playlist?",
+        message: `Delete "${playlist.name}" and all playlist items?`,
+        confirmLabel: "Delete",
+        cancelLabel: "Cancel",
+        destructive: true,
+        onConfirm: () => {
+          setLocalError(null);
+          setStatusMessage(null);
+          void deletePlaylist(playlist.id)
+            .then(() => {
+              if (selectedPlaylistId === playlist.id) {
+                setSelectedPlaylistId(null);
+              }
+              if (editingPlaylistId === playlist.id) {
+                setEditingPlaylistId(null);
+              }
+              setStatusMessage("Playlist deleted.");
+            })
+            .catch((error: unknown) => {
+              setLocalError(error instanceof Error ? error.message : "Unable to delete playlist.");
+            });
         },
-        {
-          style: "destructive",
-          text: "Delete",
-          onPress: () => {
-            setLocalError(null);
-            setStatusMessage(null);
-            void deletePlaylist(playlist.id)
-              .then(() => {
-                if (selectedPlaylistId === playlist.id) {
-                  setSelectedPlaylistId(null);
-                }
-                if (editingPlaylistId === playlist.id) {
-                  setEditingPlaylistId(null);
-                }
-                setStatusMessage("Playlist deleted.");
-              })
-              .catch((error: unknown) => {
-                setLocalError(error instanceof Error ? error.message : "Unable to delete playlist.");
-              });
-          },
-        },
-      ]);
+      });
     },
-    [deletePlaylist, editingPlaylistId, selectedPlaylistId]
+    [deletePlaylist, dialog, editingPlaylistId, selectedPlaylistId]
   );
 
   const handleSavePlaylistEdit = useCallback(() => {
@@ -359,8 +379,9 @@ export default function LibraryScreen() {
         return;
       }
 
-      const playlistButtons = playlists.map((playlist) => ({
-        text: playlist.name,
+      const playlistActions = playlists.map((playlist) => ({
+        label: playlist.name,
+        variant: "secondary" as const,
         onPress: () => {
           setLocalError(null);
           setStatusMessage(null);
@@ -374,74 +395,90 @@ export default function LibraryScreen() {
         },
       }));
 
-      Alert.alert("Add to Playlist", `Choose a playlist for "${truncateTitle(episode.title)}".`, [
-        {
-          style: "cancel",
-          text: "Cancel",
-        },
-        ...playlistButtons,
-      ]);
+      dialog.showDialog({
+        title: "Add to Playlist",
+        message: `Choose a playlist for "${truncateTitle(episode.title)}".`,
+        actions: [
+          {
+            label: "Cancel",
+            variant: "cancel",
+          },
+          ...playlistActions,
+        ],
+      });
     },
-    [addEpisodeToPlaylist, hasPlaylistAccess, openPremiumUpgradePrompt, playlists]
+    [addEpisodeToPlaylist, dialog, hasPlaylistAccess, openPremiumUpgradePrompt, playlists]
   );
 
   const handleEpisodeActions = useCallback(
     (episode: Episode) => {
-      Alert.alert(episode.title, "Choose an action.", [
-        {
-          style: "cancel",
-          text: "Cancel",
-        },
-        {
-          text: "Add to Playlist",
-          onPress: () => {
-            handleAddEpisodeToPlaylist(episode);
+      dialog.showDialog({
+        title: episode.title,
+        message: "Choose an action.",
+        actions: [
+          {
+            label: "Cancel",
+            variant: "cancel",
           },
-        },
-        {
-          style: "destructive",
-          text: "Remove from Library",
-          onPress: () => {
-            confirmRemoveEpisode(episode);
+          {
+            label: "Add to Playlist",
+            variant: "secondary",
+            onPress: () => {
+              handleAddEpisodeToPlaylist(episode);
+            },
           },
-        },
-      ]);
+          {
+            label: "Remove from Library",
+            variant: "destructive",
+            onPress: () => {
+              confirmRemoveEpisode(episode);
+            },
+          },
+        ],
+      });
     },
-    [confirmRemoveEpisode, handleAddEpisodeToPlaylist]
+    [confirmRemoveEpisode, dialog, handleAddEpisodeToPlaylist]
   );
 
   const handleDownloadActions = useCallback(
     (download: DownloadedEpisode) => {
-      Alert.alert(download.episode.title, "Choose an action.", [
-        {
-          style: "cancel",
-          text: "Cancel",
-        },
-        {
-          style: "destructive",
-          text: "Remove Download",
-          onPress: () => {
-            confirmRemoveDownload(download);
+      dialog.showDialog({
+        title: download.episode.title,
+        message: "Choose an action.",
+        actions: [
+          {
+            label: "Cancel",
+            variant: "cancel",
           },
-        },
-      ]);
+          {
+            label: "Remove Download",
+            variant: "destructive",
+            onPress: () => {
+              confirmRemoveDownload(download);
+            },
+          },
+        ],
+      });
     },
-    [confirmRemoveDownload]
+    [confirmRemoveDownload, dialog]
   );
 
   const selectedPlaylist = useMemo(
     () => playlists.find((playlist) => playlist.id === selectedPlaylistId) ?? null,
     [playlists, selectedPlaylistId]
   );
+  const headerSubtitle = isAnonymous
+    ? "Anonymous session"
+    : episodesLoading && episodes.length === 0
+      ? "Loading library"
+      : `${episodes.length} saved`;
 
   return (
     <View style={styles.screen}>
       <View style={[styles.header, { paddingTop: insets.top + spacing.sm }]}>
         <View>
           <Text style={styles.headerTitle}>Your Library</Text>
-          <Text style={styles.headerSubtitle}>
-            {profile ? `${profile.libraryItemCount} saved` : isAnonymous ? "Anonymous session" : "Loading profile"}
-          </Text>
+          <Text style={styles.headerSubtitle}>{headerSubtitle}</Text>
         </View>
       </View>
 
@@ -761,24 +798,24 @@ export default function LibraryScreen() {
                       <Text style={styles.playlistItemSubtitle}>No episodes in this playlist yet.</Text>
                     ) : (
                       item.items.map((playlistItem) => {
-                        const mappedEpisode = episodeLookup.get(playlistItem.episodeId);
+                        const mappedEpisode = episodeLookup.get(playlistItem.episodeId) ?? playlistItem.episode;
                         return (
-                          <View key={`${item.id}:${playlistItem.episodeId}`} style={styles.playlistItemRow}>
-                            <View style={styles.playlistItemTextColumn}>
-                              <Text style={styles.playlistItemTitle}>
-                                {mappedEpisode ? truncateTitle(mappedEpisode.title) : playlistItem.episodeId}
-                              </Text>
-                              <Text style={styles.playlistItemSubtitle}>Position {playlistItem.position + 1}</Text>
-                            </View>
-                            <Pressable
-                              style={styles.playlistItemRemoveButton}
-                              onPress={() => {
-                                handleRemoveFromPlaylist(item.id, playlistItem.episodeId);
-                              }}
-                            >
-                              <Text style={styles.playlistItemRemoveText}>Remove</Text>
-                            </Pressable>
-                          </View>
+                          <PlaylistTrackRow
+                            key={`${item.id}:${playlistItem.episodeId}`}
+                            episode={mappedEpisode}
+                            fallbackTitle={playlistItem.episode?.title ?? playlistItem.episodeId}
+                            isActive={currentEpisode?.id === (mappedEpisode?.id ?? playlistItem.episodeId)}
+                            onPlay={() => {
+                              if (!mappedEpisode) {
+                                return;
+                              }
+                              setCurrentEpisode(resolvePlaybackEpisode(mappedEpisode));
+                              navigateWithLogging("/player", "library.playlist.item.play");
+                            }}
+                            onRemove={() => {
+                              handleRemoveFromPlaylist(item.id, playlistItem.episodeId);
+                            }}
+                          />
                         );
                       })
                     )}
@@ -812,6 +849,7 @@ export default function LibraryScreen() {
           <Text style={styles.selectionFooterText}>Viewing: {selectedPlaylist.name}</Text>
         </View>
       ) : null}
+      {dialog.dialogNode}
     </View>
   );
 }
@@ -870,6 +908,77 @@ function LibraryTrackRow({ episode, isActive, onPlay, onLongPressRemove, onOpenA
       playButtonHitSlop={LIBRARY_PLAY_BUTTON_HIT_SLOP}
       playButtonSize={LIBRARY_PLAY_BUTTON_SIZE}
       playIconSize={LIBRARY_PLAY_ICON_SIZE}
+    />
+  );
+}
+
+interface PlaylistTrackRowProps {
+  episode: Episode | undefined;
+  fallbackTitle: string;
+  isActive: boolean;
+  onPlay: () => void;
+  onRemove: () => void;
+}
+
+function PlaylistTrackRow({ episode, fallbackTitle, isActive, onPlay, onRemove }: PlaylistTrackRowProps) {
+  const [iconUrl, setIconUrl] = useState<string | undefined>(undefined);
+  const consumedLongPressRef = useRef(false);
+
+  useFocusEffect(
+    useCallback(() => {
+      let isMounted = true;
+      if (!episode) {
+        setIconUrl(undefined);
+        return () => {
+          isMounted = false;
+        };
+      }
+
+      void subredditIconService.getIconUrl(episode.subreddit).then((url) => {
+        if (isMounted) {
+          setIconUrl(url);
+        }
+      });
+
+      return () => {
+        isMounted = false;
+      };
+    }, [episode])
+  );
+
+  const handlePlayPress = useCallback(() => {
+    if (consumedLongPressRef.current) {
+      consumedLongPressRef.current = false;
+      return;
+    }
+    onPlay();
+  }, [onPlay]);
+
+  const handleLongPress = useCallback(() => {
+    consumedLongPressRef.current = true;
+    onRemove();
+  }, [onRemove]);
+
+  const title = episode ? truncateTitle(episode.title) : fallbackTitle;
+  const subtitle =
+    episode ? `${generationModeLabel(episode.generationMode)} • ${trimSubredditLabel(episode.subreddit)}` : "Episode details unavailable";
+  const duration = episode ? durationLabel(episode.durationSeconds) : undefined;
+
+  return (
+    <TrackRow
+      compact
+      title={title}
+      subtitle={subtitle}
+      imageUrl={iconUrl}
+      isActive={isActive}
+      onPress={handlePlayPress}
+      onLongPress={handleLongPress}
+      onPressMore={onRemove}
+      rowHitSlop={PLAYLIST_ROW_HIT_SLOP}
+      playButtonHitSlop={PLAYLIST_PLAY_BUTTON_HIT_SLOP}
+      playButtonSize={PLAYLIST_PLAY_BUTTON_SIZE}
+      playIconSize={PLAYLIST_PLAY_ICON_SIZE}
+      {...(duration ? { duration } : {})}
     />
   );
 }
