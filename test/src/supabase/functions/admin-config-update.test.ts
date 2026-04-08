@@ -155,4 +155,90 @@ describe("supabase/functions/admin-config-update", () => {
     );
     expect(clearConfigCacheMock).toHaveBeenCalled();
   });
+
+  it("updates pro_post_char_cap with numeric validation", async () => {
+    const builder = createQueryBuilder({ data: null, error: null });
+    const serviceClient = { from: jest.fn(() => builder) };
+    const { handler, requireAdminContextMock, saveConfigPatchMock } = await loadHandler();
+    requireAdminContextMock.mockResolvedValue({ userId: "admin-1", serviceClient });
+    saveConfigPatchMock.mockResolvedValue({
+      version: 7,
+      updatedAt: "2026-04-02T00:00:00.000Z",
+      error: null,
+    });
+
+    const response = await handler(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ key: "pro_post_char_cap", value: 50000 }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(saveConfigPatchMock).toHaveBeenCalledWith(
+      serviceClient,
+      "admin-1",
+      expect.objectContaining({
+        pro_post_char_cap: 50000,
+      })
+    );
+  });
+
+  it("supports legacy app-control toggles", async () => {
+    const builder = createQueryBuilder({ data: null, error: null });
+    const serviceClient = { from: jest.fn(() => builder) };
+    const { handler, requireAdminContextMock, saveConfigPatchMock } = await loadHandler();
+    requireAdminContextMock.mockResolvedValue({ userId: "admin-1", serviceClient });
+    saveConfigPatchMock.mockResolvedValue({
+      version: 8,
+      updatedAt: "2026-04-02T00:00:00.000Z",
+      error: null,
+    });
+
+    const response = await handler(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ key: "hot_stories_enabled", value: false }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(saveConfigPatchMock).toHaveBeenCalledWith(
+      serviceClient,
+      "admin-1",
+      expect.objectContaining({
+        hot_stories_enabled: false,
+      })
+    );
+  });
+
+  it("treats story_intake_search_enabled as a compatibility no-op", async () => {
+    const builder = createQueryBuilder({ data: null, error: null });
+    const serviceClient = { from: jest.fn(() => builder) };
+    const { handler, requireAdminContextMock, saveConfigPatchMock } = await loadHandler();
+    requireAdminContextMock.mockResolvedValue({ userId: "admin-1", serviceClient });
+    saveConfigPatchMock.mockResolvedValue({
+      version: 9,
+      updatedAt: "2026-04-02T00:00:00.000Z",
+      error: null,
+    });
+
+    const response = await handler(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ key: "story_intake_search_enabled", value: true }),
+    }));
+
+    expect(response.status).toBe(200);
+    expect(saveConfigPatchMock).toHaveBeenCalledWith(serviceClient, "admin-1", {});
+  });
+
+  it("rejects unsupported voices in allowlists", async () => {
+    const { handler, requireAdminContextMock } = await loadHandler();
+    requireAdminContextMock.mockResolvedValue({ userId: "admin-1", serviceClient: serviceClientMock });
+
+    const response = await handler(new Request("http://localhost", {
+      method: "POST",
+      body: JSON.stringify({ key: "free_voice_allowlist", value: ["Puck", "InvalidVoice"] }),
+    }));
+
+    expect(response.status).toBe(400);
+    const body = await response.json();
+    expect(body.detail).toBe("free_voice_allowlist contains unsupported voice 'InvalidVoice'");
+  });
 });
