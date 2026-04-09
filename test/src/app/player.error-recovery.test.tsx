@@ -40,6 +40,19 @@ jest.mock("@expo/vector-icons", () => {
   };
 });
 
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
+jest.mock("expo-symbols", () => {
+  const React = require("react");
+  const { Text } = require("react-native");
+
+  return {
+    SymbolView: ({ name }: { name: string }) => <Text>{name}</Text>,
+  };
+});
+
 jest.mock("@/src/features/player", () => ({
   usePlayer: jest.fn(),
 }));
@@ -60,6 +73,11 @@ jest.mock("@/src/services", () => ({
   subredditIconService: {
     getIconUrl: jest.fn(),
   },
+  LibraryService: jest.fn().mockImplementation(() => ({
+    listEpisodes: jest.fn().mockResolvedValue([]),
+    listGenerationJobs: jest.fn().mockResolvedValue([]),
+    removeEpisode: jest.fn().mockResolvedValue(undefined),
+  })),
 }));
 
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
@@ -118,6 +136,7 @@ describe("Player error recovery behavior", () => {
       (selector: (state: any) => any) => selector({
         isAnonymous: true,
         monetization: { planTier: "free" },
+        safetyToggles: { accountTabEnabled: true },
       })
     );
   });
@@ -149,7 +168,7 @@ describe("Player error recovery behavior", () => {
   it("dismisses the player modal when close is pressed", () => {
     render(<PlayerScreen />);
 
-    fireEvent.press(screen.getByText("chevron-down"));
+    fireEvent.press(screen.getByLabelText("Close player"));
 
     expect(mockRouterDismiss).toHaveBeenCalledTimes(1);
     expect(mockRouterBack).not.toHaveBeenCalled();
@@ -161,7 +180,7 @@ describe("Player error recovery behavior", () => {
 
     render(<PlayerScreen />);
 
-    fireEvent.press(screen.getByText("chevron-down"));
+    fireEvent.press(screen.getByLabelText("Close player"));
 
     expect(mockRouterDismissTo).toHaveBeenCalledWith("/(tabs)");
     expect(mockRouterBack).not.toHaveBeenCalled();
@@ -174,7 +193,7 @@ describe("Player error recovery behavior", () => {
 
     render(<PlayerScreen />);
 
-    fireEvent.press(screen.getByText("chevron-down"));
+    fireEvent.press(screen.getByLabelText("Close player"));
 
     expect(mockRouterReplace).toHaveBeenCalledWith("/(tabs)");
     expect(mockRouterBack).not.toHaveBeenCalled();

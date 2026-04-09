@@ -47,6 +47,7 @@ export interface PlaylistItem {
   episodeId: string;
   position: number;
   addedAt: string;
+  episode?: Episode;
 }
 
 export interface PlaylistWithItems extends Playlist {

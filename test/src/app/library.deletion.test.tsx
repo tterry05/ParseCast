@@ -25,6 +25,10 @@ jest.mock("react-native-safe-area-context", () => ({
   }),
 }));
 
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
   useUserStore: jest.fn(),

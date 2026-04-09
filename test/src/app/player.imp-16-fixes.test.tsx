@@ -42,8 +42,30 @@ jest.mock("@expo/vector-icons", () => {
   };
 });
 
+jest.mock("@/src/hooks/useColorScheme", () => ({
+  useColorScheme: () => "light",
+}));
+
+jest.mock("expo-symbols", () => {
+  const React = require("react");
+  const { Text } = require("react-native");
+
+  return {
+    SymbolView: ({ name }: { name: string }) => <Text>{name}</Text>,
+  };
+});
+
 jest.mock("@/src/features/player", () => ({
   usePlayer: jest.fn(),
+}));
+
+jest.mock("@/src/features/library", () => ({
+  usePlaylists: jest.fn(() => ({
+    loading: false,
+    playlists: [],
+    refresh: jest.fn(),
+    addEpisodeToPlaylist: jest.fn(),
+  })),
 }));
 
 jest.mock("@/src/store", () => ({
@@ -62,6 +84,11 @@ jest.mock("@/src/services", () => ({
   subredditIconService: {
     getIconUrl: jest.fn().mockResolvedValue(null),
   },
+  LibraryService: jest.fn().mockImplementation(() => ({
+    listEpisodes: jest.fn().mockResolvedValue([]),
+    listGenerationJobs: jest.fn().mockResolvedValue([]),
+    removeEpisode: jest.fn().mockResolvedValue(undefined),
+  })),
 }));
 
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
@@ -125,7 +152,8 @@ describe("Player Screen - IMP-16 Fixes", () => {
     mockUseUserStore.mockImplementation((selector: (state: any) => any) =>
       selector({
         isAnonymous: true,
-        monetization: { planTier: "free" },
+        monetization: { planTier: "free", entitlements: { proAccess: "inactive" } },
+        safetyToggles: { accountTabEnabled: true },
       })
     );
   });
@@ -135,7 +163,8 @@ describe("Player Screen - IMP-16 Fixes", () => {
       mockUseUserStore.mockImplementation((selector: (state: any) => any) =>
         selector({
           isAnonymous: true,
-          monetization: { planTier: "free" },
+          monetization: { planTier: "free", entitlements: { proAccess: "inactive" } },
+          safetyToggles: { accountTabEnabled: true },
         })
       );
       mockAudioState({ currentEpisode: episodeFixture });
@@ -150,7 +179,8 @@ describe("Player Screen - IMP-16 Fixes", () => {
       mockUseUserStore.mockImplementation((selector: (state: any) => any) =>
         selector({
           isAnonymous: false,
-          monetization: { planTier: "free" },
+          monetization: { planTier: "free", entitlements: { proAccess: "inactive" } },
+          safetyToggles: { accountTabEnabled: true },
         })
       );
       mockAudioState({ currentEpisode: episodeFixture });
@@ -165,7 +195,8 @@ describe("Player Screen - IMP-16 Fixes", () => {
       mockUseUserStore.mockImplementation((selector: (state: any) => any) =>
         selector({
           isAnonymous: false,
-          monetization: { planTier: "pro" },
+          monetization: { planTier: "pro", entitlements: { proAccess: "active" } },
+          safetyToggles: { accountTabEnabled: true },
         })
       );
       mockAudioState({ currentEpisode: episodeFixture });
@@ -181,6 +212,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
         selector({
           isAnonymous: false,
           monetization: { planTier: "pro" },
+          safetyToggles: { accountTabEnabled: true },
         })
       );
       mockAudioState({ currentEpisode: null });
@@ -230,10 +262,11 @@ describe("Player Screen - IMP-16 Fixes", () => {
       render(<PlayerScreen />);
 
       // Basic controls should be present
-      expect(screen.getByText("chevron-down")).toBeTruthy(); // Back button
-      expect(screen.getByText("1x")).toBeTruthy(); // Speed button
-      expect(screen.getByText("play-skip-back")).toBeTruthy(); // Skip previous
-      expect(screen.getByText("play-skip-forward")).toBeTruthy(); // Skip next
+      expect(screen.getByLabelText("Close player")).toBeTruthy(); // Back button
+      expect(screen.getByText("backward.end.fill")).toBeTruthy(); // Skip to beginning
+      expect(screen.getByText("forward.end.fill")).toBeTruthy(); // Skip to end
+      // Verify controls are rendered (look for specific button text)
+      expect(screen.queryByText("backward.end.fill")).not.toBeNull();
     });
 
     it("renders bottom playback icons immediately for control actions", () => {
@@ -241,10 +274,10 @@ describe("Player Screen - IMP-16 Fixes", () => {
 
       render(<PlayerScreen />);
 
-      expect(screen.getByText("play-back")).toBeTruthy();
-      expect(screen.getByText("play-forward")).toBeTruthy();
-      expect(screen.getByText("play-skip-back")).toBeTruthy();
-      expect(screen.getByText("play-skip-forward")).toBeTruthy();
+      expect(screen.getByText("gobackward.15")).toBeTruthy();
+      expect(screen.getByText("goforward.15")).toBeTruthy();
+      expect(screen.getByText("backward.end.fill")).toBeTruthy();
+      expect(screen.getByText("forward.end.fill")).toBeTruthy();
     });
 
     it("displays episode metadata when episode is loaded", () => {

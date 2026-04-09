@@ -36,6 +36,18 @@ jest.mock("@/src/hooks/useColorScheme", () => ({
   useColorScheme: () => "light",
 }));
 
+jest.mock("@/src/store", () => ({
+  ...jest.requireActual("@/src/store"),
+  useSystemStore: jest.fn((selector) =>
+    selector({
+      themePreference: "system",
+      setThemePreference: jest.fn(),
+    })
+  ),
+  useAudioStore: jest.fn(),
+  useUserStore: jest.fn(),
+}));
+
 jest.mock("@/src/features/auth", () => ({
   resolveAccountEntryRoute: () => "/(tabs)/account",
   isAccountTabAvailable: () => true,
@@ -62,11 +74,6 @@ jest.mock("@/src/features/downloads", () => ({
 jest.mock("@/src/features/hot-stories", () => ({
   ...jest.requireActual("@/src/features/hot-stories"),
   useHotStoriesFeed: jest.fn(() => mockCreateHotStoriesState()),
-}));
-
-jest.mock("@/src/store", () => ({
-  useAudioStore: jest.fn(),
-  useUserStore: jest.fn(),
 }));
 
 jest.mock("@/src/services", () => ({

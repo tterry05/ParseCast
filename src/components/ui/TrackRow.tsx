@@ -18,6 +18,7 @@ interface TrackRowProps {
   playButtonHitSlop?: number;
   playButtonSize?: number;
   playIconSize?: number;
+  compact?: boolean;
 }
 
 export function TrackRow({
@@ -33,6 +34,7 @@ export function TrackRow({
   playButtonHitSlop = 10,
   playButtonSize = 44,
   playIconSize = 22,
+  compact = false,
 }: TrackRowProps) {
   const theme = useColorScheme();
   const palette = colors[theme];

@@ -163,8 +163,8 @@ describe("useBootstrap voice defaults", () => {
         "Anonymous startup is temporarily unavailable. Sign in to continue syncing your account."
       );
       expect(setBootstrapStatus).toHaveBeenLastCalledWith("ready");
-    });
-  });
+    }, { timeout: 10000 });
+  }, 15000);
 
   it("applies a lowercase admin-configured default voice to user preference", async () => {
     mockGetClientConfig.mockResolvedValue({

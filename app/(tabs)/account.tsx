@@ -320,17 +320,19 @@ export default function AccountScreen() {
   }, [resetAudioState, setUserSession]);
 
   const handleDeleteAccount = useCallback(() => {
-    Alert.alert("Delete Account", "This will permanently remove your library and data. This action cannot be undone.", [
+    Alert.alert("Delete Account", "This permanently deletes your profile and saved library data. This action cannot be undone.", [
       { text: "Cancel", style: "cancel" },
       {
-        text: "Delete Forever",
+        text: "Delete Account",
         style: "destructive",
         onPress: async () => {
           dispatch({ type: "SET_LOADING", payload: true });
           try {
             await profileService.deleteAccount();
+            await profileService.signOut();
             resetAudioState();
             const anon = await profileService.bootstrapSession();
+            dispatch({ type: "SET_MESSAGE", payload: "Your account has been deleted. You're now in anonymous mode." });
             setUserSession({ userId: anon.profile.id, isAnonymous: true, profile: anon.profile });
             dispatch({ type: "SET_LOADING", payload: false });
           } catch (err) {
@@ -346,6 +348,11 @@ export default function AccountScreen() {
     return (
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
         <UserProfileSection profile={profile} ui={ui} styles={styles} />
+        {state.message && (
+          <View style={[ui.card, { borderColor: palette.success }]}>
+            <Text style={[ui.bodyText, { color: palette.success }]}>{state.message}</Text>
+          </View>
+        )}
         <View style={ui.card}>
           <Text style={ui.sectionTitle}>Account Actions</Text>
           <Pressable style={ui.secondaryButton} onPress={handleSignOut} disabled={state.loading}>

@@ -218,7 +218,7 @@ export default function PlayerScreen() {
     <View style={ui.screen}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
-        <Pressable onPress={handleDismissPlayer} style={styles.headerButton} hitSlop={BACK_BUTTON_HIT_SLOP}>
+        <Pressable onPress={handleDismissPlayer} style={styles.headerButton} hitSlop={BACK_BUTTON_HIT_SLOP} accessibilityLabel="Close player" accessibilityRole="button">
           <SymbolView name="chevron.down" size={32} tintColor={palette.textPrimary} />
         </Pressable>
       </View>

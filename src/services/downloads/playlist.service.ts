@@ -1,5 +1,7 @@
+import { mapEpisodeRow } from "@/src/services/audio.service";
 import { supabase } from "@/src/services/supabase";
 import type { Playlist, PlaylistItem, PlaylistUpdate, PlaylistWithItems } from "@/src/types/downloads";
+import type { EpisodeRow } from "@/src/types/supabase";
 
 interface PlaylistRow {
   id: string;
@@ -16,6 +18,7 @@ interface PlaylistItemRow {
   episode_id: string;
   position: number;
   added_at: string;
+  episodes?: unknown;
 }
 
 interface PlaylistMutationRow {
@@ -79,7 +82,28 @@ function parsePlaylistItemRow(value: unknown): PlaylistItemRow | null {
     episode_id: value.episode_id,
     position: value.position,
     added_at: value.added_at,
+    ...("episodes" in value ? { episodes: value.episodes } : {}),
   };
+}
+
+function isEpisodeRow(value: unknown): value is EpisodeRow {
+  if (!isRecord(value)) {
+    return false;
+  }
+
+  return (
+    typeof value.id === "string" &&
+    typeof value.reddit_url === "string" &&
+    typeof value.reddit_url_hash === "string" &&
+    typeof value.subreddit === "string" &&
+    typeof value.title === "string" &&
+    typeof value.audio_url === "string" &&
+    typeof value.audio_mime_type === "string" &&
+    typeof value.voice_id === "string" &&
+    typeof value.generation_model === "string" &&
+    typeof value.generation_prompt_version === "string" &&
+    typeof value.created_at === "string"
+  );
 }
 
 function mapPlaylistRow(row: PlaylistRow): Playlist {
@@ -95,11 +119,15 @@ function mapPlaylistRow(row: PlaylistRow): Playlist {
 }
 
 function mapPlaylistItemRow(row: PlaylistItemRow): PlaylistItem {
+  const nestedEpisode = Array.isArray(row.episodes) ? row.episodes[0] : row.episodes;
+  const episode = isEpisodeRow(nestedEpisode) ? mapEpisodeRow(nestedEpisode) : null;
+
   return {
     playlistId: row.playlist_id,
     episodeId: row.episode_id,
     position: row.position,
     addedAt: row.added_at,
+    ...(episode ? { episode } : {}),
   };
 }
 
@@ -196,7 +224,7 @@ export class PlaylistService {
 
     const { data: itemRows, error: itemsError } = await supabase
       .from("playlist_items")
-      .select("*")
+      .select("playlist_id, episode_id, position, added_at, episodes(*)")
       .eq("playlist_id", playlistId)
       .order("position");
 

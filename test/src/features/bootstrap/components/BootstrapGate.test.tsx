@@ -40,6 +40,10 @@ jest.mock("@/src/store", () => ({
         },
       },
     }),
+  useSystemStore: (selector: (state: { themePreference: "system" | "light" | "dark" }) => unknown) =>
+    selector({
+      themePreference: "system",
+    }),
 }));
 
 const bootstrapMock = jest.fn();

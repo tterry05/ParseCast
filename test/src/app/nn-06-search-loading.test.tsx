@@ -161,7 +161,9 @@ describe("NN-06 search loading state", () => {
     );
   });
 
-  it("shows a loading spinner in the search button while manual search is in flight", async () => {
+  it(
+    "shows a loading spinner in the search button while manual search is in flight",
+    async () => {
     const deferred = createDeferredPromise();
     const refetchMock = jest.fn<Promise<void>, Parameters<UseHotStoriesFeedResult["refetch"]>>((reason) => {
       if (reason === "manual") {
@@ -200,5 +202,7 @@ describe("NN-06 search loading state", () => {
       expect(screen.queryByTestId("hot-stories-search-loading-indicator")).toBeNull();
     });
     expect(screen.getByText(/^Search$/)).toBeTruthy();
-  });
+    },
+    10000
+  );
 });

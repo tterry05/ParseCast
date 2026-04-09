@@ -4,13 +4,14 @@ import { Alert, StyleSheet, type AlertButton } from "react-native";
 
 import SettingsScreen from "@/app/(tabs)/settings";
 import { downloadCacheService } from "@/src/services";
-import { useAudioStore, useUserStore } from "@/src/store";
+import { useAudioStore, useUserStore, useSystemStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import { __getActiveAudioPlayerCount, __setNextSetAudioModeDelay } from "../../mocks/expo-audio";
 
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
   useUserStore: jest.fn(),
+  useSystemStore: jest.fn(),
 }));
 
 jest.mock("@/src/services", () => ({
@@ -76,6 +77,7 @@ type PreviewUserState = Pick<
   "voicePreference" | "isAnonymous" | "setVoicePreference" | "safetyToggles" | "blockBadLanguageEnabled" | "setBlockBadLanguageEnabled"
 >;
 type PreviewAudioState = Pick<AppStore, "playbackSpeed" | "setPlaybackSpeed">;
+type PreviewSystemState = Pick<AppStore, "themePreference" | "setThemePreference">;
 
 const basePreviewState: PreviewUserState = {
   voicePreference: "Puck",
@@ -99,8 +101,14 @@ const baseAudioState: PreviewAudioState = {
   setPlaybackSpeed: jest.fn(),
 };
 
+const baseSystemState: PreviewSystemState = {
+  themePreference: "system",
+  setThemePreference: jest.fn(),
+};
+
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
 const mockClearLocalCache = downloadCacheService.clearLocalCache as jest.MockedFunction<typeof downloadCacheService.clearLocalCache>;
 const { router: mockRouter } = jest.requireMock("expo-router") as ExpoRouterMockModule;
 const mockRouterPush = mockRouter.push;
@@ -128,6 +136,17 @@ function mockAudioStore(overrides?: Partial<PreviewAudioState>): void {
   );
 }
 
+function mockSystemStore(overrides?: Partial<PreviewSystemState>): void {
+  const state: PreviewSystemState = {
+    ...baseSystemState,
+    ...overrides,
+  };
+
+  mockUseSystemStore.mockImplementation(
+    ((selector: (store: AppStore) => unknown) => selector(state as unknown as AppStore)) as typeof useSystemStore
+  );
+}
+
 function triggerSettingsTabBlur(): void {
   mockFocusCleanup?.();
 }
@@ -139,6 +158,7 @@ describe("Settings voice preview playback state", () => {
     mockFocusCleanup = null;
     mockUserStore();
     mockAudioStore();
+    mockSystemStore();
   });
 
   afterEach(() => {
