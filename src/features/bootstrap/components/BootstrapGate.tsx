@@ -6,10 +6,7 @@ import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
 import { colors, spacing } from "@/src/theme";
 
-interface BootstrapGateProps extends PropsWithChildren {
-}
-
-export function BootstrapGate({ children }: BootstrapGateProps) {
+export function BootstrapGate({ children }: PropsWithChildren) {
   const colorScheme = useColorScheme();
   const palette = colors[colorScheme];
   const { isLoading, errorMessage, bootstrap } = useBootstrap();

@@ -168,6 +168,15 @@ function toIsoFromEpochMs(value: number | null): string | null {
   }
 }
 
+function isFutureIsoTimestamp(value: string | null): boolean {
+  if (!value) {
+    return false;
+  }
+
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) && parsed > Date.now();
+}
+
 function signatureMatches(headerValue: string, expectedValue: string): boolean {
   const left = new TextEncoder().encode(headerValue.trim());
   const right = new TextEncoder().encode(expectedValue.trim());
@@ -301,45 +310,55 @@ async function applyCreditIncrement(params: {
 async function setSubscriptionCredits(params: {
   serviceClient: SupabaseClient;
   appUserId: string;
-  subscriptionCredits: number;
-  premiumExpiresAt: string | null;
+  subscriptionCredits: number | null;
+  isPremium: boolean;
+  premiumExpiresAt?: string | null;
 }): Promise<string | null> {
-  const { data: quota, error: quotaError } = await params.serviceClient
-    .from("user_quotas")
-    .select("user_id, subscription_credits")
-    .eq("user_id", params.appUserId)
-    .limit(1)
-    .maybeSingle<UserQuotaSubscriptionRow>();
+  if (typeof params.subscriptionCredits === "number") {
+    const { data: quota, error: quotaError } = await params.serviceClient
+      .from("user_quotas")
+      .select("user_id, subscription_credits")
+      .eq("user_id", params.appUserId)
+      .limit(1)
+      .maybeSingle<UserQuotaSubscriptionRow>();
 
-  if (quotaError || !quota) {
-    return quotaError?.message ?? "Could not load user quota for subscription credit update.";
+    if (quotaError || !quota) {
+      return quotaError?.message ?? "Could not load user quota for subscription credit update.";
+    }
+
+    const { data: updatedQuota, error: quotaUpdateError } = await params.serviceClient
+      .from("user_quotas")
+      .update({
+        subscription_credits: params.subscriptionCredits,
+      })
+      .eq("user_id", params.appUserId)
+      .eq("subscription_credits", quota.subscription_credits)
+      .select("user_id")
+      .limit(1)
+      .maybeSingle<UserQuotaExistsRow>();
+
+    if (quotaUpdateError) {
+      return quotaUpdateError.message;
+    }
+
+    if (!updatedQuota) {
+      return "Could not update subscription credits due to concurrent updates.";
+    }
   }
 
-  const { data: updatedQuota, error: quotaUpdateError } = await params.serviceClient
-    .from("user_quotas")
-    .update({
-      subscription_credits: params.subscriptionCredits,
-    })
-    .eq("user_id", params.appUserId)
-    .eq("subscription_credits", quota.subscription_credits)
-    .select("user_id")
-    .limit(1)
-    .maybeSingle<UserQuotaExistsRow>();
-
-  if (quotaUpdateError) {
-    return quotaUpdateError.message;
-  }
-
-  if (!updatedQuota) {
-    return "Could not update subscription credits due to concurrent updates.";
+  const profileUpdatePayload: {
+    is_premium: boolean;
+    premium_expires_at?: string | null;
+  } = {
+    is_premium: params.isPremium,
+  };
+  if (typeof params.premiumExpiresAt !== "undefined") {
+    profileUpdatePayload.premium_expires_at = params.premiumExpiresAt;
   }
 
   const { error: profileUpdateError } = await params.serviceClient
     .from("profiles")
-    .update({
-      is_premium: true,
-      premium_expires_at: params.premiumExpiresAt,
-    })
+    .update(profileUpdatePayload)
     .eq("id", params.appUserId);
 
   if (profileUpdateError) {
@@ -662,49 +681,38 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   let updateErrorMessage: string | null = null;
 
   if (eventType === "INITIAL_PURCHASE") {
-    if (subscriptionCredits > 0) {
-      updateErrorMessage = await setSubscriptionCredits({
-        serviceClient,
-        appUserId,
-        subscriptionCredits,
-        premiumExpiresAt,
-      });
-    } else {
-      const { error } = await serviceClient
-        .from("profiles")
-        .update({
-          is_premium: true,
-          premium_expires_at: premiumExpiresAt,
-        })
-        .eq("id", appUserId);
-      updateErrorMessage = error?.message ?? null;
-    }
+    updateErrorMessage = await setSubscriptionCredits({
+      serviceClient,
+      appUserId,
+      subscriptionCredits: subscriptionCredits > 0 ? subscriptionCredits : null,
+      isPremium: true,
+      premiumExpiresAt: premiumExpiresAt ?? undefined,
+    });
   } else if (eventType === "RENEWAL") {
-    if (subscriptionCredits > 0) {
-      updateErrorMessage = await setSubscriptionCredits({
-        serviceClient,
-        appUserId,
-        subscriptionCredits,
-        premiumExpiresAt,
-      });
-    } else {
-      const { error } = await serviceClient
-        .from("profiles")
-        .update({
-          is_premium: true,
-          premium_expires_at: premiumExpiresAt,
-        })
-        .eq("id", appUserId);
-      updateErrorMessage = error?.message ?? null;
-    }
-  } else if (eventType === "CANCELLATION" || eventType === "EXPIRATION") {
-    const { error } = await serviceClient
-      .from("profiles")
-      .update({
-        is_premium: false,
-      })
-      .eq("id", appUserId);
-    updateErrorMessage = error?.message ?? null;
+    updateErrorMessage = await setSubscriptionCredits({
+      serviceClient,
+      appUserId,
+      subscriptionCredits: subscriptionCredits > 0 ? subscriptionCredits : null,
+      isPremium: true,
+      premiumExpiresAt: premiumExpiresAt ?? undefined,
+    });
+  } else if (eventType === "CANCELLATION") {
+    const keepPremiumActive = premiumExpiresAt ? isFutureIsoTimestamp(premiumExpiresAt) : true;
+    updateErrorMessage = await setSubscriptionCredits({
+      serviceClient,
+      appUserId,
+      subscriptionCredits: keepPremiumActive ? null : 0,
+      isPremium: keepPremiumActive,
+      premiumExpiresAt: premiumExpiresAt ?? undefined,
+    });
+  } else if (eventType === "EXPIRATION") {
+    updateErrorMessage = await setSubscriptionCredits({
+      serviceClient,
+      appUserId,
+      subscriptionCredits: 0,
+      isPremium: false,
+      premiumExpiresAt: premiumExpiresAt ?? undefined,
+    });
   } else if (eventType === "NON_RENEWING_PURCHASE") {
     const incrementBy = resolveCreditIncrement(eventPayload.product_id);
     if (incrementBy > 0) {

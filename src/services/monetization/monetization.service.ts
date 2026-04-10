@@ -3,8 +3,15 @@ import type {
   CheckEntitlementResponse,
   EntitlementDenialReason,
   EntitlementSnapshot,
+  EntitlementStatus,
   EntitlementSource,
+  Entitlements,
   GrantRewardedGenerationResponse,
+  PlanTier,
+  PremiumAccountPrimaryAction,
+  PremiumAccountStatus,
+  PremiumAccountSummary,
+  PrerollDecisionReason,
   PlaybackAdDecisionResponse,
   PlaybackAdEventRequest,
   PlaybackAdEventResponse,
@@ -42,6 +49,33 @@ function parseNonNegativeNumber(value: unknown, fallback = 0): number {
   }
 
   return Math.max(parsed, 0);
+}
+
+function parseBoolean(value: unknown, fallback = false): boolean {
+  if (typeof value === "boolean") {
+    return value;
+  }
+
+  if (typeof value === "string") {
+    const normalized = value.trim().toLowerCase();
+    if (normalized === "true") {
+      return true;
+    }
+    if (normalized === "false") {
+      return false;
+    }
+  }
+
+  if (typeof value === "number") {
+    if (value === 1) {
+      return true;
+    }
+    if (value === 0) {
+      return false;
+    }
+  }
+
+  return fallback;
 }
 
 function parseOptionalIsoTimestamp(value: unknown): string | null {
@@ -85,6 +119,171 @@ function parseRequiredCredits(value: unknown): number | null {
   return normalized > 0 ? normalized : null;
 }
 
+function parseRequiredString(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const trimmed = value.trim();
+  return trimmed.length > 0 ? trimmed : null;
+}
+
+export interface PremiumAccountSummaryInput {
+  planTier: PlanTier;
+  isPremium: boolean;
+  premiumExpiresAt: string | null;
+  entitlementStatus: EntitlementStatus;
+  generationAccess: Entitlements["generationAccess"];
+  trialGenerationsRemaining: number;
+  subscriptionCredits: number;
+  creditBalance: number;
+  rewardedGrantCount: number;
+}
+
+function toSafeWholeNumber(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  return Math.max(Math.round(value), 0);
+}
+
+function formatPremiumExpiry(value: string | null): string | null {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toLocaleDateString();
+}
+
+function resolvePremiumAccountStatus(input: PremiumAccountSummaryInput): PremiumAccountStatus {
+  const hasPremiumSignal = input.planTier === "pro" || input.isPremium;
+
+  if (input.entitlementStatus === "active") {
+    return "premium";
+  }
+
+  if (input.entitlementStatus === "inactive") {
+    return hasPremiumSignal ? "pending" : "free";
+  }
+
+  return hasPremiumSignal ? "pending" : "unknown";
+}
+
+function resolvePrimaryAction(
+  status: PremiumAccountStatus,
+  hasPremiumSignal: boolean
+): PremiumAccountPrimaryAction {
+  if (status === "premium") {
+    return "manage";
+  }
+
+  if (status === "pending" && hasPremiumSignal) {
+    return "manage";
+  }
+
+  return "purchase";
+}
+
+function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
+  const trialRemaining = toSafeWholeNumber(input.trialGenerationsRemaining);
+  const subscriptionCredits = toSafeWholeNumber(input.subscriptionCredits);
+  const creditBalance = toSafeWholeNumber(input.creditBalance);
+  const rewardedGrantCount = toSafeWholeNumber(input.rewardedGrantCount);
+
+  let accessMessage = "Generation entitlement status is syncing.";
+  if (input.generationAccess === "allowed") {
+    if (input.entitlementStatus === "active" && input.isPremium) {
+      accessMessage = "Generation access is unlocked by your premium entitlement.";
+    } else if (subscriptionCredits > 0) {
+      accessMessage = "Generation access is currently using subscription credits.";
+    } else if (creditBalance > 0) {
+      accessMessage = "Generation access is currently using purchased credits.";
+    } else if (trialRemaining > 0) {
+      accessMessage = "Generation access is currently using your free trial.";
+    } else {
+      accessMessage = "Generation access is available.";
+    }
+  } else if (input.generationAccess === "blocked") {
+    if (subscriptionCredits === 0 && creditBalance === 0 && trialRemaining === 0) {
+      accessMessage = "Generation is blocked because no trial or credits remain.";
+    } else {
+      accessMessage = "Generation is blocked for this request. Check your plan and credits.";
+    }
+  }
+
+  const balanceSummary = `Trial ${trialRemaining} • Subscription credits ${subscriptionCredits} • Purchased credits ${creditBalance}`;
+  const rewardedSummary =
+    rewardedGrantCount > 0
+      ? ` Rewarded grants used: ${rewardedGrantCount}.`
+      : "";
+
+  return `${accessMessage} ${balanceSummary}.${rewardedSummary}`;
+}
+
+export function resolvePremiumAccountSummary(input: PremiumAccountSummaryInput): PremiumAccountSummary {
+  const hasPremiumSignal = input.planTier === "pro" || input.isPremium;
+  const status = resolvePremiumAccountStatus(input);
+  const primaryAction = resolvePrimaryAction(status, hasPremiumSignal);
+  const premiumExpiry = formatPremiumExpiry(input.premiumExpiresAt);
+
+  if (status === "premium") {
+    return {
+      status,
+      statusLabel: "Premium active",
+      statusDetail: premiumExpiry
+        ? `Your subscription is active through ${premiumExpiry}.`
+        : "Your subscription is currently active.",
+      entitlementDetail: resolveEntitlementDetail(input),
+      primaryAction,
+      primaryActionLabel: "Manage Subscription",
+      showManageAction: false,
+    };
+  }
+
+  if (status === "free") {
+    return {
+      status,
+      statusLabel: "Free plan",
+      statusDetail: "Upgrade to Premium for ad-free playback, downloads, and premium voices.",
+      entitlementDetail: resolveEntitlementDetail(input),
+      primaryAction,
+      primaryActionLabel: "Upgrade to Premium",
+      showManageAction: false,
+    };
+  }
+
+  if (status === "pending") {
+    const isManagePrimary = primaryAction === "manage";
+    return {
+      status,
+      statusLabel: "Premium status pending",
+      statusDetail: isManagePrimary
+        ? "We detected premium plan signals, but entitlement confirmation is still syncing."
+        : "We're still verifying your latest entitlement update.",
+      entitlementDetail: resolveEntitlementDetail(input),
+      primaryAction,
+      primaryActionLabel: isManagePrimary ? "Manage Subscription" : "View Premium Plans",
+      showManageAction: !isManagePrimary,
+    };
+  }
+
+  return {
+    status: "unknown",
+    statusLabel: "Plan status unavailable",
+    statusDetail: "We couldn't verify premium entitlement yet. You can view plans or manage an existing subscription.",
+    entitlementDetail: resolveEntitlementDetail(input),
+    primaryAction: "purchase",
+    primaryActionLabel: "View Premium Plans",
+    showManageAction: true,
+  };
+}
+
 function extractEntitlementSnapshot(record: Record<string, unknown>): EntitlementSnapshot {
   const subscriptionCreditsCandidate = record.subscriptionCredits ?? record.subscription_credits;
   const trialRemainingCandidate = record.trialRemaining ?? record.trial_remaining;
@@ -98,7 +297,7 @@ function extractEntitlementSnapshot(record: Record<string, unknown>): Entitlemen
     trialRemaining: parseNonNegativeNumber(trialRemainingCandidate),
     creditBalance: parseNonNegativeNumber(creditBalanceCandidate),
     rewardedGrantCount: parseNonNegativeNumber(rewardedGrantCountCandidate),
-    isPremium: Boolean(isPremiumCandidate),
+    isPremium: parseBoolean(isPremiumCandidate),
     premiumExpiresAt: parseOptionalIsoTimestamp(premiumExpiresAtCandidate),
   };
 }
@@ -178,8 +377,173 @@ function parseGrantRewardedGenerationResponse(payload: unknown): GrantRewardedGe
   };
 }
 
+function parsePrerollDecisionReason(value: unknown): PrerollDecisionReason | null {
+  if (
+    value === "eligible" ||
+    value === "feature_disabled" ||
+    value === "pro_entitlement" ||
+    value === "initial_grace_period" ||
+    value === "signup_grace_period" ||
+    value === "frequency_capped" ||
+    value === "cooldown_active" ||
+    value === "daily_cap_reached" ||
+    value === "ad_system_unavailable"
+  ) {
+    return value;
+  }
+
+  return null;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
+}
+
+function parsePlaybackAdCreative(value: unknown): PlaybackAdDecisionResponse["ad"] | null {
+  if (value === null || typeof value === "undefined") {
+    return null;
+  }
+
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const adId = parseRequiredString(value.adId ?? value.ad_id);
+  const audioUrl = parseRequiredString(value.audioUrl ?? value.audio_url);
+  const audioMimeType = parseRequiredString(value.audioMimeType ?? value.audio_mime_type);
+  const durationSeconds = parseFiniteNumber(value.durationSeconds ?? value.duration_seconds);
+  const providerCandidate = value.provider;
+  const provider =
+    providerCandidate === "admob_test" || providerCandidate === "house"
+      ? providerCandidate
+      : null;
+
+  if (!adId || !audioUrl || !audioMimeType || durationSeconds === null || durationSeconds <= 0 || !provider) {
+    return null;
+  }
+
+  return {
+    adId,
+    audioUrl,
+    audioMimeType,
+    durationSeconds,
+    provider,
+  };
+}
+
+function parsePlaybackAdPolicy(value: unknown): PlaybackAdDecisionResponse["policy"] | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const cooldownSeconds = parseFiniteNumber(value.cooldownSeconds ?? value.cooldown_seconds);
+  const frequencyCap = parseFiniteNumber(value.frequencyCap ?? value.frequency_cap);
+  const dailyCap = parseFiniteNumber(value.dailyCap ?? value.daily_cap);
+  const timeoutMs = parseFiniteNumber(value.timeoutMs ?? value.timeout_ms);
+
+  if (cooldownSeconds === null || frequencyCap === null || dailyCap === null || timeoutMs === null) {
+    return null;
+  }
+
+  return {
+    cooldownSeconds: Math.max(cooldownSeconds, 0),
+    frequencyCap: Math.max(frequencyCap, 1),
+    dailyCap: Math.max(dailyCap, 1),
+    timeoutMs: Math.max(timeoutMs, 1),
+  };
+}
+
+function parsePlaybackAdDecisionResponse(payload: unknown): PlaybackAdDecisionResponse | null {
+  if (!isRecord(payload)) {
+    return null;
+  }
+
+  const requestId = parseRequiredString(payload.requestId ?? payload.request_id);
+  const shouldPlayPreroll = payload.shouldPlayPreroll ?? payload.should_play_preroll;
+  const reason = parsePrerollDecisionReason(payload.reason);
+  const policy = parsePlaybackAdPolicy(payload.policy);
+  const ad = parsePlaybackAdCreative(payload.ad);
+  const adPayload = payload.ad;
+
+  if (!requestId || typeof shouldPlayPreroll !== "boolean" || !reason || !policy) {
+    return null;
+  }
+
+  if (adPayload !== null && typeof adPayload !== "undefined" && ad === null) {
+    return null;
+  }
+
+  return {
+    requestId,
+    shouldPlayPreroll,
+    reason,
+    ad,
+    policy,
+  };
+}
+
+function parseUsageQuota(value: unknown): PlaybackAdEventResponse["quota"] | null {
+  if (!isRecord(value)) {
+    return null;
+  }
+
+  const charsUsedToday = parseFiniteNumber(value.charsUsedToday ?? value.chars_used_today);
+  const baseCharLimit = parseFiniteNumber(value.baseCharLimit ?? value.base_char_limit ?? value.charLimit ?? value.char_limit);
+  const adRewardChars = parseFiniteNumber(value.adRewardChars ?? value.ad_reward_chars);
+  const totalBudgetChars = parseFiniteNumber(value.totalBudgetChars ?? value.total_budget_chars ?? value.totalBudget ?? value.total_budget);
+  const remainingChars = parseFiniteNumber(value.remainingChars ?? value.remaining_chars ?? value.remaining);
+  const resetAt = parseOptionalIsoTimestamp(value.resetAt ?? value.reset_at);
+
+  if (
+    charsUsedToday === null ||
+    baseCharLimit === null ||
+    adRewardChars === null ||
+    totalBudgetChars === null ||
+    remainingChars === null ||
+    resetAt === null
+  ) {
+    return null;
+  }
+
+  return {
+    charsUsedToday,
+    baseCharLimit,
+    adRewardChars,
+    totalBudgetChars,
+    remainingChars,
+    resetAt,
+  };
+}
+
+function parsePlaybackAdEventResponse(payload: unknown): PlaybackAdEventResponse | null {
+  if (!isRecord(payload)) {
+    return null;
+  }
+
+  const requestId = parseRequiredString(payload.requestId ?? payload.request_id);
+  if (!requestId || typeof payload.accepted !== "boolean") {
+    return null;
+  }
+
+  const normalized: PlaybackAdEventResponse = {
+    requestId,
+    accepted: payload.accepted,
+  };
+
+  const rewardApplied = payload.rewardApplied ?? payload.reward_applied;
+  if (typeof rewardApplied === "boolean") {
+    normalized.rewardApplied = rewardApplied;
+  }
+
+  if (typeof payload.quota !== "undefined" && payload.quota !== null) {
+    const quota = parseUsageQuota(payload.quota);
+    if (!quota) {
+      return null;
+    }
+    normalized.quota = quota;
+  }
+
+  return normalized;
 }
 
 function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["entitlement"] | null {
@@ -363,7 +727,20 @@ export class MonetizationService implements IMonetizationService {
       };
     }
 
-    return { data, error: null };
+    const normalized = parsePlaybackAdDecisionResponse(data);
+    if (!normalized) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Playback ad decision invalid",
+          "The playback ad decision endpoint returned an unexpected payload.",
+          "urn:parsecast:problems:playback-ad-decision-invalid-response"
+        ),
+      };
+    }
+
+    return { data: normalized, error: null };
   }
 
   async trackPlaybackAdEvent(request: PlaybackAdEventRequest): Promise<ApiResult<PlaybackAdEventResponse>> {
@@ -395,7 +772,20 @@ export class MonetizationService implements IMonetizationService {
       };
     }
 
-    return { data, error: null };
+    const normalized = parsePlaybackAdEventResponse(data);
+    if (!normalized) {
+      return {
+        data: null,
+        error: mapProblem(
+          500,
+          "Playback analytics invalid",
+          "The playback analytics endpoint returned an unexpected payload.",
+          "urn:parsecast:problems:playback-ad-event-invalid-response"
+        ),
+      };
+    }
+
+    return { data: normalized, error: null };
   }
 
   async claimGenerationReward(request: {

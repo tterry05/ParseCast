@@ -209,6 +209,22 @@ describe("Create mode switching", () => {
           episode: {
             id: "episode-1",
           },
+          detail: "Cached episode reused for this voice. No additional credit was consumed. Episode saved to your library.",
+          cacheHit: {
+            detail: "Cached episode reused for this voice. No additional credit was consumed. Episode saved to your library.",
+            refund: {
+              attempted: true,
+              refunded: false,
+              reason: "missing_ledger",
+              message: "No additional credit was consumed.",
+            },
+            libraryAdd: {
+              attempted: true,
+              addedToLibrary: true,
+              reason: "saved",
+              message: "Episode saved to your library.",
+            },
+          },
         },
       } as never
     );

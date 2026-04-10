@@ -17,8 +17,10 @@ const MAX_PREROLL_TIMEOUT_MS = 15000;
 const AD_PLAYBACK_TIMEOUT_BUFFER_MS = 3000;
 const AD_PLAYBACK_MAX_TIMEOUT_MS = 45000;
 const EXIT_AD_MIN_LISTEN_MS = 60000;
+const PLAYER_EXIT_DEDUP_WINDOW_MS = 1000;
 const MAX_EFFECTIVE_LISTEN_TICK_MS = 5000;
 const SEEK_PROGRESS_CONFIRMATION_TOLERANCE_MS = 2000;
+const SEEK_PROGRESS_CONFIRMATION_TIMEOUT_MS = 3000;
 const QUEUED_PLAYBACK_WATCHDOG_MS = 6000;
 const MAX_QUEUED_PLAYBACK_RELOAD_ATTEMPTS = 2;
 
@@ -263,6 +265,8 @@ export function usePlayer(): PlayerState {
   );
   const suppressNextProgressResetRef = useRef(false);
   const pendingSeekPositionMillisRef = useRef<number | null>(null);
+  const pendingSeekRequestedAtRef = useRef<number | null>(null);
+  const lastHandledPlayerExitRef = useRef<{ episodeId: string; handledAt: number } | null>(null);
   const progressRef = useRef(progress);
   const queuedPlaybackWatchdogTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const queuedPlaybackReloadAttemptsRef = useRef(0);
@@ -469,6 +473,7 @@ export function usePlayer(): PlayerState {
         lastListenTickAtRef.current = null;
         adPlaybackMessageEpisodeIdRef.current = null;
         pendingSeekPositionMillisRef.current = null;
+        pendingSeekRequestedAtRef.current = null;
         sharedPlaybackSnapshot = null;
         teardownContentPlayer("episode-cleared", null);
         teardownAdPlayer("episode-cleared", null);
@@ -507,6 +512,7 @@ export function usePlayer(): PlayerState {
         setPlaybackMessage(null);
       }
       pendingSeekPositionMillisRef.current = null;
+      pendingSeekRequestedAtRef.current = null;
       suppressNextProgressResetRef.current = false;
 
       try {
@@ -536,15 +542,19 @@ export function usePlayer(): PlayerState {
               return;
             }
 
+            const pendingSeekRequestedAt = pendingSeekRequestedAtRef.current;
+            const hasSeekConfirmationTimedOut =
+              pendingSeekRequestedAt !== null &&
+              Date.now() - pendingSeekRequestedAt >= SEEK_PROGRESS_CONFIRMATION_TIMEOUT_MS;
             const isSeekPositionConfirmed =
-              nextProgress.durationMillis > 0 &&
               Math.abs(nextProgress.positionMillis - pendingSeekPositionMillis) <=
                 SEEK_PROGRESS_CONFIRMATION_TOLERANCE_MS;
-            if (!isSeekPositionConfirmed) {
+            if (!isSeekPositionConfirmed && !hasSeekConfirmationTimedOut) {
               return;
             }
 
             pendingSeekPositionMillisRef.current = null;
+            pendingSeekRequestedAtRef.current = null;
             suppressNextProgressResetRef.current = false;
           }
 
@@ -921,6 +931,17 @@ export function usePlayer(): PlayerState {
       return;
     }
 
+    const now = Date.now();
+    const lastHandledExit = lastHandledPlayerExitRef.current;
+    if (
+      lastHandledExit &&
+      lastHandledExit.episodeId === episodeId &&
+      now - lastHandledExit.handledAt < PLAYER_EXIT_DEDUP_WINDOW_MS
+    ) {
+      return;
+    }
+    lastHandledPlayerExitRef.current = { episodeId, handledAt: now };
+
     if (lastListenEpisodeIdRef.current === episodeId && lastListenTickAtRef.current !== null) {
       accumulateEffectiveListening(Date.now());
     }
@@ -1101,6 +1122,7 @@ export function usePlayer(): PlayerState {
       const activeEpisode = currentEpisodeRef.current;
       if (!activeEpisode || activeEpisode.id !== pendingPlayIntentEpisodeId) {
         setPendingPlayIntent(null);
+        setPlaybackMessage(null);
         return;
       }
 
@@ -1190,9 +1212,9 @@ export function usePlayer(): PlayerState {
         isLoaded,
       });
       setPlaybackMessage(
-        pendingPlayIntentEpisodeIdRef.current === currentEpisode.id
-          ? "Audio is still loading. It will start automatically when ready."
-          : "Queued playback canceled before the audio was ready."
+        wasQueued
+          ? "Queued playback canceled before the audio was ready."
+          : "Audio is still loading. It will start automatically when ready."
       );
       return;
     }
@@ -1270,6 +1292,7 @@ export function usePlayer(): PlayerState {
 
     suppressNextProgressResetRef.current = true;
     pendingSeekPositionMillisRef.current = nextPositionMillis;
+    pendingSeekRequestedAtRef.current = Date.now();
     setProgress({
       positionMillis: nextPositionMillis,
       durationMillis: nextDurationMillis,
@@ -1278,15 +1301,18 @@ export function usePlayer(): PlayerState {
       await soundRef.current.seekTo(next);
     } catch (error) {
       pendingSeekPositionMillisRef.current = null;
+      pendingSeekRequestedAtRef.current = null;
       suppressNextProgressResetRef.current = false;
       throw error;
     }
   }, []);
 
+  const isPlaybackLoading = loading || playbackStatus === "loading";
+
   return {
     isReady: Boolean(currentEpisode?.audioUrl),
     isPlaying: playbackStatus === "playing",
-    loading,
+    loading: isPlaybackLoading,
     playbackMessage,
     playbackSpeed,
     togglePlayback,

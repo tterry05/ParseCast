@@ -2,7 +2,12 @@ import { useCallback, useMemo, useRef, useState } from "react";
 
 import { audioService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
-import type { GenerateAudioRequest, GenerationJobCreateResponse, ProblemDetails } from "@/src/types";
+import type {
+  GenerateAudioRequest,
+  GenerationJobCacheReusedResponse,
+  GenerationJobCreateResponse,
+  ProblemDetails,
+} from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 import { presentGenerationProblem } from "@/src/utils/generation-error";
 
@@ -26,6 +31,15 @@ function sanitizeUrlForLog(url: string): { host: string | null; pathPreview: str
       pathPreview: trimmed.replace(/^https?:\/\//i, "").slice(0, 120),
     };
   }
+}
+
+function describeCacheReuseResponse(response: GenerationJobCacheReusedResponse): string {
+  const detail = response.cacheHit?.detail?.trim();
+  if (detail && detail.length > 0) {
+    return detail;
+  }
+
+  return "This story already exists for the selected voice. No additional credit was used.";
 }
 
 export interface GenerationState {
@@ -131,9 +145,14 @@ export function useGenerateAudio(): GenerationState {
             canonicalUrl: result.data.resolvedReddit.canonicalUrl,
             episodeId: result.data.episode.id,
             voiceId: result.data.episode.voiceId,
+            refundApplied: result.data.cacheHit.refund.refunded,
+            refundReason: result.data.cacheHit.refund.reason,
+            libraryAddReason: result.data.cacheHit.libraryAdd.reason,
           });
+          setProblem(null);
+          setAudioError(null);
           setStatus("idle");
-          setStatusMessage("This story already exists for the selected voice. No credit was used.");
+          setStatusMessage(describeCacheReuseResponse(result.data));
           return {
             outcome: result.data.outcome,
             response: result.data,

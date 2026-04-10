@@ -173,15 +173,7 @@ function ensureDownloadDirectoryExists(): Directory {
   return directory;
 }
 
-export interface IDownloadService {
-  listDownloads(userId: string): Promise<DownloadedEpisode[]>;
-  getStorageQuota(userId: string): Promise<DownloadQuota>;
-  downloadEpisode(params: DownloadEpisodeParams): Promise<DownloadedEpisode>;
-  removeDownload(userId: string, episodeId: string): Promise<void>;
-  markAccessed(userId: string, episodeId: string): Promise<void>;
-}
-
-export class DownloadService implements IDownloadService {
+export class DownloadService {
   async listDownloads(userId: string): Promise<DownloadedEpisode[]> {
     const { data, error } = await supabase
       .from("downloaded_episodes")
@@ -360,14 +352,22 @@ export class DownloadService implements IDownloadService {
       throw new Error(reason);
     }
 
+    const persistedAt = new Date().toISOString();
     const { data, error } = await supabase
       .from("downloaded_episodes")
-      .insert({
-        user_id: userId,
-        episode_id: episode.id,
-        local_file_uri: downloadedFile.uri,
-        file_size_bytes: downloadedSize,
-      })
+      .upsert(
+        {
+          user_id: userId,
+          episode_id: episode.id,
+          local_file_uri: downloadedFile.uri,
+          file_size_bytes: downloadedSize,
+          downloaded_at: persistedAt,
+          last_accessed_at: persistedAt,
+        },
+        {
+          onConflict: "user_id,episode_id",
+        }
+      )
       .select("id, user_id, episode_id, local_file_uri, file_size_bytes, downloaded_at, last_accessed_at")
       .single();
 

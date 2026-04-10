@@ -1,9 +1,8 @@
 -- Entitlement-first monetization foundation for docs/monitize-spec.
 
--- 1) Profiles entitlement columns.
+-- 1) Profiles store premium lifecycle flags only.
+-- Quota counters (trial/subscription/credit) are canonicalized in public.user_quotas.
 alter table public.profiles
-  add column if not exists trial_generations_remaining integer not null default 3 check (trial_generations_remaining >= 0),
-  add column if not exists credit_balance integer not null default 0 check (credit_balance >= 0),
   add column if not exists is_premium boolean not null default false,
   add column if not exists premium_expires_at timestamptz;
 
@@ -103,8 +102,6 @@ create policy "profiles_update_own_non_privileged"
     and daily_char_limit = (select p.daily_char_limit from public.profiles p where p.id = (select auth.uid()))
     and ad_reward_chars = (select p.ad_reward_chars from public.profiles p where p.id = (select auth.uid()))
     and ad_reward_counter = (select p.ad_reward_counter from public.profiles p where p.id = (select auth.uid()))
-    and trial_generations_remaining = (select p.trial_generations_remaining from public.profiles p where p.id = (select auth.uid()))
-    and credit_balance = (select p.credit_balance from public.profiles p where p.id = (select auth.uid()))
     and is_premium = (select p.is_premium from public.profiles p where p.id = (select auth.uid()))
     and premium_expires_at is not distinct from (select p.premium_expires_at from public.profiles p where p.id = (select auth.uid()))
   );

@@ -194,6 +194,45 @@ describe("useBootstrap voice defaults", () => {
     });
   });
 
+  it("applies account and read-only toggles from remote config", async () => {
+    mockGetClientConfig.mockResolvedValue({
+      data: {
+        version: "v9",
+        fetchedAt: "2026-04-02T00:00:00.000Z",
+        config: [
+          {
+            key: "account_tab_enabled",
+            value: false,
+          },
+          {
+            key: "read_only_mode_enabled",
+            value: true,
+          },
+        ],
+      },
+      error: null,
+    });
+
+    const { result } = renderBootstrapHook();
+
+    act(() => {
+      result.current.bootstrap();
+    });
+
+    await waitFor(() => {
+      expect(setSafetyToggles).toHaveBeenCalledWith({
+        hotStoriesEnabled: true,
+        accountTabEnabled: false,
+        sessionDiagnosticsEnabled: false,
+        bannerMessage: null,
+        bannerType: null,
+        readOnlyModeEnabled: true,
+        adsEnabled: true,
+      });
+      expect(setBootstrapStatus).toHaveBeenLastCalledWith("ready");
+    });
+  });
+
   it("falls back to Puck when remote config default voice is invalid", async () => {
     mockGetClientConfig.mockResolvedValue({
       data: {

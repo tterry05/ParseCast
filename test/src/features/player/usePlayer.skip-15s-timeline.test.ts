@@ -19,6 +19,11 @@ jest.mock("@/src/services", () => ({
 type AudioStatus = import("expo-audio").AudioStatus;
 type AudioPlayer = import("expo-audio").AudioPlayer;
 
+interface ControlledPlayer {
+  player: AudioPlayer;
+  emit: (status: AudioStatus) => void;
+}
+
 const episodeFixture: Episode = {
   id: "episode-seek",
   redditUrl: "https://www.reddit.com/r/reactnative/comments/abc123/example_post/",
@@ -59,7 +64,7 @@ function createStatus(overrides: Partial<AudioStatus> = {}): AudioStatus {
   } as AudioStatus;
 }
 
-function createControlledPlayer(initialStatus: AudioStatus): AudioPlayer {
+function createControlledPlayer(initialStatus: AudioStatus): ControlledPlayer {
   const listeners = new Set<(status: AudioStatus) => void>();
   let currentStatus = initialStatus;
 
@@ -133,7 +138,10 @@ function createControlledPlayer(initialStatus: AudioStatus): AudioPlayer {
     },
   };
 
-  return player as unknown as AudioPlayer;
+  return {
+    player: player as unknown as AudioPlayer,
+    emit,
+  };
 }
 
 describe("usePlayer skip seek timeline stability", () => {
@@ -186,7 +194,7 @@ describe("usePlayer skip seek timeline stability", () => {
     });
 
     const controlledPlayer = createControlledPlayer(createStatus());
-    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer);
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
   });
 
   afterEach(() => {
@@ -217,5 +225,50 @@ describe("usePlayer skip seek timeline stability", () => {
     expect(observedPositions[0]).toBe(75_000);
     expect(observedPositions).not.toContain(0);
     expect(useAppStore.getState().progress.positionMillis).toBe(75_000);
+  });
+
+  it("continues progress updates when seek confirmation arrives without duration metadata", async () => {
+    const durationlessEpisode: Episode = {
+      ...episodeFixture,
+      id: "episode-seek-durationless",
+      redditUrlHash: "hash-durationless",
+      audioUrl: "https://cdn.example.com/audio/episode-seek-durationless.mp3",
+      durationSeconds: 0,
+    };
+    const controlledPlayer = createControlledPlayer(
+      createStatus({
+        id: "player-durationless",
+        currentTime: 60,
+        duration: 0,
+      })
+    );
+    createAudioPlayerSpy.mockRestore();
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+    useAppStore.getState().setQueue([durationlessEpisode]);
+    useAppStore.getState().setCurrentEpisode(durationlessEpisode);
+
+    const { result } = renderHook(() => usePlayer());
+
+    await waitFor(() => {
+      expect(useAppStore.getState().progress.positionMillis).toBe(60_000);
+      expect(useAppStore.getState().progress.durationMillis).toBe(0);
+    });
+
+    await act(async () => {
+      await result.current.seekBy(15_000);
+    });
+
+    act(() => {
+      controlledPlayer.emit(
+        createStatus({
+          id: "player-durationless",
+          currentTime: 80,
+          duration: 0,
+          didJustFinish: false,
+        })
+      );
+    });
+
+    expect(useAppStore.getState().progress.positionMillis).toBe(80_000);
   });
 });

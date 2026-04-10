@@ -3,6 +3,7 @@ import { Alert } from "react-native";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import PlayerScreen from "@/app/player";
+import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { usePlaylists } from "@/src/features/library";
 import { usePlayer } from "@/src/features/player";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -45,6 +46,10 @@ jest.mock("@/src/features/library", () => ({
   usePlaylists: jest.fn(),
 }));
 
+jest.mock("@/src/features/downloads", () => ({
+  useDownloads: jest.fn(),
+}));
+
 jest.mock("@/src/features/player", () => ({
   usePlayer: jest.fn(),
 }));
@@ -61,6 +66,7 @@ jest.mock("@/src/services", () => ({
 }));
 
 const mockUsePlaylists = usePlaylists as jest.MockedFunction<typeof usePlaylists>;
+const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
 const mockUsePlayer = usePlayer as jest.MockedFunction<typeof usePlayer>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
@@ -100,6 +106,23 @@ function mockAudioState(episode: Episode | null): void {
   );
 }
 
+function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsState {
+  return {
+    downloads: [],
+    downloadByEpisodeId: {},
+    progressByEpisodeId: {},
+    quota: null,
+    loading: false,
+    errorMessage: null,
+    refresh: jest.fn(async () => undefined),
+    isDownloaded: () => false,
+    downloadEpisode: jest.fn(async () => false),
+    removeDownload: jest.fn(async () => false),
+    resolvePlaybackEpisode: (episode) => episode,
+    ...overrides,
+  };
+}
+
 describe("Player save-to-playlist actions", () => {
   beforeEach(() => {
     jest.clearAllMocks();
@@ -118,8 +141,25 @@ describe("Player save-to-playlist actions", () => {
               proAccess: "active",
             },
           },
+          profile: {
+            role: "user",
+            planTier: "pro",
+            isPremium: true,
+          },
         } as unknown as AppStore)) as typeof useUserStore
     );
+    mockUsePlaylists.mockReturnValue({
+      loading: false,
+      playlists: [],
+      errorMessage: null,
+      refresh: jest.fn().mockResolvedValue(undefined),
+      createPlaylist: jest.fn().mockResolvedValue(undefined),
+      updatePlaylist: jest.fn().mockResolvedValue(undefined),
+      deletePlaylist: jest.fn().mockResolvedValue(undefined),
+      addEpisodeToPlaylist: jest.fn().mockResolvedValue(undefined),
+      removeEpisodeFromPlaylist: jest.fn().mockResolvedValue(undefined),
+    });
+    mockUseDownloads.mockReturnValue(createDownloadsState());
     mockUsePlayer.mockReturnValue({
       isReady: true,
       isPlaying: false,
@@ -222,5 +262,95 @@ describe("Player save-to-playlist actions", () => {
       expect.stringContaining("Premium feature"),
       expect.any(Array)
     );
+  });
+
+  it("starts now-playing download and shows success feedback", async () => {
+    const downloadEpisode = jest.fn().mockResolvedValue(true);
+    mockUseDownloads.mockReturnValue(
+      createDownloadsState({
+        downloadEpisode,
+      })
+    );
+
+    render(<PlayerScreen />);
+
+    fireEvent.press(screen.getByText("Download"));
+
+    await waitFor(() => {
+      expect(downloadEpisode).toHaveBeenCalledWith(episodeFixture);
+    });
+
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith(
+        "Downloaded",
+        expect.stringContaining("is now available offline")
+      );
+    });
+  });
+
+  it("disables the now-playing download button while a download is in progress", () => {
+    const downloadEpisode = jest.fn().mockResolvedValue(true);
+    mockUseDownloads.mockReturnValue(
+      createDownloadsState({
+        downloadEpisode,
+        progressByEpisodeId: {
+          "episode-1": {
+            episodeId: "episode-1",
+            status: "downloading",
+            progress: 0.52,
+            bytesDownloaded: 520,
+            totalBytes: 1000,
+            errorMessage: null,
+          },
+        },
+      })
+    );
+
+    render(<PlayerScreen />);
+
+    expect(screen.getByText("Downloading 52%")).toBeTruthy();
+    fireEvent.press(screen.getByTestId("player-download-action"));
+
+    expect(downloadEpisode).not.toHaveBeenCalled();
+  });
+
+  it("handles duplicate now-playing downloads idempotently", () => {
+    const downloadEpisode = jest.fn().mockResolvedValue(true);
+    mockUseDownloads.mockReturnValue(
+      createDownloadsState({
+        downloadEpisode,
+        isDownloaded: () => true,
+      })
+    );
+
+    render(<PlayerScreen />);
+
+    fireEvent.press(screen.getByText("Downloaded"));
+
+    expect(downloadEpisode).not.toHaveBeenCalled();
+    expect(Alert.alert).toHaveBeenCalledWith(
+      "Already downloaded",
+      expect.stringContaining("already available offline")
+    );
+  });
+
+  it("shows error feedback when now-playing download fails", async () => {
+    const downloadEpisode = jest.fn().mockResolvedValue(false);
+    mockUseDownloads.mockReturnValue(
+      createDownloadsState({
+        downloadEpisode,
+      })
+    );
+
+    render(<PlayerScreen />);
+
+    fireEvent.press(screen.getByText("Download"));
+
+    await waitFor(() => {
+      expect(Alert.alert).toHaveBeenCalledWith(
+        "Download failed",
+        expect.stringContaining("Unable to download this episode right now")
+      );
+    });
   });
 });

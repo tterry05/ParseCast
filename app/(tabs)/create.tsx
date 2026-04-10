@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useRef, useReducer } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -14,106 +14,55 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { AlbumCard } from "@/src/components/ui/AlbumCard";
-import { GenerationErrorNotice } from "@/src/components/ui/GenerationErrorNotice";
+import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
-import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { adminService, audioService, subredditIconService } from "@/src/services";
-import { useAudioStore, useUserStore, useSystemStore } from "@/src/store";
-import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
+import { useUserStore } from "@/src/store";
+import { colors, createAppUiStyles, spacing } from "@/src/theme";
 import type {
-  Episode,
   GenerateAudioRequest,
   GenerationJobCacheReusedResponse,
-  GenerationJobListItem,
   GenerationMode,
-  ProblemDetails,
   VoiceId,
 } from "@/src/types";
-import {
-  createGenerationErrorUiState,
-  normalizeRedditUrl,
-  presentGenerationJobFailure,
-  presentGenerationProblem,
-  type GenerationErrorUiState,
-} from "@/src/utils";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const logger = createClientLogger("home-screen");
-const PRO_MONTHLY_GENERATION_LIMIT = 100;
-const LIFETIME_GENERATION_LIMIT = 3;
-export const HOME_AUTO_REFRESH_COOLDOWN_MS = 30 * 60 * 1000;
-type HomeRoute = "/(tabs)/account" | "/(tabs)/settings" | "/(tabs)/index" | "/player" | "/(modals)/paywall";
-const PAYWALL_ROUTE: HomeRoute = "/(modals)/paywall";
 
 interface GenerationState {
   redditUrl: string;
   errorMessage: string | null;
-  generationFailureNotice: GenerationFailureNotice | null;
   cacheReuseNotice: GenerationJobCacheReusedResponse | null;
   generationMode: GenerationMode;
   podcastHostVoiceId: VoiceId;
   podcastGuestVoiceId: VoiceId;
-  isAutoRefreshing: boolean;
 }
 
 type GenerationAction =
   | { type: "SET_REDDIT_URL"; payload: string }
   | { type: "SET_ERROR_MESSAGE"; payload: string | null }
-  | { type: "SET_FAILURE_NOTICE"; payload: GenerationFailureNotice | null }
   | { type: "SET_CACHE_REUSE_NOTICE"; payload: GenerationJobCacheReusedResponse | null }
   | { type: "SET_GENERATION_MODE"; payload: GenerationMode }
   | { type: "SET_HOST_VOICE"; payload: VoiceId }
-  | { type: "SET_GUEST_VOICE"; payload: VoiceId }
-  | { type: "SET_AUTO_REFRESHING"; payload: boolean }
-  | { type: "RESET_FORM" };
+  | { type: "SET_GUEST_VOICE"; payload: VoiceId };
 
 function generationReducer(state: GenerationState, action: GenerationAction): GenerationState {
   switch (action.type) {
     case "SET_REDDIT_URL": return { ...state, redditUrl: action.payload };
     case "SET_ERROR_MESSAGE": return { ...state, errorMessage: action.payload };
-    case "SET_FAILURE_NOTICE": return { ...state, generationFailureNotice: action.payload };
     case "SET_CACHE_REUSE_NOTICE": return { ...state, cacheReuseNotice: action.payload };
     case "SET_GENERATION_MODE": return { ...state, generationMode: action.payload };
     case "SET_HOST_VOICE": return { ...state, podcastHostVoiceId: action.payload };
     case "SET_GUEST_VOICE": return { ...state, podcastGuestVoiceId: action.payload };
-    case "SET_AUTO_REFRESHING": return { ...state, isAutoRefreshing: action.payload };
-    case "RESET_FORM": return { ...state, redditUrl: "", errorMessage: null, generationFailureNotice: null, cacheReuseNotice: null };
     default: return state;
   }
-}
-
-interface JobNotificationTracker {
-  status: GenerationJobListItem["status"];
-  shownForStatus: boolean;
-}
-
-interface GenerationFailureNotice {
-  requestKey: string;
-  requestPayload: GenerateAudioRequest | null;
-  source: "submit" | "job";
-  uiState: GenerationErrorUiState;
 }
 
 const generationModeOptions: Array<{ value: GenerationMode; label: string }> = [
   { value: "narration", label: "Narration" },
   { value: "podcast", label: "Podcast Mode (Experimental)" },
 ];
-
-const podcastVoices: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
-
-function buildGenerationRequestKey(request: GenerateAudioRequest): string {
-  return [
-    request.mode ?? "narration",
-    request.voiceId,
-    request.podcastHostVoiceId ?? "none",
-    request.podcastGuestVoiceId ?? "none",
-    request.confirmVoiceVariant === true ? "confirm" : "default",
-    request.redditUrl.trim().toLowerCase(),
-  ].join(":");
-}
 
 function resolveFallbackPodcastGuestVoice(hostVoice: VoiceId): VoiceId {
   return hostVoice === "Kore" ? "Puck" : "Kore";
@@ -133,87 +82,12 @@ function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, gues
   };
 }
 
-function buildRetryRequestFromGenerationJob(job: GenerationJobListItem): GenerateAudioRequest {
-  if (job.generationMode === "podcast") {
-    const hostVoice = job.podcastHostVoiceId ?? job.requestedVoiceId;
-    const guestVoice = job.podcastGuestVoiceId ?? resolveFallbackPodcastGuestVoice(hostVoice);
-    return {
-      redditUrl: job.canonicalUrl,
-      voiceId: job.requestedVoiceId,
-      mode: "podcast",
-      podcastHostVoiceId: hostVoice,
-      podcastGuestVoiceId: guestVoice,
-      requestId: `mobile-job-retry-${Date.now()}`,
-    };
-  }
-  return {
-    redditUrl: job.canonicalUrl,
-    voiceId: job.requestedVoiceId,
-    mode: "narration",
-    requestId: `mobile-job-retry-${Date.now()}`,
-  };
-}
-
-function mapCacheReusedResponseToEpisode(response: GenerationJobCacheReusedResponse): Episode {
-  const episode = response.episode;
-  return {
-    id: episode.id,
-    redditUrl: episode.canonicalUrl,
-    redditUrlHash: episode.redditUrlHash,
-    subreddit: episode.subreddit,
-    title: episode.title,
-    sourcePostId: episode.sourcePostId,
-    sourceAuthor: episode.sourceAuthor,
-    audioUrl: episode.audioUrl,
-    audioMimeType: episode.audioMimeType,
-    durationSeconds: episode.durationSeconds,
-    voiceId: episode.voiceId,
-    generationMode: episode.generationMode,
-    podcastHostVoiceId: episode.podcastHostVoiceId,
-    podcastGuestVoiceId: episode.podcastGuestVoiceId,
-    generationModel: episode.generationModel,
-    generationPromptVersion: episode.generationPromptVersion,
-    createdAt: episode.createdAt,
-  };
-}
-
-function sanitizeInput(value: string): string {
-  return value.trim();
-}
-
-function truncateTitle(title: string): string {
-  return title.length > 54 ? `${title.slice(0, 53).trimEnd()}…` : title;
-}
-
-function trimSubredditLabel(subreddit: string): string {
-  if (!subreddit) return "r/unknown";
-  return subreddit.startsWith("r/") ? subreddit : `r/${subreddit}`;
-}
-
 function resolveGreetingByLocalHour(date: Date = new Date()): string {
   const hour = date.getHours();
   if (hour >= 5 && hour < 12) return "Good morning";
   if (hour >= 12 && hour < 17) return "Good afternoon";
   if (hour >= 17 && hour < 21) return "Good evening";
   return "Good night";
-}
-
-export function shouldRunAutoRefresh(lastAutoRefreshAtMs: number | null, nowMs: number): boolean {
-  if (lastAutoRefreshAtMs === null) return true;
-  return nowMs - lastAutoRefreshAtMs >= HOME_AUTO_REFRESH_COOLDOWN_MS;
-}
-
-function navigateWithLogging(route: HomeRoute | string, source: string): void {
-  logger.debug("navigation.tap", { source, targetRoute: route });
-  router.push(route as never);
-}
-
-function isEntitlementPaywallProblem(problem: ProblemDetails | null): boolean {
-  if (!problem || problem.status !== 402) return false;
-  const reason = problem.entitlement?.reason;
-  if (reason === "no_trial" || reason === "no_credits" || reason === "not_premium" || reason === "device_trial_exhausted") return true;
-  const normalized = `${problem.title} ${problem.detail ?? ""} ${problem.type}`.toLowerCase();
-  return normalized.includes("premium") || normalized.includes("credit") || normalized.includes("trial") || normalized.includes("entitlement") || normalized.includes("paywall");
 }
 
 export default function HomeScreen() {
@@ -229,19 +103,23 @@ export default function HomeScreen() {
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
 
-  const { episodes, refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
+  const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate } = useGenerateAudio();
 
   const [state, dispatch] = useReducer(generationReducer, {
     redditUrl: "",
     errorMessage: null,
-    generationFailureNotice: null,
     cacheReuseNotice: null,
     generationMode: "narration",
     podcastHostVoiceId: voicePreference,
     podcastGuestVoiceId: voicePreference === "Kore" ? "Puck" : "Kore",
-    isAutoRefreshing: false,
   });
+
+  useFocusEffect(
+    useCallback(() => {
+      void refreshLibrary();
+    }, [refreshLibrary])
+  );
 
   useEffect(() => {
     const nextGuestVoice = resolveFallbackPodcastGuestVoice(voicePreference);
@@ -253,67 +131,59 @@ export default function HomeScreen() {
     }
   }, [state.podcastGuestVoiceId, state.podcastHostVoiceId, voicePreference]);
 
-  const lastSubmittedGenerateRequestRef = useRef<GenerateAudioRequest | null>(null);
-  const generationRetryAttemptsRef = useRef<Map<string, number>>(new Map());
-  const jobNotificationStateRef = useRef<Map<string, JobNotificationTracker>>(new Map());
-  const submitGenerationRequestRef = useRef<((payload: GenerateAudioRequest, isRetry: boolean) => Promise<boolean>) | null>(null);
-
   const submitGenerationRequest = useCallback(async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
-    if (submitGenerationRequestRef.current) {
-      return await submitGenerationRequestRef.current(requestPayload, isRetry);
+    const requestKey = [
+      requestPayload.mode ?? "narration",
+      requestPayload.voiceId,
+      requestPayload.podcastHostVoiceId ?? "none",
+      requestPayload.podcastGuestVoiceId ?? "none",
+      requestPayload.confirmVoiceVariant === true ? "confirm" : "default",
+      requestPayload.redditUrl.trim().toLowerCase(),
+    ].join(":");
+    dispatch({ type: "SET_ERROR_MESSAGE", payload: null });
+    dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
+
+    const result = await generate(requestPayload);
+    if (result.outcome === "queued") {
+      logger.info("generation.request.completed", { requestKey, isRetry });
+      dispatch({ type: "SET_REDDIT_URL", payload: "" });
+      router.push("/(tabs)/library");
+      return true;
     }
-    return false;
-  }, []);
 
-  useEffect(() => {
-    submitGenerationRequestRef.current = async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
-      const requestKey = buildGenerationRequestKey(requestPayload);
-      lastSubmittedGenerateRequestRef.current = requestPayload;
-      if (!isRetry) generationRetryAttemptsRef.current.set(requestKey, 0);
-
+    if (result.outcome === "cache_reused" && result.response?.outcome === "cache_reused") {
       dispatch({ type: "SET_ERROR_MESSAGE", payload: null });
-      dispatch({ type: "SET_FAILURE_NOTICE", payload: null });
-      dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
-
-      const result = await generate(requestPayload);
-      if (result.outcome === "queued") {
-        dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
-        lastSubmittedGenerateRequestRef.current = null;
-        logger.info("generation.request.completed", { requestKey, isRetry });
-        dispatch({ type: "SET_REDDIT_URL", payload: "" });
-        router.push("/(tabs)/library");
-        return true;
+      dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: result.response });
+      dispatch({ type: "SET_REDDIT_URL", payload: "" });
+      try {
+        await refreshLibrary();
+      } catch (error) {
+        logger.warn("generation.cache-reused.refresh-failed", {
+          requestKey,
+          errorMessage: error instanceof Error ? error.message : "Unknown refresh failure.",
+        });
       }
+      return true;
+    }
 
-      if (result.outcome === "cache_reused" && result.response?.outcome === "cache_reused") {
-        if (!isRetry) generationRetryAttemptsRef.current.delete(requestKey);
-        lastSubmittedGenerateRequestRef.current = null;
-        dispatch({ type: "SET_FAILURE_NOTICE", payload: null });
-        dispatch({ type: "SET_ERROR_MESSAGE", payload: null });
-        dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: result.response });
-        dispatch({ type: "SET_REDDIT_URL", payload: "" });
-        return true;
-      }
-
-      if (result.outcome === "voice_variant_confirmation_required" && result.response?.outcome === "voice_variant_confirmation_required") {
-        const confirmationResponse = result.response;
-        Alert.alert("Generate a new voice variant?", `${confirmationResponse.detail}`, [
-          { text: "Cancel", style: "cancel" },
-          {
-            text: "Generate",
-            onPress: () => {
-              const confirmed = { ...requestPayload, confirmVoiceVariant: true, requestId: `mobile-confirm-${Date.now()}` };
-              void submitGenerationRequest(confirmed, true);
-            },
+    if (result.outcome === "voice_variant_confirmation_required" && result.response?.outcome === "voice_variant_confirmation_required") {
+      const confirmationResponse = result.response;
+      Alert.alert("Generate a new voice variant?", `${confirmationResponse.detail}`, [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Generate",
+          onPress: () => {
+            const confirmed = { ...requestPayload, confirmVoiceVariant: true, requestId: `mobile-confirm-${Date.now()}` };
+            void submitGenerationRequest(confirmed, true);
           },
-        ]);
-        return false;
-      }
-
-      logger.warn("generation.request.failed", { requestKey, isRetry, outcome: result.outcome });
+        },
+      ]);
       return false;
-    };
-  }, [generate, submitGenerationRequest]);
+    }
+
+    logger.warn("generation.request.failed", { requestKey, isRetry, outcome: result.outcome });
+    return false;
+  }, [generate, refreshLibrary]);
 
   const handleGeneratePress = useCallback(async () => {
     const cleanUrl = state.redditUrl.trim();
@@ -369,7 +239,10 @@ export default function HomeScreen() {
         {state.cacheReuseNotice && (
           <CacheReuseNotice
             notice={state.cacheReuseNotice}
-            onOpenLibrary={() => router.push("/(tabs)/library")}
+            onOpenLibrary={() => {
+              dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null });
+              router.push(`/(tabs)/library?cacheHitSync=${Date.now()}` as never);
+            }}
             onDismiss={() => dispatch({ type: "SET_CACHE_REUSE_NOTICE", payload: null })}
             palette={palette}
             ui={ui}
@@ -462,10 +335,20 @@ function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, err
 }
 
 function CacheReuseNotice({ notice, onOpenLibrary, onDismiss, palette, ui }: any) {
+  const detailMessage = notice?.cacheHit?.detail?.trim() || notice?.detail?.trim() || "This post was already turned into an episode! You can find it in your library.";
+  const refundMessage = notice?.cacheHit?.refund?.message ?? null;
+  const libraryMessage = notice?.cacheHit?.libraryAdd?.message ?? null;
+
   return (
     <View style={[ui.card, { borderColor: palette.success }]}>
       <Text style={[ui.sectionTitle, { color: palette.success }]}>Already Generated</Text>
-      <Text style={ui.bodyText}>This post was already turned into an episode! You can find it in your library.</Text>
+      <Text style={ui.bodyText}>{detailMessage}</Text>
+      {(refundMessage || libraryMessage) && (
+        <View style={styles.cacheReuseMeta}>
+          {refundMessage ? <Text style={[ui.bodyText, styles.cacheReuseMetaLine]}>- {refundMessage}</Text> : null}
+          {libraryMessage ? <Text style={[ui.bodyText, styles.cacheReuseMetaLine]}>- {libraryMessage}</Text> : null}
+        </View>
+      )}
       <Pressable style={[ui.primaryButton, { marginTop: spacing.md }]} onPress={onOpenLibrary}>
         <Text style={ui.primaryButtonText}>View Library</Text>
       </Pressable>
@@ -543,5 +426,11 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
     marginTop: spacing.sm,
+  },
+  cacheReuseMeta: {
+    marginTop: spacing.sm,
+  },
+  cacheReuseMetaLine: {
+    marginTop: spacing.xs,
   },
 });

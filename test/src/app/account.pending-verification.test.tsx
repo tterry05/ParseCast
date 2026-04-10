@@ -79,12 +79,22 @@ jest.mock("@/src/services", () => ({
     const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
     return services.__mockProfileService;
   }),
+  resolvePremiumAccountSummary: jest.fn(() => ({
+    status: "unknown",
+    statusLabel: "Plan status unavailable",
+    statusDetail: "We couldn't verify premium entitlement yet. You can view plans or manage an existing subscription.",
+    entitlementDetail: "Generation entitlement status is syncing.",
+    primaryAction: "purchase",
+    primaryActionLabel: "View Premium Plans",
+    showManageAction: true,
+  })),
 }));
 
 type AccountUserState = Pick<
   AppStore,
   | "profile"
   | "isAnonymous"
+  | "monetization"
   | "safetyToggles"
   | "setUserSession"
   | "setAuthGuidance"
@@ -99,6 +109,34 @@ const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioSt
 const baseUserState: AccountUserState = {
   profile: null,
   isAnonymous: true,
+  monetization: {
+    planTier: "free",
+    entitlements: {
+      proAccess: "inactive",
+      generationAccess: "unknown",
+      trialGenerationsRemaining: 0,
+      subscriptionCredits: 0,
+      creditBalance: 0,
+      rewardedGrantCount: 0,
+      isPremium: false,
+      premiumExpiresAt: null,
+    },
+    adPolicy: {
+      enabled: true,
+      showInterstitialOnGeneration: true,
+      interstitialFrequency: 3,
+      interstitialCounter: 0,
+      prerollEnabled: false,
+      prerollFrequency: 1,
+      prerollCounter: 0,
+      prerollCooldownSeconds: 120,
+      prerollDailyCap: 8,
+      prerollDailyCount: 0,
+      prerollLastServedAt: null,
+      prerollLastDayKey: "",
+      prerollTimeoutMs: 2500,
+    },
+  },
   safetyToggles: {
     hotStoriesEnabled: true,
     accountTabEnabled: true,

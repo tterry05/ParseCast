@@ -27,7 +27,11 @@ import {
   type GeminiSpeakerVoiceConfig,
   type GeminiTranscriptSafetyAssessment,
 } from "../_shared/gemini.ts";
-import { refundConsumedEntitlement } from "../_shared/entitlement-refund.ts";
+import {
+  describeEntitlementRefundResult,
+  refundConsumedEntitlement,
+  type EntitlementRefundReason,
+} from "../_shared/entitlement-refund.ts";
 import {
   GenerationEngine,
   GenerationEngineError,
@@ -117,9 +121,14 @@ interface UsageQuotaSnapshot {
 }
 
 interface UsageQuotaCounterRow {
+  chars_used_today?: number;
+  char_limit?: number;
   daily_chars_used?: number;
   daily_char_limit?: number;
   ad_reward_chars?: number;
+  total_budget?: number;
+  remaining?: number;
+  reset_at?: string;
   last_reset_at?: string;
 }
 
@@ -129,6 +138,29 @@ type CacheProvenance =
   | "variant_generated"
   | "canonical_generated"
   | "archive_miss_regenerated";
+
+type CacheHitRefundReason = EntitlementRefundReason | "entitlement_source_invalid" | "refund_failed";
+type CacheHitLibraryAddReason = "saved" | "anonymous" | "save_failed";
+
+interface CacheHitRefundResolution {
+  attempted: boolean;
+  refunded: boolean;
+  reason: CacheHitRefundReason;
+  message: string;
+}
+
+interface CacheHitLibraryAddResolution {
+  attempted: boolean;
+  addedToLibrary: boolean;
+  reason: CacheHitLibraryAddReason;
+  message: string;
+}
+
+interface CacheHitResolutionMetadata {
+  detail: string;
+  refund: CacheHitRefundResolution;
+  libraryAdd: CacheHitLibraryAddResolution;
+}
 
 type StorageTier = "hot" | "warm" | "archive";
 
@@ -177,6 +209,7 @@ interface EpisodeSuccessResponse {
     storageBucket: string;
     storagePath: string | null;
   };
+  cacheHit?: CacheHitResolutionMetadata;
 }
 
 interface EpisodeRecord {
@@ -229,6 +262,8 @@ interface EngineQuotaCommitResult {
   storagePath: string | null;
   cacheProvenance: CacheProvenance;
   latencyMs: number;
+  cacheHitRefund?: CacheHitRefundResolution;
+  cacheHitLibraryAdd?: CacheHitLibraryAddResolution;
 }
 
 class GenerateAudioResponseError extends Error {
@@ -340,6 +375,7 @@ function buildSuccessResponse(params: {
     storageBucket: string;
     storagePath: string | null;
   };
+  cacheHit?: CacheHitResolutionMetadata;
 }): EpisodeSuccessResponse {
   return {
     success: true,
@@ -366,6 +402,11 @@ function buildSuccessResponse(params: {
     usage: params.usage,
     cachePolicy: params.cachePolicy,
     cacheProvenance: params.cacheProvenance,
+    ...(params.cacheHit
+      ? {
+          cacheHit: params.cacheHit,
+        }
+      : {}),
   };
 }
 
@@ -400,25 +441,50 @@ function normalizeUsageQuotaSnapshot(row: UsageQuotaCounterRow | null): UsageQuo
     return null;
   }
 
-  const charsUsedToday = typeof row.daily_chars_used === "number" ? Math.max(row.daily_chars_used, 0) : null;
-  const baseCharLimit = typeof row.daily_char_limit === "number" ? Math.max(row.daily_char_limit, 0) : null;
+  const charsUsedToday =
+    typeof row.chars_used_today === "number"
+      ? Math.max(row.chars_used_today, 0)
+      : typeof row.daily_chars_used === "number"
+        ? Math.max(row.daily_chars_used, 0)
+        : null;
+  const baseCharLimit =
+    typeof row.char_limit === "number"
+      ? Math.max(row.char_limit, 0)
+      : typeof row.daily_char_limit === "number"
+        ? Math.max(row.daily_char_limit, 0)
+        : null;
   const adRewardChars = typeof row.ad_reward_chars === "number" ? Math.max(row.ad_reward_chars, 0) : 0;
-  const resetAtRaw = row.last_reset_at;
+  const totalBudgetChars =
+    typeof row.total_budget === "number"
+      ? Math.max(row.total_budget, 0)
+      : baseCharLimit !== null
+        ? Math.max(baseCharLimit + adRewardChars, 0)
+        : null;
+  const remainingChars =
+    typeof row.remaining === "number"
+      ? Math.max(row.remaining, 0)
+      : totalBudgetChars !== null && charsUsedToday !== null
+        ? Math.max(totalBudgetChars - charsUsedToday, 0)
+        : null;
+  const resetAtRaw = row.reset_at ?? row.last_reset_at;
 
   if (
     charsUsedToday === null ||
     baseCharLimit === null ||
+    totalBudgetChars === null ||
+    remainingChars === null ||
     typeof resetAtRaw !== "string"
   ) {
     return null;
   }
 
-  const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
-  const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
-  const resetAtMs = Date.parse(resetAtRaw);
-  const resetAt = Number.isFinite(resetAtMs)
-    ? new Date(resetAtMs + (24 * 60 * 60 * 1000)).toISOString()
-    : new Date().toISOString();
+  let resetAt = resetAtRaw;
+  if (typeof row.reset_at !== "string") {
+    const resetAtMs = Date.parse(resetAtRaw);
+    resetAt = Number.isFinite(resetAtMs)
+      ? new Date(resetAtMs + (24 * 60 * 60 * 1000)).toISOString()
+      : new Date().toISOString();
+  }
 
   return {
     charsUsedToday,
@@ -451,6 +517,113 @@ function parseEntitlementSource(value: string): EntitlementSource | null {
   }
 
   return null;
+}
+
+async function ensureCacheHitEpisodeInLibrary(params: {
+  authContext: AuthContext;
+  episodeId: string;
+  logger: RequestLogger;
+  logEvent: string;
+}): Promise<CacheHitLibraryAddResolution> {
+  if (params.authContext.isAnonymous) {
+    return {
+      attempted: false,
+      addedToLibrary: false,
+      reason: "anonymous",
+      message: "Sign in to automatically save cache-hit episodes.",
+    };
+  }
+
+  const { error: libraryUpsertError } = await params.authContext.serviceClient.from("user_library").upsert(
+    {
+      user_id: params.authContext.userId,
+      episode_id: params.episodeId,
+    },
+    {
+      onConflict: "user_id,episode_id",
+    }
+  );
+
+  if (libraryUpsertError) {
+    params.logger.warn(params.logEvent, {
+      episodeId: params.episodeId,
+      errorMessage: libraryUpsertError.message,
+      errorCode: libraryUpsertError.code ?? null,
+      errorDetails: libraryUpsertError.details ?? null,
+      errorHint: libraryUpsertError.hint ?? null,
+    });
+    return {
+      attempted: true,
+      addedToLibrary: false,
+      reason: "save_failed",
+      message: "We reused the cached episode, but couldn’t auto-save it to your library.",
+    };
+  }
+
+  return {
+    attempted: true,
+    addedToLibrary: true,
+    reason: "saved",
+    message: "Episode saved to your library.",
+  };
+}
+
+async function resolveCacheHitRefund(params: {
+  authContext: AuthContext;
+  canonicalRequestId: string;
+  source: EntitlementSource | null;
+  requiredCredits: number;
+  logger: RequestLogger;
+  logEvent: string;
+}): Promise<CacheHitRefundResolution> {
+  if (!params.source) {
+    params.logger.warn(`${params.logEvent}-source-invalid`, {
+      canonicalRequestId: params.canonicalRequestId,
+      requiredCredits: params.requiredCredits,
+    });
+    return {
+      attempted: false,
+      refunded: false,
+      reason: "entitlement_source_invalid",
+      message: "No credit was consumed for this cache hit.",
+    };
+  }
+
+  try {
+    const refundResult = await refundConsumedEntitlement({
+      authContext: params.authContext,
+      canonicalRequestId: params.canonicalRequestId,
+      source: params.source,
+      requiredCredits: params.requiredCredits,
+      logger: params.logger,
+    });
+    return {
+      attempted: true,
+      refunded: refundResult.refunded,
+      reason: refundResult.reason,
+      message: describeEntitlementRefundResult(refundResult),
+    };
+  } catch (error) {
+    params.logger.error(params.logEvent, {
+      canonicalRequestId: params.canonicalRequestId,
+      source: params.source,
+      requiredCredits: params.requiredCredits,
+      error: errorToLog(error),
+    });
+    return {
+      attempted: true,
+      refunded: false,
+      reason: "refund_failed",
+      message: "Cache hit served, but we couldn’t confirm a credit refund.",
+    };
+  }
+}
+
+function buildCacheHitDetail(params: {
+  refund: CacheHitRefundResolution;
+  libraryAdd: CacheHitLibraryAddResolution;
+}): string {
+  return `Cached episode reused. ${params.refund.message} ${params.libraryAdd.message}`;
 }
 
 function toEntitlementProblemReason(reason: EntitlementDenyReason): EntitlementProblemReason {
@@ -828,18 +1001,18 @@ async function readUsageQuotaSnapshot(params: {
       return fallback;
     }
 
-    const { data, error } = await params.authContext.serviceClient
-      .from("anonymous_usage_counters")
-      .select("daily_chars_used, daily_char_limit, ad_reward_chars, last_reset_at")
-      .eq("device_id", anonymousDeviceId)
-      .limit(1)
-      .maybeSingle<UsageQuotaCounterRow>();
+    const { data, error } = await params.authContext.serviceClient.rpc<UsageQuotaCounterRow>(
+      "get_anonymous_generation_char_quota",
+      {
+        p_device_id: anonymousDeviceId,
+      }
+    );
 
-    if (error) {
+    if (error || !data) {
       params.logger.warn("usage-quota-read-failed", {
         durationMs: elapsedMs(quotaLookupStartedAt),
         isAnonymous: true,
-        errorMessage: error?.message ?? null,
+        errorMessage: error?.message ?? "Anonymous quota RPC returned no data.",
         errorCode: error?.code ?? null,
         errorDetails: error?.details ?? null,
         errorHint: error?.hint ?? null,
@@ -847,7 +1020,7 @@ async function readUsageQuotaSnapshot(params: {
       return fallback;
     }
 
-    const normalized = normalizeUsageQuotaSnapshot(data ?? null);
+    const normalized = normalizeUsageQuotaSnapshot(data[0] ?? null);
     if (!normalized) {
       params.logger.warn("usage-quota-read-empty", {
         durationMs: elapsedMs(quotaLookupStartedAt),
@@ -859,18 +1032,18 @@ async function readUsageQuotaSnapshot(params: {
     return normalized;
   }
 
-  const { data, error } = await params.authContext.serviceClient
-    .from("user_quotas")
-    .select("daily_chars_used, daily_char_limit, ad_reward_chars, last_reset_at")
-    .eq("user_id", params.authContext.userId)
-    .limit(1)
-    .maybeSingle<UsageQuotaCounterRow>();
+  const { data, error } = await params.authContext.serviceClient.rpc<UsageQuotaCounterRow>(
+    "get_generation_char_quota",
+    {
+      p_user_id: params.authContext.userId,
+    }
+  );
 
-  if (error) {
+  if (error || !data) {
     params.logger.warn("usage-quota-read-failed", {
       durationMs: elapsedMs(quotaLookupStartedAt),
       isAnonymous: false,
-      errorMessage: error?.message ?? null,
+      errorMessage: error?.message ?? "User quota RPC returned no data.",
       errorCode: error?.code ?? null,
       errorDetails: error?.details ?? null,
       errorHint: error?.hint ?? null,
@@ -878,7 +1051,7 @@ async function readUsageQuotaSnapshot(params: {
     return fallback;
   }
 
-  const normalized = normalizeUsageQuotaSnapshot(data ?? null);
+  const normalized = normalizeUsageQuotaSnapshot(data[0] ?? null);
   if (!normalized) {
     params.logger.warn("usage-quota-read-empty", {
       durationMs: elapsedMs(quotaLookupStartedAt),
@@ -2470,7 +2643,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         recoveredFromHashCollision: Boolean(insertEpisodeError && !insertedEpisode),
       };
     },
-    commitQuotaUsage: async ({ persistedEpisode }) => {
+    commitQuotaUsage: async ({ entitlement, persistedEpisode }) => {
       const resolvedEpisode = persistedEpisode.episode;
       const responseCacheResult: "hit" | "miss" = persistedEpisode.recoveredFromHashCollision ? "hit" : "miss";
       const selectedResponseVoiceId = resolvedEpisode.voice_id;
@@ -2530,25 +2703,30 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         resolvedEpisode.storage_path = responseStoragePath;
       }
 
-      if (!authContext.isAnonymous) {
-        const { error: libraryUpsertError } = await authContext.serviceClient.from("user_library").upsert({
-          user_id: authContext.userId,
-          episode_id: resolvedEpisode.id,
-        });
-        if (libraryUpsertError) {
-          logger.warn("user-library-upsert-failed", {
-            episodeId: resolvedEpisode.id,
-            errorMessage: libraryUpsertError.message,
-            errorCode: libraryUpsertError.code ?? null,
-            errorDetails: libraryUpsertError.details ?? null,
-            errorHint: libraryUpsertError.hint ?? null,
-          });
-        }
-      } else {
+      const cacheHitLibraryAdd = await ensureCacheHitEpisodeInLibrary({
+        authContext,
+        episodeId: resolvedEpisode.id,
+        logger,
+        logEvent: "user-library-upsert-failed",
+      });
+
+      if (authContext.isAnonymous) {
         logger.debug("profile-backed-postprocess-skipped-anonymous", {
           episodeId: resolvedEpisode.id,
         });
       }
+
+      const cacheHitRefund =
+        responseCacheResult === "hit"
+          ? await resolveCacheHitRefund({
+              authContext,
+              canonicalRequestId,
+              source: parseEntitlementSource(entitlement.source),
+              requiredCredits: entitlement.requiredCredits,
+              logger,
+              logEvent: "request-cache-hit-refund-failed",
+            })
+          : undefined;
 
       const latencyMs = Math.round(performance.now() - persistedEpisode.generationStartedAt);
       const generationEventPayload: Record<string, unknown> = {
@@ -2616,6 +2794,12 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         storagePath: responseStoragePath ?? null,
         cacheProvenance: responseCacheProvenance,
         latencyMs,
+        ...(cacheHitRefund
+          ? {
+              cacheHitRefund,
+              cacheHitLibraryAdd,
+            }
+          : {}),
       };
     },
   });
@@ -2731,6 +2915,24 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       lastCacheHitAt: cachedEpisode.last_cache_hit_at ?? accessTimestamp,
       createdAt: cachedEpisode.created_at ?? fallbackCreatedAt,
     });
+    const cacheHitRefund = await resolveCacheHitRefund({
+      authContext,
+      canonicalRequestId,
+      source: parseEntitlementSource(engineResult.entitlement.source),
+      requiredCredits: engineResult.entitlement.requiredCredits,
+      logger,
+      logEvent: "request-cache-hit-refund-failed",
+    });
+    const cacheHitLibraryAdd = await ensureCacheHitEpisodeInLibrary({
+      authContext,
+      episodeId: responseEpisode.id,
+      logger,
+      logEvent: "cache-hit-user-library-upsert-failed",
+    });
+    const cacheHitDetail = buildCacheHitDetail({
+      refund: cacheHitRefund,
+      libraryAdd: cacheHitLibraryAdd,
+    });
 
     const response = buildSuccessResponse({
       cache: "hit",
@@ -2760,6 +2962,11 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         storageBucket: responseEpisode.storage_bucket,
         storagePath: responseEpisode.storage_path ?? null,
       },
+      cacheHit: {
+        detail: cacheHitDetail,
+        refund: cacheHitRefund,
+        libraryAdd: cacheHitLibraryAdd,
+      },
     });
 
     logger.info("request-success", {
@@ -2771,6 +2978,9 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       voiceOverriddenByCache: response.cachePolicy.voiceOverriddenByCache,
       cacheProvenance: response.cacheProvenance.result,
       storageTier: response.cacheProvenance.storageTier,
+      refundApplied: cacheHitRefund.refunded,
+      refundReason: cacheHitRefund.reason,
+      libraryAddReason: cacheHitLibraryAdd.reason,
     });
 
     return json(response, 200, {
@@ -2786,6 +2996,17 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     generatedEpisode.contains_nsfw = transcriptSafetyAssessment.isNsfw;
   }
   const quotaCommit = engineResult.quotaCommit;
+  const recoveredCacheHitMetadata =
+    quotaCommit.cacheResult === "hit" && quotaCommit.cacheHitRefund && quotaCommit.cacheHitLibraryAdd
+      ? {
+          detail: buildCacheHitDetail({
+            refund: quotaCommit.cacheHitRefund,
+            libraryAdd: quotaCommit.cacheHitLibraryAdd,
+          }),
+          refund: quotaCommit.cacheHitRefund,
+          libraryAdd: quotaCommit.cacheHitLibraryAdd,
+        }
+      : undefined;
   const response = buildSuccessResponse({
     cache: quotaCommit.cacheResult,
     canonicalUrl: redditPost.canonicalUrl,
@@ -2814,6 +3035,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       storageBucket: quotaCommit.storageBucket,
       storagePath: quotaCommit.storagePath,
     },
+    cacheHit: recoveredCacheHitMetadata,
   });
 
   logger.info("request-success", {

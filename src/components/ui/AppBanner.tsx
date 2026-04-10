@@ -1,5 +1,5 @@
-import type { ReactNode } from "react";
-import { StyleSheet, View } from "react-native";
+import { useMemo, useState, type ReactNode } from "react";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Banner } from "@/src/components/ui/Banner";
 import { useUserStore } from "@/src/store";
@@ -12,20 +12,81 @@ interface AppBannerProps {
 export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
   const bannerMessage = useUserStore((state) => state.safetyToggles.bannerMessage);
   const bannerType = useUserStore((state) => state.safetyToggles.bannerType);
+  const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
 
-  if (!bannerMessage || !bannerType) {
+  const bannerKey = useMemo(() => {
+    if (!bannerMessage || !bannerType) {
+      return null;
+    }
+
+    return `${bannerType}:${bannerMessage}`;
+  }, [bannerMessage, bannerType]);
+
+  if (!bannerMessage || !bannerType || bannerKey === dismissedBannerKey) {
     return null;
   }
 
+  const dismissTextColor = getDismissTextColor(bannerType);
+
   return (
-    <View style={[styles.container, { paddingTop: topInset + spacing.sm }]}>
-      <Banner message={bannerMessage} type={bannerType} />
+    <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
+      <View style={styles.container}>
+        <Banner message={bannerMessage} type={bannerType} />
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss admin banner"
+          hitSlop={8}
+          onPress={() => {
+            setDismissedBannerKey(bannerKey);
+          }}
+          style={styles.dismissButton}
+          testID="app-banner-dismiss"
+        >
+          <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
+        </Pressable>
+      </View>
     </View>
   );
 }
 
+function getDismissTextColor(type: "info" | "warning" | "error"): string {
+  switch (type) {
+    case "warning":
+      return "#CC6600";
+    case "error":
+      return "#CC0000";
+    case "info":
+    default:
+      return "#003DB3";
+  }
+}
+
 const styles = StyleSheet.create({
+  overlayRoot: {
+    elevation: 60,
+    left: 0,
+    position: "absolute",
+    right: 0,
+    top: 0,
+    zIndex: 60,
+  },
   container: {
     paddingHorizontal: spacing.md,
+    paddingRight: spacing.xxl,
+    position: "relative",
+  },
+  dismissButton: {
+    alignItems: "center",
+    height: 32,
+    justifyContent: "center",
+    position: "absolute",
+    right: spacing.lg,
+    top: 4,
+    width: 32,
+  },
+  dismissText: {
+    fontSize: 22,
+    fontWeight: "700",
+    lineHeight: 22,
   },
 });

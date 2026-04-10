@@ -1,5 +1,9 @@
 begin;
 
+-- LC-01 canonical key policy:
+--   removed aliases: storage_tier_bucket, cache_presidence, session_dianostics
+--   explicitly implemented runtime controls: storage_generation_tier, storage_probe_enabled,
+--   ad_reward_char_increment, and preroll_* fields
 create table if not exists public.app_control_config (
   id smallint primary key default 1 check (id = 1),
   version integer not null default 1 check (version > 0),

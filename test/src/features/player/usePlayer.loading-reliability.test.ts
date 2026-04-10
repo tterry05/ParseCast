@@ -258,6 +258,32 @@ describe("usePlayer loading reliability", () => {
     });
   });
 
+  it("cancels a queued loading intent when play is tapped again before audio is ready", async () => {
+    const controlledPlayer = createControlledPlayer(
+      createStatus({
+        isLoaded: false,
+        isBuffering: true,
+        duration: 120,
+        currentTime: 0,
+      })
+    );
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+
+    const { result } = renderHook(() => usePlayer());
+
+    await act(async () => {
+      await result.current.togglePlayback();
+    });
+
+    expect(result.current.playbackMessage).toBe("Audio is still loading. It will start automatically when ready.");
+
+    await act(async () => {
+      await result.current.togglePlayback();
+    });
+
+    expect(result.current.playbackMessage).toBe("Queued playback canceled before the audio was ready.");
+  });
+
   it("pauses and removes the previous track before starting a different episode", async () => {
     const firstPlayer = createControlledPlayer(
       createStatus({

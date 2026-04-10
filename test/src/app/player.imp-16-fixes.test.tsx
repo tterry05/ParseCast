@@ -1,7 +1,8 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
 
 import PlayerScreen from "@/app/player";
+import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { usePlayer } from "@/src/features/player";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
@@ -51,12 +52,16 @@ jest.mock("expo-symbols", () => {
   const { Text } = require("react-native");
 
   return {
-    SymbolView: ({ name }: { name: string }) => <Text>{name}</Text>,
+    SymbolView: ({ name, testID }: { name: string; testID?: string }) => <Text testID={testID}>{name}</Text>,
   };
 });
 
 jest.mock("@/src/features/player", () => ({
   usePlayer: jest.fn(),
+}));
+
+jest.mock("@/src/features/downloads", () => ({
+  useDownloads: jest.fn(),
 }));
 
 jest.mock("@/src/features/library", () => ({
@@ -94,6 +99,12 @@ jest.mock("@/src/services", () => ({
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUsePlayer = usePlayer as jest.MockedFunction<typeof usePlayer>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
+const mockRouterCanDismiss = router.canDismiss as jest.MockedFunction<typeof router.canDismiss>;
+const mockRouterDismiss = router.dismiss as jest.MockedFunction<typeof router.dismiss>;
+const mockRouterDismissTo = router.dismissTo as jest.MockedFunction<typeof router.dismissTo>;
+const mockRouterCanGoBack = router.canGoBack as jest.MockedFunction<typeof router.canGoBack>;
+const mockRouterReplace = router.replace as jest.MockedFunction<typeof router.replace>;
 
 type PlayerAudioState = Pick<AppStore, "currentEpisode" | "progress" | "errorMessage" | "status">;
 
@@ -132,23 +143,50 @@ const mockAudioState = (overrides: Partial<PlayerAudioState> = {}): void => {
   mockUseAudioStore.mockImplementation((selector: any) => selector(state));
 };
 
+function createPlayerState(
+  overrides: Partial<ReturnType<typeof usePlayer>> = {}
+): ReturnType<typeof usePlayer> {
+  return {
+    isReady: false,
+    isPlaying: false,
+    loading: false,
+    playbackMessage: null,
+    playbackSpeed: 1,
+    togglePlayback: jest.fn(async () => undefined),
+    seekBy: jest.fn(async () => undefined),
+    setPlaybackSpeed: jest.fn(),
+    skipNext: jest.fn(),
+    skipPrevious: jest.fn(),
+    handlePlayerExit: jest.fn(async () => undefined),
+    ...overrides,
+  };
+}
+
+function createDownloadsState(overrides?: Partial<DownloadsState>): DownloadsState {
+  return {
+    downloads: [],
+    downloadByEpisodeId: {},
+    progressByEpisodeId: {},
+    quota: null,
+    loading: false,
+    errorMessage: null,
+    refresh: async () => undefined,
+    isDownloaded: () => false,
+    downloadEpisode: async () => false,
+    removeDownload: async () => false,
+    resolvePlaybackEpisode: (episode) => episode,
+    ...overrides,
+  };
+}
+
 describe("Player Screen - IMP-16 Fixes", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockRouterCanDismiss.mockReturnValue(true);
+    mockRouterCanGoBack.mockReturnValue(true);
     mockAudioState({});
-    mockUsePlayer.mockReturnValue({
-      isReady: false,
-      isPlaying: false,
-      loading: false,
-      playbackMessage: null,
-      playbackSpeed: 1,
-      togglePlayback: jest.fn(async () => undefined),
-      seekBy: jest.fn(async () => undefined),
-      setPlaybackSpeed: jest.fn(),
-      skipNext: jest.fn(),
-      skipPrevious: jest.fn(),
-      handlePlayerExit: jest.fn(async () => undefined),
-    });
+    mockUsePlayer.mockReturnValue(createPlayerState());
+    mockUseDownloads.mockReturnValue(createDownloadsState());
     mockUseUserStore.mockImplementation((selector: (state: any) => any) =>
       selector({
         isAnonymous: true,
@@ -172,7 +210,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
       render(<PlayerScreen />);
 
       expect(screen.queryByText("Save to Playlist")).toBeNull();
-      expect(screen.queryByText("Download")).toBeNull();
+      expect(screen.getByText("Download")).toBeTruthy();
     });
 
     it("renders Save to Playlist button for authenticated free users", () => {
@@ -188,7 +226,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
       render(<PlayerScreen />);
 
       expect(screen.getByText("Save to Playlist")).toBeTruthy();
-      expect(screen.queryByText("Download")).toBeNull();
+      expect(screen.getByText("Download")).toBeTruthy();
     });
 
     it("renders both action buttons for pro users", () => {
@@ -295,6 +333,81 @@ describe("Player Screen - IMP-16 Fixes", () => {
       render(<PlayerScreen />);
 
       expect(screen.getByText("No episode selected")).toBeTruthy();
+    });
+  });
+
+  describe("Playback Control State Mapping", () => {
+    it("renders play icon for idle playback state", () => {
+      mockAudioState({ currentEpisode: episodeFixture, status: "idle" });
+      mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: false, loading: false }));
+
+      render(<PlayerScreen />);
+
+      expect(screen.getByText("play.fill")).toBeTruthy();
+      expect(screen.getByLabelText("Play playback")).toBeTruthy();
+    });
+
+    it("renders loading indicator when playback status is loading", () => {
+      mockAudioState({ currentEpisode: episodeFixture, status: "loading" });
+      mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: false, loading: false }));
+
+      render(<PlayerScreen />);
+
+      expect(screen.getByTestId("player-playback-loading")).toBeTruthy();
+      expect(screen.queryByTestId("player-playback-icon")).toBeNull();
+    });
+
+    it("renders pause icon while playback is active", () => {
+      mockAudioState({ currentEpisode: episodeFixture, status: "playing" });
+      mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: true, loading: false }));
+
+      render(<PlayerScreen />);
+
+      expect(screen.getByText("pause.fill")).toBeTruthy();
+      expect(screen.getByLabelText("Pause playback")).toBeTruthy();
+    });
+
+    it("renders play icon while playback is paused", () => {
+      mockAudioState({ currentEpisode: episodeFixture, status: "paused" });
+      mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: false, loading: false }));
+
+      render(<PlayerScreen />);
+
+      expect(screen.getByText("play.fill")).toBeTruthy();
+      expect(screen.getByLabelText("Play playback")).toBeTruthy();
+    });
+
+    it("renders retry affordance when playback enters error state", () => {
+      mockAudioState({
+        currentEpisode: episodeFixture,
+        status: "error",
+        errorMessage: "Playback failed",
+      });
+      mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: false, loading: false }));
+
+      render(<PlayerScreen />);
+
+      expect(screen.getByText("play.fill")).toBeTruthy();
+      expect(screen.getByLabelText("Retry playback")).toBeTruthy();
+    });
+  });
+
+  describe("Dismissal and Return Navigation", () => {
+    it("finalizes player exit before returning to tabs", () => {
+      const handlePlayerExit = jest.fn(async () => undefined);
+      mockAudioState({ currentEpisode: episodeFixture, status: "playing" });
+      mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: true, handlePlayerExit }));
+      mockRouterCanDismiss.mockReturnValue(false);
+      mockRouterCanGoBack.mockReturnValue(true);
+
+      render(<PlayerScreen />);
+
+      fireEvent.press(screen.getByLabelText("Close player"));
+
+      expect(handlePlayerExit).toHaveBeenCalledTimes(1);
+      expect(mockRouterDismissTo).toHaveBeenCalledWith("/(tabs)");
+      expect(mockRouterReplace).not.toHaveBeenCalled();
+      expect(mockRouterDismiss).not.toHaveBeenCalled();
     });
   });
 

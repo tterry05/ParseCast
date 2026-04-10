@@ -1,9 +1,7 @@
 -- Follow-up monetization pivot:
 -- - Premium subscriptions receive monthly generation allotments.
 -- - Trial generations are bound to device identity.
-
-alter table public.profiles
-  add column if not exists subscription_credits integer not null default 0 check (subscription_credits >= 0);
+-- Note: subscription/trial/credit counters are canonicalized in public.user_quotas.
 
 create table if not exists public.device_trials (
   device_id text primary key,
@@ -38,9 +36,6 @@ create policy "profiles_update_own_non_privileged"
     and daily_char_limit = (select p.daily_char_limit from public.profiles p where p.id = (select auth.uid()))
     and ad_reward_chars = (select p.ad_reward_chars from public.profiles p where p.id = (select auth.uid()))
     and ad_reward_counter = (select p.ad_reward_counter from public.profiles p where p.id = (select auth.uid()))
-    and trial_generations_remaining = (select p.trial_generations_remaining from public.profiles p where p.id = (select auth.uid()))
-    and credit_balance = (select p.credit_balance from public.profiles p where p.id = (select auth.uid()))
-    and subscription_credits = (select p.subscription_credits from public.profiles p where p.id = (select auth.uid()))
     and is_premium = (select p.is_premium from public.profiles p where p.id = (select auth.uid()))
     and premium_expires_at is not distinct from (select p.premium_expires_at from public.profiles p where p.id = (select auth.uid()))
   );

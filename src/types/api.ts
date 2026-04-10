@@ -51,6 +51,7 @@ export interface GenerateAudioSuccessResponse {
       selectedVoiceId: VoiceId;
       voiceOverriddenByCache: boolean;
   };
+  cacheHit?: CacheHitResolutionMetadata;
 }
 
 export type GenerationJobStatus = "pending" | "in_progress" | "succeeded" | "failed";
@@ -93,6 +94,37 @@ export interface GenerationJobCachedEpisodeMetadata {
   createdAt: string;
 }
 
+export type CacheHitRefundReason =
+  | "refunded"
+  | "already_refunded"
+  | "missing_ledger"
+  | "entitlement_source_invalid"
+  | "entitlement_denied"
+  | "entitlement_check_failed"
+  | "refund_failed";
+
+export type CacheHitLibraryAddReason = "saved" | "anonymous" | "save_failed";
+
+export interface CacheHitRefundResolution {
+  attempted: boolean;
+  refunded: boolean;
+  reason: CacheHitRefundReason;
+  message: string;
+}
+
+export interface CacheHitLibraryAddResolution {
+  attempted: boolean;
+  addedToLibrary: boolean;
+  reason: CacheHitLibraryAddReason;
+  message: string;
+}
+
+export interface CacheHitResolutionMetadata {
+  detail: string;
+  refund: CacheHitRefundResolution;
+  libraryAdd: CacheHitLibraryAddResolution;
+}
+
 export interface GenerationJobQueuedResponse {
   requestId: string;
   accepted: true;
@@ -114,6 +146,8 @@ export interface GenerationJobCacheReusedResponse {
   outcome: "cache_reused";
   resolvedReddit: GenerationJobResolvedRedditIdentity;
   episode: GenerationJobCachedEpisodeMetadata;
+  detail: string;
+  cacheHit: CacheHitResolutionMetadata;
 }
 
 export interface GenerationJobVoiceVariantConfirmationRequiredResponse {

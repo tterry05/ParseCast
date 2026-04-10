@@ -86,6 +86,15 @@ jest.mock("@/src/services", () => ({
     resendSignUpCode: jest.fn(),
     deleteAccount: jest.fn(),
   })),
+  resolvePremiumAccountSummary: jest.fn(() => ({
+    status: "free",
+    statusLabel: "Free plan",
+    statusDetail: "Upgrade to Premium for ad-free playback, downloads, and premium voices.",
+    entitlementDetail: "Generation entitlement status is syncing.",
+    primaryAction: "purchase",
+    primaryActionLabel: "Upgrade to Premium",
+    showManageAction: false,
+  })),
   getSupportedVoices: () => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"],
   subredditIconService: {
     getIconUrl: jest.fn(async () => "https://example.com/icon.png"),
@@ -331,13 +340,14 @@ describe("paywall route trigger points", () => {
     mockUsePlaylists.mockReturnValue(mockCreatePlaylistsState());
   });
 
-  it("renders the account profile without the retired upgrade CTA", () => {
+  it("renders the account profile with premium action controls", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Profile")).toBeTruthy();
+    expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Sign Out")).toBeTruthy();
     expect(screen.getByText("Delete Account")).toBeTruthy();
-    expect(screen.queryByText("Upgrade to Premium")).toBeNull();
+    expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
   });
 
   it("does not show Home podcast mode toggle in Hot This Week header", () => {

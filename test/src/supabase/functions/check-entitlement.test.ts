@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 import { jest } from "@jest/globals";
 
@@ -84,6 +85,11 @@ function loadHandler(): CheckEntitlementHandler {
   return capturedHandler;
 }
 
+function readCheckEntitlementSource(): string {
+  const functionModulePath = path.resolve(__dirname, "../../../../supabase/functions/check-entitlement/index.ts");
+  return fs.readFileSync(functionModulePath, "utf8");
+}
+
 function createRequest(method: string, body?: Record<string, unknown>): Request {
   return new Request("https://example.supabase.co/functions/v1/check-entitlement", {
     method,
@@ -126,5 +132,12 @@ describe("supabase/functions/check-entitlement", () => {
     const response = await handler(createRequest("POST", { requiredCredits: 1 }));
 
     expect(response).toBe(unauthorized);
+  });
+
+  it("normalizes legacy two-credit requests to the one-credit production contract", () => {
+    const source = readCheckEntitlementSource();
+
+    expect(source).toContain("const requiredCredits: 1 | 2 = requestedRequiredCredits === 2 ? 1 : requestedRequiredCredits;");
+    expect(source).toContain("entitlement-required-credits-normalized");
   });
 });

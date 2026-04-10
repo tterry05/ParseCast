@@ -1,6 +1,6 @@
 import { Directory, File, Paths } from "expo-file-system";
 
-const SUPPORTED_AUDIO_EXTENSIONS = [".mp3", ".wav"] as const;
+const SUPPORTED_AUDIO_EXTENSIONS = [".mp3", ".wav", ".m4a", ".aac", ".ogg", ".audio"] as const;
 
 interface FileSystemRoots {
   cache?: Directory | string;
@@ -46,11 +46,7 @@ function removeAudioFilesFromDirectory(directory: Directory): number {
   return removedCount;
 }
 
-export interface IDownloadCacheService {
-  clearLocalCache(): Promise<number>;
-}
-
-export class DownloadCacheService implements IDownloadCacheService {
+export class DownloadCacheService {
   async clearLocalCache(): Promise<number> {
     let removedCount = 0;
 

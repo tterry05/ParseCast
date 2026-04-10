@@ -22,7 +22,8 @@ Anonymous-session-only header:
 ## 3) Roles required
 
 - Authenticated user (any valid JWT): `config-client`, `usage-quota`, `generate-audio`, `generation-jobs`, `hot-stories-current`, `toggle-episode-like`, `playback-ad-decision`, `playback-ad-event`
-- Admin or owner role (`profiles.role`): all `admin-*` endpoints except kill switch
+- Admin or owner role (`profiles.role`): `admin-dashboard-snapshot`, `admin-safety-rules-update`
+- Any authenticated user: `lockdown-status`
 - Owner role only: `admin-kill-switch-toggle`
 
 If your token is valid but role is missing, admin/owner endpoints return `403`.
@@ -188,73 +189,18 @@ Rewarded-generation event names are also accepted:
 
 ## Admin endpoints
 
-## `admin-config-update`
+## `admin-dashboard-snapshot`
 
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
+- Request type: `GET` or `POST`
+- Headers: `Authorization`
 - Role: admin/owner
-- Body:
-
-```json
-{
-  "key": "hard_daily_limit",
-  "value": 50
-}
-```
-
+- Body: none
 - Query params: none
-- What it does: upserts one `remote_config` key/value and writes an audit log.
-- Notes:
-  - `hard_daily_limit` must be positive integer
-  - `cache_precedence_mode` must be one of:
-    - `return_cached_any_voice`
-    - `match_requested_voice`
-    - `prefer_requested_voice_with_budget_guard`
-  - `gemini_text_model` and `gemini_tts_model` are validated against allowlists
+- What it does: returns the current admin config snapshot, recent admin audit log entries, and owner-only lockdown state.
 
 ## Manual curation endpoints
 
 The old manual curation run/publish endpoints were removed from the active deploy set. Hot Stories now ships through the automated pipeline and the admin console no longer exposes curation controls.
-
-## `admin-voice-policy-update`
-
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Role: admin/owner
-- Body:
-
-```json
-{
-  "mode": "return_cached_any_voice",
-  "voiceGenerationAllowedOnCacheHit": false,
-  "voiceGenerationProOnly": false,
-  "maxVoiceVariantsPerStory": 3,
-  "defaultVoiceId": "Puck"
-}
-```
-
-- Query params: none
-- What it does: updates voice/cache precedence policy config keys and writes an audit log.
-
-## `admin-rate-policy-update`
-
-- Request type: `POST`
-- Headers: `Authorization`, `Content-Type`
-- Role: admin/owner
-- Body:
-
-```json
-{
-  "hardDailyLimit": 50,
-  "countCacheHitAsUsage": false,
-  "adminRateLimitExempt": true
-}
-```
-
-- Query params: none
-- What it does: updates quota/rate policy config keys and writes an audit log.
-- Notes:
-  - `hardDailyLimit` is required and must be positive integer.
 
 ## `admin-safety-rules-update`
 

@@ -6,6 +6,22 @@ function readGenerationJobsSource(): string {
   return fs.readFileSync(modulePath, "utf8");
 }
 
+function readLc16RlsMigrationSource(): string {
+  const migrationPath = path.resolve(
+    __dirname,
+    "../../../../supabase/migrations/20260411110000_lc16_harden_rls_policies_across_tables.sql"
+  );
+  return fs.readFileSync(migrationPath, "utf8");
+}
+
+function readLc17FollowupMigrationSource(): string {
+  const migrationPath = path.resolve(
+    __dirname,
+    "../../../../supabase/migrations/20260412100000_lc17_followup_backend_hardening.sql"
+  );
+  return fs.readFileSync(migrationPath, "utf8");
+}
+
 describe("supabase/functions/generation-jobs safeguards", () => {
   it("processes jobs asynchronously through EdgeRuntime.waitUntil", () => {
     const source = readGenerationJobsSource();
@@ -129,5 +145,38 @@ describe("supabase/functions/generation-jobs safeguards", () => {
     expect(source).toContain("anonymous-device-registration-ready");
     expect(source).toContain("const anonymousDeviceRegistrationError = await ensureAnonymousDeviceRegistration({");
     expect(source).toContain("if (anonymousDeviceRegistrationError) {");
+  });
+
+  it("loads quota snapshots via quota RPCs and only falls back when RPC data is unavailable", () => {
+    const source = readGenerationJobsSource();
+
+    expect(source).toContain("rpc<UsageQuotaCounterRow>(");
+    expect(source).toContain('"get_anonymous_generation_char_quota"');
+    expect(source).toContain('"get_generation_char_quota"');
+    expect(source).toContain("usage-quota-anonymous-device-missing");
+    expect(source).toContain("Anonymous quota RPC returned no data.");
+    expect(source).toContain("User quota RPC returned no data.");
+  });
+
+  it("enables RLS and service-role-only policies for config and idempotency tables", () => {
+    const source = readLc16RlsMigrationSource();
+
+    expect(source).toContain("alter table public.app_control_config enable row level security;");
+    expect(source).toContain("alter table public.edge_idempotency_markers enable row level security;");
+    expect(source).toContain('create policy "app_control_config_service_role_only"');
+    expect(source).toContain('create policy "edge_idempotency_markers_service_role_only"');
+    expect(source).toContain("revoke all on table public.app_control_config from anon, authenticated;");
+    expect(source).toContain("revoke all on table public.edge_idempotency_markers from anon, authenticated;");
+  });
+
+  it("hardens generation telemetry and rewarded grant tables to service-role-only access", () => {
+    const source = readLc17FollowupMigrationSource();
+
+    expect(source).toContain("revoke all on table public.generation_jobs from anon, authenticated;");
+    expect(source).toContain("revoke all on table public.generation_events from anon, authenticated;");
+    expect(source).toContain("revoke all on table public.rewarded_ad_grants from anon, authenticated;");
+    expect(source).toContain('create policy "generation_jobs_service_role_only"');
+    expect(source).toContain('create policy "generation_events_service_role_only"');
+    expect(source).toContain('create policy "rewarded_ad_grants_service_role_only"');
   });
 });

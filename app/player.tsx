@@ -6,6 +6,7 @@ import { router } from "expo-router";
 import { SymbolView } from "expo-symbols";
 
 import { resolveAccountEntryRoute } from "@/src/features/auth";
+import { useDownloads } from "@/src/features/downloads";
 import { usePlaylists } from "@/src/features/library";
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
@@ -42,13 +43,19 @@ export default function PlayerScreen() {
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
   const audioError = useAudioStore((state) => state.errorMessage);
+  const playbackStatus = useAudioStore((state) => state.status);
   const monetization = useUserStore((state) => state.monetization);
+  const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountEntryRoute = resolveAccountEntryRoute(accountTabEnabled);
   const hasPlaylistAccess =
     !isAnonymous && (monetization.planTier === "pro" || monetization.entitlements.proAccess === "active");
+  const hasDownloadAccess = Boolean(
+    profile?.isPremium || profile?.planTier === "pro" || profile?.role === "admin" || profile?.role === "owner"
+  );
   const { loading: playlistsLoading, playlists, refresh: refreshPlaylists, addEpisodeToPlaylist } = usePlaylists();
+  const { refresh: refreshDownloads, isDownloaded, downloadEpisode, progressByEpisodeId } = useDownloads();
   
   const { 
     isReady, 
@@ -60,7 +67,8 @@ export default function PlayerScreen() {
     seekBy,
     setPlaybackSpeed,
     skipNext,
-    skipPrevious
+    skipPrevious,
+    handlePlayerExit,
   } = usePlayer();
   
   const [iconUrl, setIconUrl] = useState<string | null>(null);
@@ -68,6 +76,33 @@ export default function PlayerScreen() {
   const duration = progress.durationMillis > 0 ? Math.round(progress.durationMillis / 1000) : episode?.durationSeconds ?? 0;
   const position = Math.round(progress.positionMillis / 1000);
   const progressRatio = duration > 0 ? Math.min(1, position / duration) : 0;
+  const isPlaybackLoading = loading || playbackStatus === "loading";
+  const playbackButtonAccessibilityLabel = isPlaybackLoading
+    ? "Audio is loading"
+    : isPlaying
+      ? "Pause playback"
+      : playbackStatus === "error"
+        ? "Retry playback"
+        : "Play playback";
+  const activeDownloadProgress = episode ? progressByEpisodeId[episode.id] : undefined;
+  const isDownloadInProgress =
+    activeDownloadProgress !== undefined &&
+    activeDownloadProgress.status !== "completed" &&
+    activeDownloadProgress.status !== "failed";
+  const isEpisodeDownloaded = episode ? isDownloaded(episode.id) : false;
+  const downloadProgressPercent =
+    activeDownloadProgress && Number.isFinite(activeDownloadProgress.progress)
+      ? Math.min(100, Math.max(0, Math.round(activeDownloadProgress.progress * 100)))
+      : 0;
+  const downloadButtonLabel = isDownloadInProgress
+    ? activeDownloadProgress?.status === "checking"
+      ? "Checking…"
+      : activeDownloadProgress?.status === "saving"
+        ? "Saving…"
+        : `Downloading ${downloadProgressPercent}%`
+    : isEpisodeDownloaded
+      ? "Downloaded"
+      : "Download";
 
   useEffect(() => {
     let isMounted = true;
@@ -104,7 +139,8 @@ export default function PlayerScreen() {
     }
 
     void refreshPlaylists();
-  }, [isAnonymous, refreshPlaylists]);
+    void refreshDownloads();
+  }, [isAnonymous, refreshDownloads, refreshPlaylists]);
 
   const formatTime = (seconds: number) => {
     const m = Math.floor(seconds / 60);
@@ -122,6 +158,10 @@ export default function PlayerScreen() {
   };
 
   const handleDismissPlayer = () => {
+    void handlePlayerExit().catch((error: unknown) => {
+      console.warn("[PlayerScreen] Failed to finalize playback before dismissing", error);
+    });
+
     const canDismiss = router.canDismiss();
     const canGoBack = router.canGoBack();
     console.debug("[PlayerScreen] Closing now playing screen", { canDismiss, canGoBack });
@@ -214,6 +254,72 @@ export default function PlayerScreen() {
     ]);
   }, [accountEntryRoute, addEpisodeToPlaylist, episode, hasPlaylistAccess, isAnonymous, playlists]);
 
+  const handleDownloadEpisode = useCallback(() => {
+    if (!episode || isDownloadInProgress) {
+      return;
+    }
+
+    if (isAnonymous) {
+      Alert.alert("Sign in to download", "Download episodes are available to Premium members with an account.", [
+        {
+          style: "cancel",
+          text: "Not now",
+        },
+        {
+          text: "Sign In",
+          onPress: () => {
+            router.push(accountEntryRoute);
+          },
+        },
+      ]);
+      return;
+    }
+
+    if (!hasDownloadAccess) {
+      Alert.alert("Premium required", "Offline downloads are a Premium feature.", [
+        {
+          style: "cancel",
+          text: "Not now",
+        },
+        {
+          text: "Upgrade",
+          onPress: () => {
+            router.push(PLAYER_PAYWALL_ROUTE);
+          },
+        },
+      ]);
+      return;
+    }
+
+    if (isEpisodeDownloaded) {
+      Alert.alert("Already downloaded", `"${truncateEpisodeTitle(episode.title)}" is already available offline.`);
+      return;
+    }
+
+    void downloadEpisode(episode)
+      .then((didDownload) => {
+        if (!didDownload) {
+          Alert.alert("Download failed", "Unable to download this episode right now. Please try again.");
+          return;
+        }
+
+        Alert.alert("Downloaded", `"${truncateEpisodeTitle(episode.title)}" is now available offline.`);
+        void refreshDownloads();
+      })
+      .catch((error: unknown) => {
+        Alert.alert("Download failed", error instanceof Error ? error.message : "Unable to download this episode.");
+      });
+  }, [
+    accountEntryRoute,
+    downloadEpisode,
+    episode,
+    hasDownloadAccess,
+    isAnonymous,
+    isDownloadInProgress,
+    isEpisodeDownloaded,
+    refreshDownloads,
+  ]);
+
   return (
     <View style={ui.screen}>
       {/* Header */}
@@ -283,7 +389,7 @@ export default function PlayerScreen() {
           <View style={styles.actionsContainer}>
             {!isAnonymous && (
               <Pressable
-                style={styles.actionButton}
+                style={[styles.actionButton, playlistsLoading ? styles.actionButtonDisabled : null]}
                 onPress={handleSaveToPlaylist}
                 accessibilityRole="button"
                 disabled={playlistsLoading}
@@ -292,12 +398,26 @@ export default function PlayerScreen() {
                 <Text style={styles.actionButtonText}>Save to Playlist</Text>
               </Pressable>
             )}
-            {monetization.planTier === "pro" && (
-              <Pressable style={styles.actionButton} onPress={() => {}} accessibilityRole="button">
-                <SymbolView name="arrow.down.circle" size={18} tintColor={palette.textPrimary} />
-                <Text style={styles.actionButtonText}>Download</Text>
-              </Pressable>
-            )}
+            <Pressable
+              testID="player-download-action"
+              style={[
+                styles.actionButton,
+                isEpisodeDownloaded ? styles.downloadedActionButton : null,
+                isDownloadInProgress ? styles.actionButtonDisabled : null,
+              ]}
+              onPress={handleDownloadEpisode}
+              accessibilityRole="button"
+              disabled={isDownloadInProgress}
+            >
+              <SymbolView
+                name={isEpisodeDownloaded ? "checkmark.circle.fill" : "arrow.down.circle"}
+                size={18}
+                tintColor={isEpisodeDownloaded ? palette.success : palette.textPrimary}
+              />
+              <Text style={[styles.actionButtonText, isEpisodeDownloaded ? styles.downloadedActionButtonText : null]}>
+                {downloadButtonLabel}
+              </Text>
+            </Pressable>
           </View>
         )}
 
@@ -307,7 +427,7 @@ export default function PlayerScreen() {
             <SymbolView name="backward.end.fill" size={32} tintColor={palette.textPrimary} />
           </Pressable>
 
-          <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
+          <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl} disabled={!isReady || isPlaybackLoading}>
              <SymbolView name="gobackward.15" size={36} tintColor={palette.textPrimary} />
           </Pressable>
           
@@ -316,11 +436,14 @@ export default function PlayerScreen() {
             style={styles.playButton}
             hitSlop={PLAY_BUTTON_HIT_SLOP}
             disabled={!isReady}
+            accessibilityLabel={playbackButtonAccessibilityLabel}
+            accessibilityRole="button"
           >
-            {loading ? (
-              <ActivityIndicator color={palette.background} />
+            {isPlaybackLoading ? (
+              <ActivityIndicator testID="player-playback-loading" color={palette.background} />
             ) : (
               <SymbolView 
+                testID="player-playback-icon"
                 name={isPlaying ? "pause.fill" : "play.fill"} 
                 size={40} 
                 tintColor={palette.background} 
@@ -329,7 +452,7 @@ export default function PlayerScreen() {
             )}
           </Pressable>
 
-          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady || loading}>
+          <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady || isPlaybackLoading}>
             <SymbolView name="goforward.15" size={36} tintColor={palette.textPrimary} />
           </Pressable>
 
@@ -490,10 +613,20 @@ const createStyles = (palette: AppPalette, screenWidth: number) =>
       paddingVertical: spacing.sm,
       paddingHorizontal: spacing.md,
     },
+    actionButtonDisabled: {
+      opacity: 0.6,
+    },
+    downloadedActionButton: {
+      borderColor: palette.success,
+      backgroundColor: palette.accentMuted,
+    },
     actionButtonText: {
       fontSize: 13,
       fontWeight: "600",
       color: palette.textPrimary,
+    },
+    downloadedActionButtonText: {
+      color: palette.success,
     },
     controlsContainer: {
       flexDirection: "row",

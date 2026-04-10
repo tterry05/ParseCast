@@ -1,11 +1,9 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { LibraryService } from "@/src/services";
+import { libraryService } from "@/src/services";
 import { useUserStore } from "@/src/store";
 
-const libraryService = new LibraryService();
-
-export interface SaveToLibraryState {
+interface SaveToLibraryState {
   isSaving: boolean;
   saveError: string | null;
   saveCurrentEpisode: (episodeId: string) => Promise<boolean>;

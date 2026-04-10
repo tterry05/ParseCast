@@ -1,4 +1,4 @@
-import { router, useFocusEffect } from "expo-router";
+import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, FlatList, Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
@@ -144,6 +144,7 @@ export default function LibraryScreen() {
   const profile = useUserStore((state) => state.profile);
   const monetization = useUserStore((state) => state.monetization);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const routeParams = useLocalSearchParams<{ cacheHitSync?: string | string[] }>();
   const [activeTab, setActiveTab] = useState<LibraryTab>("episodes");
   const [localError, setLocalError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -153,6 +154,7 @@ export default function LibraryScreen() {
   const [editingPlaylistId, setEditingPlaylistId] = useState<string | null>(null);
   const [editingPlaylistName, setEditingPlaylistName] = useState("");
   const [editingPlaylistDescription, setEditingPlaylistDescription] = useState("");
+  const lastHandledCacheHitSyncTokenRef = useRef<string | null>(null);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
   const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
   const hasPlaylistAccess = hasPlaylistEntitlement(profile, monetization, isAnonymous);
@@ -183,6 +185,25 @@ export default function LibraryScreen() {
       void refreshDownloads();
     }, [refreshDownloads, refreshEpisodes, refreshPlaylists])
   );
+
+  const cacheHitSyncToken = useMemo(() => {
+    const rawValue = routeParams.cacheHitSync;
+    if (Array.isArray(rawValue)) {
+      return rawValue[0] ?? null;
+    }
+    return rawValue ?? null;
+  }, [routeParams.cacheHitSync]);
+
+  useEffect(() => {
+    if (!cacheHitSyncToken || lastHandledCacheHitSyncTokenRef.current === cacheHitSyncToken) {
+      return;
+    }
+
+    lastHandledCacheHitSyncTokenRef.current = cacheHitSyncToken;
+    setStatusMessage("Cache-hit episode synced to your library.");
+    void refreshEpisodes();
+  }, [cacheHitSyncToken, refreshEpisodes]);
+
   const hasPendingGenerations = pendingGenerations.length > 0;
 
   useEffect(() => {

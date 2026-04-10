@@ -13,6 +13,19 @@ export interface Entitlements {
   premiumExpiresAt: string | null;
 }
 
+export type PremiumAccountStatus = "premium" | "free" | "pending" | "unknown";
+export type PremiumAccountPrimaryAction = "purchase" | "manage";
+
+export interface PremiumAccountSummary {
+  status: PremiumAccountStatus;
+  statusLabel: string;
+  statusDetail: string;
+  entitlementDetail: string;
+  primaryAction: PremiumAccountPrimaryAction;
+  primaryActionLabel: string;
+  showManageAction: boolean;
+}
+
 export interface AdPolicyState {
   enabled: boolean;
   showInterstitialOnGeneration: boolean;

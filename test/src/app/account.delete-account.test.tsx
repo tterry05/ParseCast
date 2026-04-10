@@ -55,6 +55,15 @@ jest.mock("@/src/services", () => ({
     const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
     return services.__mockProfileService;
   }),
+  resolvePremiumAccountSummary: jest.fn(() => ({
+    status: "free",
+    statusLabel: "Free plan",
+    statusDetail: "Upgrade to Premium for ad-free playback, downloads, and premium voices.",
+    entitlementDetail: "Generation entitlement status is syncing.",
+    primaryAction: "purchase",
+    primaryActionLabel: "Upgrade to Premium",
+    showManageAction: false,
+  })),
 }));
 
 type AccountUserState = Pick<

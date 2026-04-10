@@ -1,10 +1,8 @@
 import { useCallback, useMemo, useState } from "react";
 
-import { audioService, LibraryService } from "@/src/services";
+import { audioService, libraryService } from "@/src/services";
 import { useUserStore } from "@/src/store";
 import type { Episode, GenerationJobListItem } from "@/src/types";
-
-const libraryService = new LibraryService();
 const PENDING_GENERATION_STATUSES: ReadonlyArray<GenerationJobListItem["status"]> = ["pending", "in_progress"];
 
 export interface LibraryState {

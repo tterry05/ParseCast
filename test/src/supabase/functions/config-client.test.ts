@@ -270,6 +270,51 @@ describe("supabase/functions/config-client", () => {
     expect(serviceSetup.configQuery.limit).toHaveBeenCalledWith(1);
   });
 
+  it("filters deprecated keys from payload entries", async () => {
+    jest.useFakeTimers().setSystemTime(new Date("2026-02-03T04:05:06.000Z"));
+    jest
+      .spyOn(globalThis.crypto, "randomUUID")
+      .mockReturnValue("123e4567-e89b-12d3-a456-426614174002");
+
+    const rowWithDeprecatedKeys = {
+      id: 1,
+      version: 9,
+      updated_at: "2026-02-02T00:00:00.000Z",
+      updated_by: "admin-1",
+      hard_daily_limit: 25,
+      cache_precedence_mode: "return_cached_any_voice",
+      story_intake_search_enabled: true,
+      free_voice_allowlist: ["Puck"],
+    } as AppControlConfigRow & Record<string, unknown>;
+
+    const serviceSetup = createServiceClient({
+      data: rowWithDeprecatedKeys,
+      error: null,
+    });
+    const { handler } = await loadConfigClientHandler({
+      serviceClient: serviceSetup.serviceClient,
+    });
+
+    const response = await handler(createRequest("GET"));
+    const payload = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(payload).toEqual({
+      version: "v9",
+      fetchedAt: "2026-02-03T04:05:06.000Z",
+      config: [
+        {
+          key: "cache_precedence_mode",
+          value: "return_cached_any_voice",
+        },
+        {
+          key: "hard_daily_limit",
+          value: 25,
+        },
+      ],
+    });
+  });
+
   it("uses a v1 baseline version when no config row exists", async () => {
     jest.useFakeTimers().setSystemTime(new Date("2026-02-03T04:05:06.000Z"));
     jest

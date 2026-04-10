@@ -1,12 +1,6 @@
-import type { Episode, EpisodeRow } from "@/src/types";
-import { mapEpisodeRow } from "@/src/services/audio.service";
 import { supabase } from "@/src/services/supabase";
-
-export interface ILibraryService {
-  listSavedEpisodes(userId: string): Promise<Episode[]>;
-  saveEpisode(userId: string, episodeId: string): Promise<void>;
-  removeEpisode(userId: string, episodeId: string): Promise<void>;
-}
+import { mapEpisodeRow } from "@/src/services/audio.service";
+import type { Episode, EpisodeRow, UserLibraryRow } from "@/src/types";
 
 function toEpisodeRow(value: unknown): EpisodeRow | null {
   if (!value || typeof value !== "object") {
@@ -33,7 +27,7 @@ function toEpisodeRow(value: unknown): EpisodeRow | null {
   return candidate as EpisodeRow;
 }
 
-export class LibraryService implements ILibraryService {
+export class LibraryService {
   async listSavedEpisodes(userId: string): Promise<Episode[]> {
     const { data, error } = await supabase
       .from("user_library")
@@ -62,6 +56,22 @@ export class LibraryService implements ILibraryService {
   }
 
   async saveEpisode(userId: string, episodeId: string): Promise<void> {
+    const { data: existingRecord, error: existingLookupError } = await supabase
+      .from("user_library")
+      .select("episode_id")
+      .eq("user_id", userId)
+      .eq("episode_id", episodeId)
+      .limit(1)
+      .maybeSingle<Pick<UserLibraryRow, "episode_id">>();
+
+    if (existingLookupError) {
+      throw new Error(existingLookupError.message);
+    }
+
+    if (existingRecord) {
+      return;
+    }
+
     // Check if user can add to library (enforces free tier limit)
     const { data: canAdd, error: checkError } = await supabase.rpc("can_add_to_library", {
       p_user_id: userId,
@@ -102,3 +112,5 @@ export class LibraryService implements ILibraryService {
     }
   }
 }
+
+export const libraryService = new LibraryService();

@@ -850,6 +850,9 @@ export class AudioService implements IAudioService {
         redditUrlHashPrefix: data.resolvedReddit.redditUrlHash.slice(0, 12),
         episodeId: data.episode.id,
         episodeVoiceId: data.episode.voiceId,
+        refundApplied: data.cacheHit.refund.refunded,
+        refundReason: data.cacheHit.refund.reason,
+        libraryAddReason: data.cacheHit.libraryAdd.reason,
       });
     } else if (data.outcome === "voice_variant_confirmation_required") {
       audioServiceLogger.info("generation-job.submit.confirmation-required", {

@@ -8,6 +8,18 @@ export type StorageTier = "hot" | "warm" | "archive";
 export type BannerType = "info" | "warning" | "error";
 export type PrerollProvider = "admob_test" | "house";
 
+/**
+ * LC-01 canonical naming decisions:
+ * - Removed aliases: storage_tier_bucket, cache_presidence, session_dianostics.
+ * - Runtime-backed keys retained for explicit implementation: storage_generation_tier,
+ *   storage_probe_enabled, ad_reward_char_increment, and preroll_* controls.
+ *
+ * LC-13 control-plane persistence decisions:
+ * - app_control_config is the authoritative admin configuration table.
+ * - admin_allowlist/admin_audit_log stay as required authorization and audit exceptions.
+ * - admin_lockdown remains an operational exception, synchronized to read_only_mode_enabled.
+ * - device_trials is the canonical table name for device trial tracking.
+ */
 export interface AppControlConfigRow {
   id: number;
   version: number;
@@ -82,7 +94,49 @@ interface CachedConfigSnapshot {
 const APP_CONTROL_CONFIG_TABLE = "app_control_config";
 const APP_CONTROL_CONFIG_ROW_ID = 1;
 const CACHE_TTL_MS = 30_000;
-const CONFIG_METADATA_KEYS = new Set<string>(["id", "version", "updated_at", "updated_by"]);
+const APP_CONTROL_CONFIG_KEYS = [
+  "account_tab_enabled",
+  "ad_reward_char_increment",
+  "admin_rate_limit_exempt",
+  "ads_enabled",
+  "banner_message",
+  "banner_type",
+  "cache_precedence_mode",
+  "count_cache_hit_as_usage",
+  "default_voice_id",
+  "free_post_char_cap",
+  "gemini_text_model",
+  "gemini_tts_model",
+  "hard_daily_limit",
+  "hot_stories_enabled",
+  "max_voice_variants_per_story",
+  "minimum_text_length",
+  "nsfw_allowed",
+  "premium_voice_allowlist",
+  "preroll_cooldown_seconds",
+  "preroll_daily_cap",
+  "preroll_enabled",
+  "preroll_frequency",
+  "preroll_house_ad_audio_mime_type",
+  "preroll_house_ad_audio_url",
+  "preroll_house_ad_creative",
+  "preroll_house_ad_duration_seconds",
+  "preroll_house_ad_id",
+  "preroll_house_ad_provider",
+  "preroll_timeout_ms",
+  "pro_post_char_cap",
+  "read_only_mode_enabled",
+  "requested_voice_variant_generation_enabled",
+  "session_diagnostics_enabled",
+  "storage_generation_tier",
+  "storage_probe_enabled",
+  "storage_probe_timeout_ms",
+  "storage_tier_archive_bucket",
+  "storage_tier_hot_bucket",
+  "storage_tier_warm_bucket",
+  "voice_generation_allowed_on_cache_hit",
+  "voice_generation_pro_only",
+] as const satisfies readonly AppControlConfigKey[];
 
 let configSnapshotCache: CachedConfigSnapshot | null = null;
 
@@ -135,9 +189,12 @@ export async function getConfigValue<TValue>(
 }
 
 export function buildConfigEntries(row: AppControlConfigRow): ConfigEntry[] {
-  return Object.entries(row)
-    .filter(([key, value]) => !CONFIG_METADATA_KEYS.has(key) && value !== undefined)
-    .map(([key, value]) => ({ key, value }))
+  return APP_CONTROL_CONFIG_KEYS
+    .map((key) => {
+      const value = row[key];
+      return value === undefined ? null : { key, value };
+    })
+    .filter((entry): entry is ConfigEntry => entry !== null)
     .sort((left, right) => left.key.localeCompare(right.key));
 }
 

@@ -3,6 +3,10 @@ jest.mock("@/src/services/supabase", () => ({
     functions: {
       invoke: jest.fn(),
     },
+    auth: {
+      getUser: jest.fn(),
+    },
+    from: jest.fn(),
   },
 }));
 
@@ -17,15 +21,83 @@ interface SupabaseMockModule {
     functions: {
       invoke: jest.Mock;
     };
+    auth: {
+      getUser: jest.Mock;
+    };
+    from: jest.Mock;
   };
 }
 
 const { supabase: mockSupabase } = jest.requireMock("@/src/services/supabase") as SupabaseMockModule;
 
+function createSuccessfulSdkConfigWriteMocks(): {
+  versionReadTable: { select: jest.Mock };
+  versionReadChain: { eq: jest.Mock; limit: jest.Mock; maybeSingle: jest.Mock };
+  configUpdateTable: { update: jest.Mock };
+  configUpdateChain: { eq: jest.Mock; select: jest.Mock; limit: jest.Mock; maybeSingle: jest.Mock };
+  auditInsertTable: { insert: jest.Mock };
+} {
+  const versionReadChain = {
+    eq: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    maybeSingle: jest.fn().mockResolvedValue({
+      data: { version: 3 },
+      error: null,
+    }),
+  };
+  const versionReadTable = {
+    select: jest.fn().mockReturnValue(versionReadChain),
+  };
+
+  const configUpdateChain = {
+    eq: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
+    limit: jest.fn().mockReturnThis(),
+    maybeSingle: jest.fn().mockResolvedValue({
+      data: {
+        updated_at: "2026-01-05T00:00:00.000Z",
+      },
+      error: null,
+    }),
+  };
+  const configUpdateTable = {
+    update: jest.fn().mockReturnValue(configUpdateChain),
+  };
+
+  const auditInsertTable = {
+    insert: jest.fn().mockResolvedValue({
+      error: null,
+    }),
+  };
+
+  mockSupabase.from
+    .mockReturnValueOnce(versionReadTable)
+    .mockReturnValueOnce(configUpdateTable)
+    .mockReturnValueOnce(auditInsertTable);
+
+  return {
+    versionReadTable,
+    versionReadChain,
+    configUpdateTable,
+    configUpdateChain,
+    auditInsertTable,
+  };
+}
+
 describe("AdminService", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockSupabase.functions.invoke.mockReset();
+    mockSupabase.auth.getUser.mockReset();
+    mockSupabase.from.mockReset();
+    mockSupabase.auth.getUser.mockResolvedValue({
+      data: {
+        user: {
+          id: "admin-1",
+        },
+      },
+      error: null,
+    });
   });
 
   it("maps invoke failures to function-request-failed problems", async () => {
@@ -45,66 +117,92 @@ describe("AdminService", () => {
     });
   });
 
-  it("updates admin config through the admin-config-update endpoint", async () => {
+  it("updates admin config through direct SDK + RLS", async () => {
     const service = new AdminService();
-    mockSupabase.functions.invoke.mockResolvedValue({
-      data: {
-        success: true,
-        action: "admin-config-update",
-        updatedAt: "2026-01-05T00:00:00.000Z",
-      },
-      error: null,
-    });
+    const {
+      versionReadTable,
+      versionReadChain,
+      configUpdateTable,
+      configUpdateChain,
+      auditInsertTable,
+    } = createSuccessfulSdkConfigWriteMocks();
 
     const result = await service.updateAdminConfig({
       key: "hard_daily_limit",
       value: 20000,
     });
 
-    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
-      "admin-config-update",
+    expect(mockSupabase.functions.invoke).not.toHaveBeenCalled();
+    expect(versionReadTable.select).toHaveBeenCalledWith("version");
+    expect(versionReadChain.eq).toHaveBeenCalledWith("id", 1);
+    expect(configUpdateTable.update).toHaveBeenCalledWith(
       expect.objectContaining({
-        body: {
-          key: "hard_daily_limit",
-          value: 20000,
-        },
+        hard_daily_limit: 20000,
+        version: 4,
+        updated_by: "admin-1",
+      })
+    );
+    expect(configUpdateChain.eq).toHaveBeenCalledWith("id", 1);
+    expect(auditInsertTable.insert).toHaveBeenCalledWith(
+      expect.objectContaining({
+        actor_user_id: "admin-1",
+        action: "admin-config-sdk-rls-update",
+        target: "hard_daily_limit",
       })
     );
     expect(result).toEqual({
       data: {
         success: true,
-        action: "admin-config-update",
+        action: "admin-config-sdk-rls-update",
         updatedAt: "2026-01-05T00:00:00.000Z",
       },
       error: null,
     });
   });
 
+  it("validates unsupported config keys before any SDK calls", async () => {
+    const service = new AdminService();
+
+    const result = await service.updateAdminConfig({
+      key: "storage_tier_bucket",
+      value: "audio_cache",
+    });
+
+    expect(mockSupabase.auth.getUser).not.toHaveBeenCalled();
+    expect(mockSupabase.from).not.toHaveBeenCalled();
+    expect(result).toEqual({
+      data: null,
+      error: {
+        status: 400,
+        title: "Config validation failed",
+        detail: "key is not supported",
+        type: "urn:parsecast:problems:config-validation-failed",
+      },
+    });
+  });
+
   it("keeps invokeAdminConfigUpdate as a compatibility alias for updateAdminConfig", async () => {
     const service = new AdminService();
-    mockSupabase.functions.invoke.mockResolvedValue({
-      data: {
-        success: true,
-        action: "admin-config-update",
-        updatedAt: "2026-01-05T00:00:00.000Z",
-      },
-      error: null,
-    });
+    const updateSpy = jest
+      .spyOn(service, "updateAdminConfig")
+      .mockResolvedValue({
+        data: {
+          success: true,
+          action: "admin-config-sdk-rls-update",
+          updatedAt: "2026-01-05T00:00:00.000Z",
+        },
+        error: null,
+      });
 
     const result = await service.invokeAdminConfigUpdate({
       key: "cache_precedence_mode",
       value: "match_requested_voice",
     });
 
-    expect(mockSupabase.functions.invoke).toHaveBeenCalledWith(
-      "admin-config-update",
-      expect.objectContaining({
-        body: {
-          key: "cache_precedence_mode",
-          value: "match_requested_voice",
-        },
-      })
-    );
+    expect(updateSpy).toHaveBeenCalledWith({
+      key: "cache_precedence_mode",
+      value: "match_requested_voice",
+    });
     expect(result.error).toBeNull();
     expect(result.data?.success).toBe(true);
   });

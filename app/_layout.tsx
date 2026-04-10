@@ -54,49 +54,47 @@ function RootStack() {
 
   return (
     <View style={{ flex: 1 }}>
+      <Stack>
+        <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+        <Stack.Screen
+          name="player"
+          options={{
+            headerShown: false,
+            presentation: "modal",
+            animation: "slide_from_bottom",
+          }}
+        />
+        <Stack.Screen
+          name="(modals)/paywall"
+          options={{
+            headerShown: false,
+            presentation: "fullScreenModal",
+          }}
+        />
+        <Stack.Screen
+          name="(modals)/report-issue"
+          options={{
+            headerShown: false,
+            presentation: "modal",
+          }}
+        />
+        <Stack.Screen
+          name="privacy-policy"
+          options={{
+            title: "Privacy Policy",
+            presentation: "modal",
+          }}
+        />
+        <Stack.Screen
+          name="terms-and-conditions"
+          options={{
+            title: "Terms & Conditions",
+            presentation: "modal",
+          }}
+        />
+        <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
+      </Stack>
       <AppBanner topInset={insets.top} />
-      <View style={{ flex: 1 }}>
-        <Stack>
-          <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
-          <Stack.Screen
-            name="player"
-            options={{
-              headerShown: false,
-              presentation: "modal",
-              animation: "slide_from_bottom",
-            }}
-          />
-          <Stack.Screen
-            name="(modals)/paywall"
-            options={{
-              headerShown: false,
-              presentation: "fullScreenModal",
-            }}
-          />
-          <Stack.Screen
-            name="(modals)/report-issue"
-            options={{
-              headerShown: false,
-              presentation: "modal",
-            }}
-          />
-          <Stack.Screen
-            name="privacy-policy"
-            options={{
-              title: "Privacy Policy",
-              presentation: "modal",
-            }}
-          />
-          <Stack.Screen
-            name="terms-and-conditions"
-            options={{
-              title: "Terms & Conditions",
-              presentation: "modal",
-            }}
-          />
-          <Stack.Screen name="+not-found" options={{ title: "Not Found" }} />
-        </Stack>
-      </View>
     </View>
   );
 }

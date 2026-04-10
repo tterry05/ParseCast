@@ -5,8 +5,6 @@ export const CLIENT_CONFIG_KEYS = {
   hotStoriesEnabled: "hot_stories_enabled",
   accountTabEnabled: "account_tab_enabled",
   sessionDiagnosticsEnabled: "session_diagnostics_enabled",
-  requestedVoiceVariantGenerationEnabled: "requested_voice_variant_generation_enabled",
-  storageProbeEnabled: "storage_probe_enabled",
   defaultVoiceId: "default_voice_id",
   bannerMessage: "banner_message",
   bannerType: "banner_type",
@@ -18,8 +16,6 @@ export interface ClientConfigToggles {
   hotStoriesEnabled: boolean;
   accountTabEnabled: boolean;
   sessionDiagnosticsEnabled: boolean;
-  requestedVoiceVariantGenerationEnabled: boolean;
-  storageProbeEnabled: boolean;
   bannerMessage: string | null;
   bannerType: "info" | "warning" | "error" | null;
   readOnlyModeEnabled: boolean;
@@ -30,8 +26,6 @@ export const DEFAULT_CLIENT_CONFIG_TOGGLES: ClientConfigToggles = {
   hotStoriesEnabled: true,
   accountTabEnabled: true,
   sessionDiagnosticsEnabled: false,
-  requestedVoiceVariantGenerationEnabled: false,
-  storageProbeEnabled: false,
   bannerMessage: null,
   bannerType: null,
   readOnlyModeEnabled: false,
@@ -121,16 +115,6 @@ export function readClientConfigToggles(configMap: ReadonlyMap<string, unknown>)
       configMap,
       CLIENT_CONFIG_KEYS.sessionDiagnosticsEnabled,
       DEFAULT_CLIENT_CONFIG_TOGGLES.sessionDiagnosticsEnabled
-    ),
-    requestedVoiceVariantGenerationEnabled: readBooleanConfig(
-      configMap,
-      CLIENT_CONFIG_KEYS.requestedVoiceVariantGenerationEnabled,
-      DEFAULT_CLIENT_CONFIG_TOGGLES.requestedVoiceVariantGenerationEnabled
-    ),
-    storageProbeEnabled: readBooleanConfig(
-      configMap,
-      CLIENT_CONFIG_KEYS.storageProbeEnabled,
-      DEFAULT_CLIENT_CONFIG_TOGGLES.storageProbeEnabled
     ),
     bannerMessage: readStringConfig(
       configMap,

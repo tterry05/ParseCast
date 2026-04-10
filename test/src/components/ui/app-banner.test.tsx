@@ -1,9 +1,11 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 
 import { AppBanner } from "@/src/components/ui/AppBanner";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
+import { spacing } from "@/src/theme";
 
 jest.mock("@/src/store", () => ({
   useUserStore: jest.fn(),
@@ -11,8 +13,10 @@ jest.mock("@/src/store", () => ({
 
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 
-function mockBannerState(message: string | null, type: "info" | "warning" | "error" | null): void {
-  const state = {
+type BannerType = "info" | "warning" | "error" | null;
+
+function createMockState(message: string | null, type: BannerType): AppStore {
+  return {
     safetyToggles: {
       hotStoriesEnabled: true,
       accountTabEnabled: true,
@@ -23,25 +27,75 @@ function mockBannerState(message: string | null, type: "info" | "warning" | "err
       adsEnabled: true,
     },
   } as unknown as AppStore;
+}
 
-  mockUseUserStore.mockImplementation((selector) => selector(state));
+let currentState = createMockState(null, null);
+
+function setBannerState(message: string | null, type: BannerType): void {
+  currentState = createMockState(message, type);
 }
 
 describe("AppBanner", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    setBannerState(null, null);
+    mockUseUserStore.mockImplementation((selector) => selector(currentState));
   });
 
-  it("renders the configured banner message", () => {
-    mockBannerState("Maintenance tonight", "warning");
+  it("renders as a top overlay without affecting layout flow", () => {
+    setBannerState("Maintenance tonight", "warning");
 
     render(<AppBanner topInset={12} />);
 
     expect(screen.getByText("Maintenance tonight")).toBeTruthy();
+
+    const overlay = screen.getByTestId("app-banner-overlay");
+    const flattenedStyle = StyleSheet.flatten(overlay.props.style) as {
+      elevation?: number;
+      left?: number;
+      paddingTop?: number;
+      position?: string;
+      right?: number;
+      top?: number;
+      zIndex?: number;
+    };
+
+    expect(flattenedStyle.position).toBe("absolute");
+    expect(flattenedStyle.top).toBe(0);
+    expect(flattenedStyle.left).toBe(0);
+    expect(flattenedStyle.right).toBe(0);
+    expect(flattenedStyle.zIndex).toBe(60);
+    expect(flattenedStyle.elevation).toBe(60);
+    expect(flattenedStyle.paddingTop).toBe(12 + spacing.sm);
+  });
+
+  it("dismisses deterministically for the active banner payload", () => {
+    setBannerState("Maintenance tonight", "warning");
+    const view = render(<AppBanner topInset={12} />);
+
+    fireEvent.press(screen.getByTestId("app-banner-dismiss"));
+
+    expect(screen.queryByText("Maintenance tonight")).toBeNull();
+
+    view.rerender(<AppBanner topInset={12} />);
+    expect(screen.queryByText("Maintenance tonight")).toBeNull();
+  });
+
+  it("shows a new banner after dismissing the previous one", () => {
+    setBannerState("Maintenance tonight", "warning");
+    const view = render(<AppBanner topInset={12} />);
+
+    fireEvent.press(screen.getByTestId("app-banner-dismiss"));
+    expect(screen.queryByText("Maintenance tonight")).toBeNull();
+
+    setBannerState("Maintenance complete", "info");
+    view.rerender(<AppBanner topInset={12} />);
+
+    expect(screen.getByText("Maintenance complete")).toBeTruthy();
   });
 
   it("renders nothing when banner is disabled", () => {
-    mockBannerState(null, null);
+    setBannerState(null, null);
 
     const tree = render(<AppBanner topInset={12} />);
 

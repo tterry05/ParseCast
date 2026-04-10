@@ -146,6 +146,8 @@ export function useBootstrap(): BootstrapState {
           setLastSignOutReason("forced_reauth");
         } else if (!session.sessionRepair.success && session.sessionRepair.failureReason) {
           setLastSignOutReason("session_missing");
+        } else {
+          setLastSignOutReason(null);
         }
         setUserSession({
           userId: session.profile.id,
@@ -166,15 +168,7 @@ export function useBootstrap(): BootstrapState {
           const toggles = readClientConfigToggles(configMap);
           const voiceDefaults = readClientConfigVoiceDefaults(configMap);
 
-          setSafetyToggles({
-            hotStoriesEnabled: toggles.hotStoriesEnabled,
-            accountTabEnabled: toggles.accountTabEnabled,
-            sessionDiagnosticsEnabled: toggles.sessionDiagnosticsEnabled,
-            bannerMessage: toggles.bannerMessage,
-            bannerType: toggles.bannerType,
-            readOnlyModeEnabled: toggles.readOnlyModeEnabled,
-            adsEnabled: toggles.adsEnabled,
-          });
+          setSafetyToggles(toggles);
           setConfiguredDefaultVoice(voiceDefaults.defaultVoiceId, voiceDefaults.configuredDefaultVoiceIdRaw);
           setVoicePreference(voiceDefaults.defaultVoiceId);
 

@@ -23,6 +23,7 @@ interface RewardedGrantInsertRow {
   user_id: string;
   ad_impression_id: string;
   granted_at: string;
+  consumed: boolean;
 }
 
 interface GrantRewardedGenerationResponse {

@@ -158,10 +158,6 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     );
   }
 
-  if (desiredLike instanceof Response) {
-    return desiredLike;
-  }
-
   for (let attempt = 0; attempt < MAX_RETRIES; attempt += 1) {
     const { data: episodeRow, error: episodeReadError } = await authContext.serviceClient
       .from("episodes")

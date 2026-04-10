@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { Image, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View, type PlatformOSType } from "react-native";
 import { useRouter } from "expo-router";
 import { SymbolView } from "expo-symbols";
 
@@ -11,25 +11,37 @@ import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
 
 interface MiniPlayerProps {
-  bottomInset: number;
+  safeAreaBottomInset: number;
 }
 
 const MINI_PLAYER_PLAY_ICON_SIZE = 20;
-const MINI_PLAYER_TAB_BAR_OFFSET = Platform.select({
-  ios: 49,
-  default: 56,
-});
+const MINI_PLAYER_IOS_TAB_BAR_OFFSET = 49;
+const MINI_PLAYER_ANDROID_TAB_BAR_OFFSET = 56;
 
-export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
+export function getMiniPlayerBottomOffset(
+  safeAreaBottomInset: number,
+  platform: PlatformOSType = Platform.OS
+): number {
+  const normalizedSafeAreaBottomInset = Number.isFinite(safeAreaBottomInset) ? Math.max(0, safeAreaBottomInset) : 0;
+
+  if (platform === "ios") {
+    return MINI_PLAYER_IOS_TAB_BAR_OFFSET + normalizedSafeAreaBottomInset;
+  }
+
+  return MINI_PLAYER_ANDROID_TAB_BAR_OFFSET + normalizedSafeAreaBottomInset;
+}
+
+export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
   const palette = colors[theme];
   const keyboardVisible = useKeyboardVisible();
   const currentEpisode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
-  const { isPlaying, togglePlayback } = usePlayer();
+  const playbackStatus = useAudioStore((state) => state.status);
+  const { isPlaying, loading, togglePlayback } = usePlayer();
   const [iconUrl, setIconUrl] = useState<string | null>(null);
-  const overlayBottomOffset = (MINI_PLAYER_TAB_BAR_OFFSET ?? 49) + bottomInset;
+  const bottomOffset = getMiniPlayerBottomOffset(safeAreaBottomInset);
 
   useEffect(() => {
     let isMounted = true;
@@ -50,7 +62,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
           console.debug("[MiniPlayer] Updated artwork and position", {
             subreddit: currentEpisode.subreddit,
             hasCustomArtwork: Boolean(url),
-            overlayBottomOffset,
+            bottomOffset,
           });
         }
       }
@@ -61,7 +73,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
     return () => {
       isMounted = false;
     };
-  }, [currentEpisode, overlayBottomOffset]);
+  }, [bottomOffset, currentEpisode]);
 
   if (!currentEpisode || keyboardVisible) {
     return null;
@@ -69,6 +81,14 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
 
   const duration = progress.durationMillis > 0 ? progress.durationMillis : (currentEpisode.durationSeconds ?? 0) * 1000;
   const ratio = duration > 0 ? Math.min(1, progress.positionMillis / duration) : 0;
+  const isPlaybackLoading = loading || playbackStatus === "loading";
+  const playbackAccessibilityLabel = isPlaybackLoading
+    ? "Audio is loading"
+    : isPlaying
+      ? "Pause playback"
+      : playbackStatus === "error"
+        ? "Retry playback"
+        : "Play playback";
 
   return (
     <Pressable
@@ -78,7 +98,7 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
         {
           backgroundColor: palette.surfaceElevated,
           borderTopColor: palette.border,
-          bottom: overlayBottomOffset,
+          bottom: bottomOffset,
         },
       ]}
       onPress={() => router.push("/player")}
@@ -107,16 +127,20 @@ export function MiniPlayer({ bottomInset }: MiniPlayerProps) {
             void togglePlayback();
           }}
           accessibilityRole="button"
-          accessibilityLabel={isPlaying ? "Pause playback" : "Play playback"}
+          accessibilityLabel={playbackAccessibilityLabel}
           hitSlop={8}
         >
-          <SymbolView
-            testID="mini-player-play-icon"
-            name={isPlaying ? "pause.fill" : "play.fill"}
-            size={MINI_PLAYER_PLAY_ICON_SIZE}
-            tintColor={palette.textPrimary}
-            style={!isPlaying ? styles.playIconOffset : undefined}
-          />
+          {isPlaybackLoading ? (
+            <ActivityIndicator testID="mini-player-play-loading" size="small" color={palette.textPrimary} />
+          ) : (
+            <SymbolView
+              testID="mini-player-play-icon"
+              name={isPlaying ? "pause.fill" : "play.fill"}
+              size={MINI_PLAYER_PLAY_ICON_SIZE}
+              tintColor={palette.textPrimary}
+              style={!isPlaying ? styles.playIconOffset : undefined}
+            />
+          )}
         </Pressable>
       </View>
     </Pressable>

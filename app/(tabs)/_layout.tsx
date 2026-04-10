@@ -1,4 +1,4 @@
-import { View } from "react-native";
+import { StyleSheet, View } from "react-native";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,10 +16,9 @@ export default function TabLayout() {
   const keyboardVisible = useKeyboardVisible();
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
-
   return (
-    <View style={{ flex: 1 }}>
-      <View style={{ flex: 1 }}>
+    <View style={styles.container}>
+      <View style={styles.content}>
         <NativeTabs
           backgroundColor={palette.tabBarBackground}
           iconColor={{
@@ -67,7 +66,18 @@ export default function TabLayout() {
           </NativeTabs.Trigger>
         </NativeTabs>
       </View>
-      <MiniPlayer bottomInset={insets.bottom} />
+      <MiniPlayer safeAreaBottomInset={insets.bottom} />
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+    overflow: "visible",
+  },
+  content: {
+    flex: 1,
+    overflow: "visible",
+  },
+});

@@ -809,18 +809,25 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     );
   }
 
-  const requiredCredits = parseRequiredCredits(payload.required_credits ?? payload.requiredCredits);
-  if (!requiredCredits) {
+  const requestedRequiredCredits = parseRequiredCredits(payload.required_credits ?? payload.requiredCredits);
+  if (!requestedRequiredCredits) {
     return problem(
       {
         type: "urn:parsecast:problems:invalid-request",
         title: "Invalid request",
         status: 400,
-        detail: "required_credits must be 1 (narration) or 2 (podcast).",
+        detail: "required_credits must be 1 or 2.",
         instance: `urn:parsecast:req:${requestId}`,
       },
       request
     );
+  }
+  const requiredCredits: 1 | 2 = requestedRequiredCredits === 2 ? 1 : requestedRequiredCredits;
+  if (requestedRequiredCredits !== requiredCredits) {
+    logger.info("entitlement-required-credits-normalized", {
+      requestedRequiredCredits,
+      normalizedRequiredCredits: requiredCredits,
+    });
   }
 
   const resolvedRequestId = parseRequestId(payload.request_id ?? payload.requestId) ?? requestId;

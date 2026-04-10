@@ -1,7 +1,12 @@
 import {
+  ADMIN_TABLE_POLICY_SURFACES,
+  ADMIN_WRITE_EDGE_EXCEPTIONS,
+  DEPRECATED_ADMIN_WRITE_EDGE_FUNCTIONS,
   createConfigMap,
   deriveFreeVoiceList,
   formatVoiceList,
+  getAdminControlInputId,
+  listAdminPolicyAlignmentIssues,
   normalizeBannerType,
   normalizeCachePrecedenceMode,
   parseAdminDashboardSnapshot,
@@ -123,6 +128,26 @@ describe("parsecastweb admin dashboard helpers", () => {
     expect(normalizeBannerType("invalid", "error")).toBe("error");
     expect(normalizeCachePrecedenceMode("match_requested_voice")).toBe("match_requested_voice");
     expect(normalizeCachePrecedenceMode("unexpected")).toBe("return_cached_any_voice");
+  });
+
+  it("keeps admin table policy surfaces aligned with active edge exceptions", () => {
+    expect(listAdminPolicyAlignmentIssues()).toEqual([]);
+
+    const exceptionNames = new Set<string>(
+      ADMIN_WRITE_EDGE_EXCEPTIONS.map((exception) => exception.functionName)
+    );
+    for (const deprecatedEdgeName of DEPRECATED_ADMIN_WRITE_EDGE_FUNCTIONS) {
+      expect(exceptionNames.has(deprecatedEdgeName)).toBe(false);
+    }
+
+    const lockdownSurface = ADMIN_TABLE_POLICY_SURFACES.find(
+      (surface) => surface.tableName === "admin_lockdown"
+    );
+    expect(lockdownSurface?.edgeExceptions).toEqual(["admin-kill-switch-toggle"]);
+  });
+
+  it("builds stable admin input identifiers from control keys", () => {
+    expect(getAdminControlInputId("ads_enabled")).toBe("admin-control-ads_enabled");
   });
 });
 

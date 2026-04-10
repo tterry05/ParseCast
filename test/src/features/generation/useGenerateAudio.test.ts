@@ -51,6 +51,7 @@ function renderGenerateHook() {
   const hookModule = require("@/src/features/generation/hooks/useGenerateAudio") as {
     useGenerateAudio: () => {
       generate: (request: GenerateAudioRequest) => Promise<{ outcome: string }>;
+      statusMessage: string;
     };
   };
   return renderHook(() => hookModule.useGenerateAudio());
@@ -120,6 +121,22 @@ describe("useGenerateAudio", () => {
           generationPromptVersion: "v2",
           createdAt: "2026-04-01T00:00:00.000Z",
         },
+        detail: "Cached episode reused for this voice. Credit refunded. Episode saved to your library.",
+        cacheHit: {
+          detail: "Cached episode reused for this voice. Credit refunded. Episode saved to your library.",
+          refund: {
+            attempted: true,
+            refunded: true,
+            reason: "refunded",
+            message: "Credit refunded.",
+          },
+          libraryAdd: {
+            attempted: true,
+            addedToLibrary: true,
+            reason: "saved",
+            message: "Episode saved to your library.",
+          },
+        },
       },
       error: null,
     });
@@ -133,6 +150,7 @@ describe("useGenerateAudio", () => {
     expect(response.outcome).toBe("cache_reused");
     expect(setStatus).toHaveBeenCalledWith("idle");
     expect(setAudioError).toHaveBeenCalledWith(null);
+    expect(result.current.statusMessage).toBe("Cached episode reused for this voice. Credit refunded. Episode saved to your library.");
   });
 
   it("returns voice-variant confirmation outcome without failing the request", async () => {

@@ -14,6 +14,7 @@ jest.mock("expo-router", () => ({
     push: jest.fn(),
   },
   useFocusEffect: (callback: () => void | (() => void)) => callback(),
+  useLocalSearchParams: () => ({}),
 }));
 
 jest.mock("react-native-safe-area-context", () => ({

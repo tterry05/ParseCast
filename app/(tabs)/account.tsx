@@ -1,8 +1,9 @@
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useMemo, useReducer, useState } from "react";
+import React, { useCallback, useMemo, useReducer } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
+  Linking,
   Platform,
   Pressable,
   ScrollView,
@@ -14,13 +15,17 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
-import { ProfileService } from "@/src/services";
+import { ProfileService, resolvePremiumAccountSummary } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
+import type { EntitlementStatus, Entitlements, PremiumAccountSummary, UserProfile } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const profileService = new ProfileService();
 const logger = createClientLogger("account-auth");
+const ACCOUNT_PAYWALL_ROUTE = "/(modals)/paywall";
+const APPLE_SUBSCRIPTION_MANAGE_URL = "https://apps.apple.com/account/subscriptions";
+const GOOGLE_SUBSCRIPTION_MANAGE_URL = "https://play.google.com/store/account/subscriptions";
 
 type AuthMode = "signin" | "signup";
 type AuthStep = "credentials" | "verify-email";
@@ -117,6 +122,50 @@ function isEmailNotConfirmedError(error: unknown): boolean {
   return error instanceof Error && error.message.toLowerCase().includes("email not confirmed");
 }
 
+function formatIsoDate(value: unknown): string | null {
+  if (typeof value !== "string") {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  return parsed.toLocaleDateString();
+}
+
+function toNonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return 0;
+  }
+
+  return Math.max(Math.round(value), 0);
+}
+
+type AccountProfile = UserProfile & { email?: string | null };
+
+function resolveFallbackEntitlementStatus(
+  profile: AccountProfile,
+  status: EntitlementStatus | null | undefined
+): EntitlementStatus {
+  if (status === "active" || status === "inactive") {
+    return status;
+  }
+
+  const hasPremiumSignal =
+    profile.isPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner";
+  if (hasPremiumSignal) {
+    return "active";
+  }
+
+  return status ?? "inactive";
+}
+
+function resolveSubscriptionManageUrl(): string {
+  return Platform.OS === "ios" ? APPLE_SUBSCRIPTION_MANAGE_URL : GOOGLE_SUBSCRIPTION_MANAGE_URL;
+}
+
 export default function AccountScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -125,9 +174,12 @@ export default function AccountScreen() {
   const styles = useMemo(() => createStyles(palette), [palette]);
 
   const profile = useUserStore((state) => state.profile);
+  const userId = useUserStore((state) => state.userId);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const monetizationState = useUserStore((state) => state.monetization);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const setUserSession = useUserStore((state) => state.setUserSession);
+  const setProfile = useUserStore((state) => state.setProfile);
   const resetAudioState = useAudioStore((state) => state.resetAudioState);
 
   const [state, dispatch] = useReducer(authReducer, {
@@ -201,6 +253,34 @@ export default function AccountScreen() {
         void hydratePendingVerification();
       }
     }, [isAnonymous, hydratePendingVerification])
+  );
+
+  useFocusEffect(
+    useCallback(() => {
+      if (isAnonymous || !userId) {
+        return;
+      }
+
+      let active = true;
+      const refreshProfile = async () => {
+        try {
+          const refreshedProfile = await profileService.refreshProfile(userId);
+          if (active) {
+            setProfile(refreshedProfile);
+          }
+        } catch (error) {
+          logger.warn("account.profile.refresh.failed", {
+            reason: error instanceof Error ? error.message : "unknown",
+          });
+        }
+      };
+
+      void refreshProfile();
+
+      return () => {
+        active = false;
+      };
+    }, [isAnonymous, setProfile, userId])
   );
 
   const executeAuth = useCallback(
@@ -344,10 +424,63 @@ export default function AccountScreen() {
     ]);
   }, [resetAudioState, setUserSession]);
 
+  const premiumSummary = useMemo<PremiumAccountSummary | null>(() => {
+    if (!profile) {
+      return null;
+    }
+
+    const accountProfile = profile as AccountProfile;
+    const entitlements = monetizationState?.entitlements;
+    const entitlementStatus = resolveFallbackEntitlementStatus(accountProfile, entitlements?.proAccess);
+    const generationAccess: Entitlements["generationAccess"] = entitlements?.generationAccess ?? "unknown";
+
+    return resolvePremiumAccountSummary({
+      planTier: accountProfile.planTier,
+      isPremium: Boolean(accountProfile.isPremium),
+      premiumExpiresAt: accountProfile.premiumExpiresAt,
+      entitlementStatus,
+      generationAccess,
+      trialGenerationsRemaining: entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining,
+      subscriptionCredits: entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits,
+      creditBalance: entitlements?.creditBalance ?? accountProfile.creditBalance,
+      rewardedGrantCount: entitlements?.rewardedGrantCount ?? accountProfile.rewardedGrantCount,
+    });
+  }, [monetizationState, profile]);
+
+  const handleOpenPremiumPlans = useCallback(() => {
+    router.push(ACCOUNT_PAYWALL_ROUTE);
+  }, []);
+
+  const handleManageSubscription = useCallback(async () => {
+    const targetUrl = resolveSubscriptionManageUrl();
+    const fallbackMessage = "Open your App Store or Play Store subscriptions page to manage billing.";
+
+    try {
+      const supported = await Linking.canOpenURL(targetUrl);
+      if (!supported) {
+        Alert.alert("Subscription management unavailable", fallbackMessage);
+        return;
+      }
+
+      await Linking.openURL(targetUrl);
+    } catch {
+      Alert.alert("Subscription management unavailable", fallbackMessage);
+    }
+  }, []);
+
   if (!isAnonymous && profile) {
     return (
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
-        <UserProfileSection profile={profile} ui={ui} styles={styles} />
+        <UserProfileSection
+          profile={profile as AccountProfile}
+          premiumSummary={premiumSummary}
+          onOpenPremiumPlans={handleOpenPremiumPlans}
+          onManageSubscription={handleManageSubscription}
+          loading={state.loading}
+          ui={ui}
+          styles={styles}
+          palette={palette}
+        />
         {state.message && (
           <View style={[ui.card, { borderColor: palette.success }]}>
             <Text style={[ui.bodyText, { color: palette.success }]}>{state.message}</Text>
@@ -419,18 +552,135 @@ export default function AccountScreen() {
   );
 }
 
-function UserProfileSection({ profile, ui, styles }: { profile: any; ui: any; styles: any }) {
+interface UserProfileSectionProps {
+  profile: AccountProfile;
+  premiumSummary: PremiumAccountSummary | null;
+  onOpenPremiumPlans: () => void;
+  onManageSubscription: () => Promise<void>;
+  loading: boolean;
+  ui: ReturnType<typeof createAppUiStyles>;
+  styles: ReturnType<typeof createStyles>;
+  palette: AppPalette;
+}
+
+function resolveStatusBadgeStyle(
+  status: PremiumAccountSummary["status"],
+  palette: AppPalette
+): { backgroundColor: string; textColor: string } {
+  if (status === "premium") {
+    return {
+      backgroundColor: palette.accent,
+      textColor: "#000000",
+    };
+  }
+
+  if (status === "free") {
+    return {
+      backgroundColor: palette.border,
+      textColor: palette.textPrimary,
+    };
+  }
+
+  if (status === "pending") {
+    return {
+      backgroundColor: palette.warning,
+      textColor: "#000000",
+    };
+  }
+
+  return {
+    backgroundColor: palette.surfaceElevated,
+    textColor: palette.textPrimary,
+  };
+}
+
+function UserProfileSection({
+  profile,
+  premiumSummary,
+  onOpenPremiumPlans,
+  onManageSubscription,
+  loading,
+  ui,
+  styles,
+  palette,
+}: UserProfileSectionProps) {
+  const memberSince = formatIsoDate(profile.createdAt);
+  const summary =
+    premiumSummary ??
+    resolvePremiumAccountSummary({
+      planTier: profile.planTier,
+      isPremium: profile.isPremium,
+      premiumExpiresAt: profile.premiumExpiresAt,
+      entitlementStatus: profile.isPremium ? "active" : "unknown",
+      generationAccess: "unknown",
+      trialGenerationsRemaining: profile.trialGenerationsRemaining,
+      subscriptionCredits: profile.subscriptionCredits,
+      creditBalance: profile.creditBalance,
+      rewardedGrantCount: profile.rewardedGrantCount,
+    });
+  const badgeStyle = resolveStatusBadgeStyle(summary.status, palette);
+  const subscriptionCredits = toNonNegativeInt(profile.subscriptionCredits);
+  const creditBalance = toNonNegativeInt(profile.creditBalance);
+  const trialGenerationsRemaining = toNonNegativeInt(profile.trialGenerationsRemaining);
+  const contactLabel =
+    typeof profile.email === "string" && profile.email.trim().length > 0
+      ? profile.email
+      : `User ${profile.id}`;
+  const primaryActionHandler =
+    summary.primaryAction === "manage"
+      ? () => {
+          void onManageSubscription();
+        }
+      : onOpenPremiumPlans;
+
   return (
     <View style={ui.card}>
       <Text style={ui.sectionTitle}>Profile</Text>
       <View style={styles.profileRow}>
         <View style={styles.profileInfo}>
-          <Text style={ui.bodyText}>{profile.email}</Text>
-          <Text style={ui.bodyText}>Member since {new Date(profile.createdAt).toLocaleDateString()}</Text>
+          <Text style={ui.bodyText}>{contactLabel}</Text>
+          <Text style={ui.bodyText}>{memberSince ? `Member since ${memberSince}` : "Member profile active"}</Text>
         </View>
-        <View style={[styles.tierBadge, { backgroundColor: profile.planTier === "pro" ? colors.dark.accent : colors.dark.border }]}>
-          <Text style={styles.tierText}>{profile.planTier.toUpperCase()}</Text>
+        <View style={[styles.tierBadge, { backgroundColor: badgeStyle.backgroundColor }]}>
+          <Text style={[styles.tierText, { color: badgeStyle.textColor }]}>{summary.status.toUpperCase()}</Text>
         </View>
+      </View>
+      <View style={styles.membershipCard}>
+        <View style={styles.membershipStatusRow}>
+          <Text style={[ui.bodyText, styles.membershipTitle]}>{summary.statusLabel}</Text>
+        </View>
+        <Text style={ui.bodyText}>{summary.statusDetail}</Text>
+        <Text style={[ui.bodyText, styles.membershipEntitlementDetail]}>{summary.entitlementDetail}</Text>
+        <View style={styles.membershipMetricRow}>
+          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
+          <Text style={styles.membershipMetricValue}>{subscriptionCredits}</Text>
+        </View>
+        <View style={styles.membershipMetricRow}>
+          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Purchased credits</Text>
+          <Text style={styles.membershipMetricValue}>{creditBalance}</Text>
+        </View>
+        <View style={styles.membershipMetricRow}>
+          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Trial generations left</Text>
+          <Text style={styles.membershipMetricValue}>{trialGenerationsRemaining}</Text>
+        </View>
+        <Pressable
+          style={[ui.primaryButton, styles.membershipPrimaryAction, loading && { opacity: 0.7 }]}
+          onPress={primaryActionHandler}
+          disabled={loading}
+        >
+          <Text style={ui.primaryButtonText}>{summary.primaryActionLabel}</Text>
+        </Pressable>
+        {summary.showManageAction ? (
+          <Pressable
+            style={[ui.secondaryButton, styles.membershipSecondaryAction, loading && { opacity: 0.7 }]}
+            onPress={() => {
+              void onManageSubscription();
+            }}
+            disabled={loading}
+          >
+            <Text style={ui.secondaryButtonText}>Manage Subscription</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );
@@ -529,5 +779,46 @@ const createStyles = (palette: AppPalette) => StyleSheet.create({
     color: "#000000",
     fontSize: 12,
     fontWeight: "800",
+  },
+  membershipCard: {
+    borderTopWidth: 1,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+  },
+  membershipTitle: {
+    color: palette.textPrimary,
+    fontWeight: "700",
+  },
+  membershipStatusRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: spacing.xs,
+  },
+  membershipEntitlementDetail: {
+    marginBottom: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  membershipMetricRow: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginTop: spacing.xs,
+  },
+  membershipMetricLabel: {
+    color: palette.textSecondary,
+    flex: 1,
+    marginRight: spacing.sm,
+  },
+  membershipMetricValue: {
+    color: palette.textPrimary,
+    fontSize: 15,
+    fontWeight: "700",
+  },
+  membershipPrimaryAction: {
+    marginTop: spacing.lg,
+  },
+  membershipSecondaryAction: {
+    marginTop: spacing.sm,
   },
 });

@@ -36,15 +36,70 @@ jest.mock("@/src/services", () => ({
     signInWithEmail: jest.fn(),
     signOut: jest.fn(),
     bootstrapSession: jest.fn(),
+    refreshProfile: jest.fn(),
   })),
+  resolvePremiumAccountSummary: jest.fn(
+    (input: { entitlementStatus: string; planTier: string; isPremium: boolean; generationAccess: string }) => {
+      const hasPremiumSignal = input.planTier === "pro" || input.isPremium;
+
+      if (input.entitlementStatus === "active") {
+        return {
+          status: "premium",
+          statusLabel: "Premium active",
+          statusDetail: "Your subscription is currently active.",
+          entitlementDetail: "Generation access is unlocked by your premium entitlement.",
+          primaryAction: "manage",
+          primaryActionLabel: "Manage Subscription",
+          showManageAction: false,
+        };
+      }
+
+      if (input.entitlementStatus === "inactive" && !hasPremiumSignal) {
+        return {
+          status: "free",
+          statusLabel: "Free plan",
+          statusDetail: "Upgrade to Premium for ad-free playback, downloads, and premium voices.",
+          entitlementDetail: "Generation is blocked because no trial or credits remain.",
+          primaryAction: "purchase",
+          primaryActionLabel: "Upgrade to Premium",
+          showManageAction: false,
+        };
+      }
+
+      if (hasPremiumSignal) {
+        return {
+          status: "pending",
+          statusLabel: "Premium status pending",
+          statusDetail: "We detected premium plan signals, but entitlement confirmation is still syncing.",
+          entitlementDetail: "Generation entitlement status is syncing.",
+          primaryAction: "manage",
+          primaryActionLabel: "Manage Subscription",
+          showManageAction: false,
+        };
+      }
+
+      return {
+        status: "unknown",
+        statusLabel: "Plan status unavailable",
+        statusDetail: "We couldn't verify premium entitlement yet. You can view plans or manage an existing subscription.",
+        entitlementDetail: input.generationAccess === "unknown" ? "Generation entitlement status is syncing." : "",
+        primaryAction: "purchase",
+        primaryActionLabel: "View Premium Plans",
+        showManageAction: true,
+      };
+    }
+  ),
 }));
 
 type AccountUserState = Pick<
   AppStore,
   | "profile"
+  | "userId"
   | "isAnonymous"
+  | "monetization"
   | "safetyToggles"
   | "setUserSession"
+  | "setProfile"
   | "setAuthGuidance"
   | "setLastSignOutReason"
   | "recordAuthFunnelEvent"
@@ -54,9 +109,73 @@ type AccountAudioState = Pick<AppStore, "resetAudioState">;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 
+const baseMonetizationState: AppStore["monetization"] = {
+  planTier: "free",
+  entitlements: {
+    proAccess: "inactive",
+    generationAccess: "unknown",
+    trialGenerationsRemaining: 2,
+    subscriptionCredits: 0,
+    creditBalance: 0,
+    rewardedGrantCount: 0,
+    isPremium: false,
+    premiumExpiresAt: null,
+  },
+  adPolicy: {
+    enabled: true,
+    showInterstitialOnGeneration: true,
+    interstitialFrequency: 3,
+    interstitialCounter: 0,
+    prerollEnabled: false,
+    prerollFrequency: 1,
+    prerollCounter: 0,
+    prerollCooldownSeconds: 120,
+    prerollDailyCap: 8,
+    prerollDailyCount: 0,
+    prerollLastServedAt: null,
+    prerollLastDayKey: "",
+    prerollTimeoutMs: 2500,
+  },
+};
+
+const baseProfile: NonNullable<AppStore["profile"]> = {
+  id: "user-1",
+  role: "user",
+  planTier: "free",
+  dailyCount: 0,
+  dailyLimit: 0,
+  dailyCharsUsed: 0,
+  dailyCharLimit: 0,
+  adRewardChars: 0,
+  adRewardCounter: 0,
+  lastResetAt: null,
+  createdAt: "2024-01-01T00:00:00.000Z",
+  updatedAt: "2024-01-01T00:00:00.000Z",
+  quota: {
+    charsUsedToday: 0,
+    baseCharLimit: 0,
+    adRewardChars: 0,
+    totalBudgetChars: 0,
+    remainingChars: 0,
+    resetAt: null,
+  },
+  trialGenerationsRemaining: 2,
+  subscriptionCredits: 0,
+  creditBalance: 0,
+  isPremium: false,
+  premiumExpiresAt: null,
+  rewardedGrantCount: 0,
+  libraryItemCount: 0,
+  preferredVoice: null,
+  preferredPlaybackSpeed: 1,
+  preferredAudioQuality: "standard",
+};
+
 const baseUserState: AccountUserState = {
   profile: null,
+  userId: null,
   isAnonymous: true,
+  monetization: baseMonetizationState,
   safetyToggles: {
     hotStoriesEnabled: true,
     accountTabEnabled: true,
@@ -67,6 +186,7 @@ const baseUserState: AccountUserState = {
     adsEnabled: true,
   },
   setUserSession: jest.fn(),
+  setProfile: jest.fn(),
   setAuthGuidance: jest.fn(),
   setLastSignOutReason: jest.fn(),
   recordAuthFunnelEvent: jest.fn(),
@@ -75,6 +195,33 @@ const baseUserState: AccountUserState = {
 const baseAudioState: AccountAudioState = {
   resetAudioState: jest.fn(),
 };
+
+function createMonetizationState(
+  overrides?: Partial<AppStore["monetization"]> & {
+    entitlements?: Partial<AppStore["monetization"]["entitlements"]>;
+    adPolicy?: Partial<AppStore["monetization"]["adPolicy"]>;
+  }
+): AppStore["monetization"] {
+  return {
+    ...baseMonetizationState,
+    ...overrides,
+    entitlements: {
+      ...baseMonetizationState.entitlements,
+      ...overrides?.entitlements,
+    },
+    adPolicy: {
+      ...baseMonetizationState.adPolicy,
+      ...overrides?.adPolicy,
+    },
+  };
+}
+
+function createProfile(overrides?: Partial<NonNullable<AppStore["profile"]>>): NonNullable<AppStore["profile"]> {
+  return {
+    ...baseProfile,
+    ...overrides,
+  };
+}
 
 function mockStores(overrides?: {
   user?: Partial<AccountUserState>;
@@ -97,7 +244,7 @@ function mockStores(overrides?: {
   );
 }
 
-describe("Account screen settings shortcut removal", () => {
+describe("Account screen premium status and settings shortcut removal", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStores();
@@ -110,16 +257,165 @@ describe("Account screen settings shortcut removal", () => {
     expect(screen.queryByText("Open Settings")).toBeNull();
   });
 
-  it("does not render settings shortcut controls for signed-in users", () => {
+  it("shows free plan status with a premium purchase action for free users", () => {
     mockStores({
       user: {
         isAnonymous: false,
+        profile: createProfile({
+          planTier: "free",
+          isPremium: false,
+          trialGenerationsRemaining: 1,
+        }),
+        monetization: createMonetizationState({
+          planTier: "free",
+          entitlements: {
+            proAccess: "inactive",
+            generationAccess: "blocked",
+            trialGenerationsRemaining: 1,
+            subscriptionCredits: 0,
+            creditBalance: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: null,
+          },
+        }),
       },
     });
 
     render(<AccountScreen />);
 
+    expect(screen.getByText("Free plan")).toBeTruthy();
+    expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
+    expect(screen.queryByText("Manage Subscription")).toBeNull();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
+  });
+
+  it("shows premium status with manage subscription action for active premium users", () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: true,
+          premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+          subscriptionCredits: 25,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "active",
+            generationAccess: "allowed",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 25,
+            creditBalance: 0,
+            rewardedGrantCount: 0,
+            isPremium: true,
+            premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Premium active")).toBeTruthy();
+    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.queryByText("Upgrade to Premium")).toBeNull();
+  });
+
+  it("treats owner/admin accounts as active premium when entitlement payload is missing", () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          role: "admin",
+          planTier: "free",
+          isPremium: false,
+        }),
+        monetization: createMonetizationState({
+          planTier: "free",
+          entitlements: {
+            proAccess: "unknown",
+            generationAccess: "unknown",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 0,
+            creditBalance: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: null,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Premium active")).toBeTruthy();
+    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.queryByText("Upgrade to Premium")).toBeNull();
+  });
+
+  it("treats owner role as active premium when entitlement payload is missing", () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          role: "owner",
+          planTier: "free",
+          isPremium: false,
+        }),
+        monetization: createMonetizationState({
+          planTier: "free",
+          entitlements: {
+            proAccess: "unknown",
+            generationAccess: "unknown",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 0,
+            creditBalance: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: null,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Premium active")).toBeTruthy();
+    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.queryByText("Upgrade to Premium")).toBeNull();
+  });
+
+  it("shows unknown status messaging with safe purchase and manage options", () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "free",
+          isPremium: false,
+        }),
+        monetization: createMonetizationState({
+          planTier: "free",
+          entitlements: {
+            proAccess: "unknown",
+            generationAccess: "unknown",
+            subscriptionCredits: 0,
+            creditBalance: 0,
+            trialGenerationsRemaining: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: null,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Plan status unavailable")).toBeTruthy();
+    expect(screen.getByText("View Premium Plans")).toBeTruthy();
+    expect(screen.getByText("Manage Subscription")).toBeTruthy();
   });
 });

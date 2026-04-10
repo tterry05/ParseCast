@@ -11,6 +11,8 @@ describe("client config toggles", () => {
       [CLIENT_CONFIG_KEYS.hotStoriesEnabled, false],
       [CLIENT_CONFIG_KEYS.accountTabEnabled, true],
       [CLIENT_CONFIG_KEYS.sessionDiagnosticsEnabled, "yes"],
+      ["requested_voice_variant_generation_enabled", true],
+      ["storage_probe_enabled", true],
       [CLIENT_CONFIG_KEYS.readOnlyModeEnabled, true],
       [CLIENT_CONFIG_KEYS.bannerMessage, "  Maintenance underway  "],
       [CLIENT_CONFIG_KEYS.bannerType, "WARNING"],
@@ -25,6 +27,13 @@ describe("client config toggles", () => {
     expect(toggles.bannerMessage).toBe("Maintenance underway");
     expect(toggles.bannerType).toBe("warning");
     expect(toggles.adsEnabled).toBe(DEFAULT_CLIENT_CONFIG_TOGGLES.adsEnabled);
+    expect(toggles).not.toHaveProperty("requestedVoiceVariantGenerationEnabled");
+    expect(toggles).not.toHaveProperty("storageProbeEnabled");
+  });
+
+  it("does not expose removed server-only keys in client config helpers", () => {
+    expect(CLIENT_CONFIG_KEYS).not.toHaveProperty("requestedVoiceVariantGenerationEnabled");
+    expect(CLIENT_CONFIG_KEYS).not.toHaveProperty("storageProbeEnabled");
   });
 });
 

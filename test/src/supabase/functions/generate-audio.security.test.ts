@@ -21,6 +21,14 @@ function readGenerationEngineSource(): string {
   return fs.readFileSync(modulePath, "utf8");
 }
 
+function readLc16RlsMigrationSource(): string {
+  const migrationPath = path.resolve(
+    __dirname,
+    "../../../../supabase/migrations/20260411110000_lc16_harden_rls_policies_across_tables.sql"
+  );
+  return fs.readFileSync(migrationPath, "utf8");
+}
+
 describe("supabase/functions/generate-audio Gemini safeguards", () => {
   it("uses x-goog-api-key header and never places key in Gemini query strings", () => {
     const handlerSource = readGenerateAudioHandlerSource();
@@ -127,6 +135,30 @@ describe("supabase/functions/generate-audio Gemini safeguards", () => {
     expect(source).toContain('function resolveRequiredCredits(_generationMode: "narration" | "podcast"): 1 | 2 {');
     expect(source).toContain("  return 1;");
     expect(source).toContain("Premium access is required for this generation request.");
+  });
+
+  it("reads quota snapshots via RPC so missing counter rows do not silently force zero quotas", () => {
+    const source = readGenerateAudioHandlerSource();
+
+    expect(source).toContain("rpc<UsageQuotaCounterRow>(");
+    expect(source).toContain('"get_anonymous_generation_char_quota"');
+    expect(source).toContain('"get_generation_char_quota"');
+    expect(source).toContain("Anonymous quota RPC returned no data.");
+    expect(source).toContain("User quota RPC returned no data.");
+  });
+
+  it("locks service-managed quota and telemetry tables to service_role-only RLS policies", () => {
+    const source = readLc16RlsMigrationSource();
+
+    expect(source).toContain('create policy "anonymous_usage_counters_service_role_only"');
+    expect(source).toContain('create policy "anonymous_generation_events_service_role_only"');
+    expect(source).toContain('create policy "anonymous_character_usage_ledger_service_role_only"');
+    expect(source).toContain('create policy "generation_character_usage_ledger_service_role_only"');
+    expect(source).toContain('create policy "ad_reward_events_service_role_only"');
+    expect(source).toContain('create policy "playback_ad_events_service_role_only"');
+    expect(source).toContain('create policy "device_trials_service_role_only"');
+    expect(source).toContain("revoke all on table public.anonymous_usage_counters from anon, authenticated;");
+    expect(source).toContain("revoke all on table public.playback_ad_events from anon, authenticated;");
   });
 
   it("keeps index.ts as a thin runtime wrapper", () => {

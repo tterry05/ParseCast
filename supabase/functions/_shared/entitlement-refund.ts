@@ -4,9 +4,21 @@ import type { RequestLogger } from "./log.ts";
 export type EntitlementSource = "subscription_credit" | "trial" | "credit" | "rewarded_ad";
 export type EntitlementRefundReason = "refunded" | "already_refunded" | "missing_ledger";
 
-interface EntitlementRefundResult {
+export interface EntitlementRefundResult {
   refunded: boolean;
   reason: EntitlementRefundReason;
+}
+
+export function describeEntitlementRefundResult(result: EntitlementRefundResult): string {
+  if (result.refunded) {
+    return "Credit refunded.";
+  }
+
+  if (result.reason === "already_refunded") {
+    return "Credit was already refunded.";
+  }
+
+  return "No additional credit was consumed.";
 }
 
 interface UsageLedgerStateRow {

@@ -27,7 +27,11 @@ import {
   type GeminiSpeakerVoiceConfig,
   type GeminiTranscriptSafetyAssessment,
 } from "../_shared/gemini.ts";
-import { refundConsumedEntitlement } from "../_shared/entitlement-refund.ts";
+import {
+  describeEntitlementRefundResult,
+  refundConsumedEntitlement,
+  type EntitlementRefundReason,
+} from "../_shared/entitlement-refund.ts";
 import { handleCors, json, problem } from "../_shared/http.ts";
 import { normalizeRedditUrl } from "../_shared/reddit-url.ts";
 import { looksLikeRedditShareToken, resolveRedditShareUrlToCanonicalPostUrl } from "../_shared/reddit-share.ts";
@@ -79,12 +83,42 @@ interface GenerationJobCachedEpisodeMetadata {
   createdAt: string;
 }
 
+type CacheHitRefundReason =
+  | EntitlementRefundReason
+  | "entitlement_denied"
+  | "entitlement_source_invalid"
+  | "entitlement_check_failed"
+  | "refund_failed";
+type CacheHitLibraryAddReason = "saved" | "anonymous" | "save_failed";
+
+interface CacheHitRefundResolution {
+  attempted: boolean;
+  refunded: boolean;
+  reason: CacheHitRefundReason;
+  message: string;
+}
+
+interface CacheHitLibraryAddResolution {
+  attempted: boolean;
+  addedToLibrary: boolean;
+  reason: CacheHitLibraryAddReason;
+  message: string;
+}
+
+interface CacheHitResolutionMetadata {
+  detail: string;
+  refund: CacheHitRefundResolution;
+  libraryAdd: CacheHitLibraryAddResolution;
+}
+
 interface GenerationJobCacheReusedResponse {
   requestId: string;
   accepted: false;
   outcome: "cache_reused";
   resolvedReddit: GenerationJobResolvedRedditIdentity;
   episode: GenerationJobCachedEpisodeMetadata;
+  detail: string;
+  cacheHit: CacheHitResolutionMetadata;
 }
 
 interface GenerationJobVoiceVariantConfirmationRequiredResponse {
@@ -187,9 +221,14 @@ interface RedditGenerationPayload extends GeminiRedditPayload {
 }
 
 interface UsageQuotaCounterRow {
+  chars_used_today?: number;
+  char_limit?: number;
   daily_chars_used?: number;
   daily_char_limit?: number;
   ad_reward_chars?: number;
+  total_budget?: number;
+  remaining?: number;
+  reset_at?: string;
   last_reset_at?: string;
 }
 
@@ -381,6 +420,7 @@ function toGenerationJobCacheReusedResponse(params: {
   canonicalUrl: string;
   redditUrlHash: string;
   episode: EpisodeRecord;
+  cacheHit: CacheHitResolutionMetadata;
 }): GenerationJobCacheReusedResponse {
   return {
     requestId: params.requestId,
@@ -388,6 +428,8 @@ function toGenerationJobCacheReusedResponse(params: {
     outcome: "cache_reused",
     resolvedReddit: toGenerationJobResolvedRedditIdentity(params.canonicalUrl, params.redditUrlHash),
     episode: toGenerationJobCachedEpisodeMetadata(params.episode),
+    detail: params.cacheHit.detail,
+    cacheHit: params.cacheHit,
   };
 }
 
@@ -1082,21 +1124,50 @@ function normalizeUsageQuotaSnapshot(row: UsageQuotaCounterRow | null): Generati
     return null;
   }
 
-  const charsUsedToday = typeof row.daily_chars_used === "number" ? Math.max(row.daily_chars_used, 0) : null;
-  const baseCharLimit = typeof row.daily_char_limit === "number" ? Math.max(row.daily_char_limit, 0) : null;
+  const charsUsedToday =
+    typeof row.chars_used_today === "number"
+      ? Math.max(row.chars_used_today, 0)
+      : typeof row.daily_chars_used === "number"
+        ? Math.max(row.daily_chars_used, 0)
+        : null;
+  const baseCharLimit =
+    typeof row.char_limit === "number"
+      ? Math.max(row.char_limit, 0)
+      : typeof row.daily_char_limit === "number"
+        ? Math.max(row.daily_char_limit, 0)
+        : null;
   const adRewardChars = typeof row.ad_reward_chars === "number" ? Math.max(row.ad_reward_chars, 0) : 0;
-  const resetAtRaw = row.last_reset_at;
+  const totalBudgetChars =
+    typeof row.total_budget === "number"
+      ? Math.max(row.total_budget, 0)
+      : baseCharLimit !== null
+        ? Math.max(baseCharLimit + adRewardChars, 0)
+        : null;
+  const remainingChars =
+    typeof row.remaining === "number"
+      ? Math.max(row.remaining, 0)
+      : totalBudgetChars !== null && charsUsedToday !== null
+        ? Math.max(totalBudgetChars - charsUsedToday, 0)
+        : null;
+  const resetAtRaw = row.reset_at ?? row.last_reset_at;
 
-  if (charsUsedToday === null || baseCharLimit === null || typeof resetAtRaw !== "string") {
+  if (
+    charsUsedToday === null ||
+    baseCharLimit === null ||
+    totalBudgetChars === null ||
+    remainingChars === null ||
+    typeof resetAtRaw !== "string"
+  ) {
     return null;
   }
 
-  const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
-  const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
-  const resetAtMs = Date.parse(resetAtRaw);
-  const resetAt = Number.isFinite(resetAtMs)
-    ? new Date(resetAtMs + (24 * 60 * 60 * 1000)).toISOString()
-    : new Date().toISOString();
+  let resetAt = resetAtRaw;
+  if (typeof row.reset_at !== "string") {
+    const resetAtMs = Date.parse(resetAtRaw);
+    resetAt = Number.isFinite(resetAtMs)
+      ? new Date(resetAtMs + (24 * 60 * 60 * 1000)).toISOString()
+      : new Date().toISOString();
+  }
 
   return {
     charsUsedToday,
@@ -1393,6 +1464,148 @@ async function checkGenerationEntitlement(params: {
   return toEntitlementDecision(normalized);
 }
 
+async function ensureCacheHitEpisodeInLibrary(params: {
+  authContext: AuthContext;
+  episodeId: string;
+  logger: ReturnType<typeof createRequestLogger>;
+  logEvent: string;
+}): Promise<CacheHitLibraryAddResolution> {
+  if (params.authContext.isAnonymous) {
+    return {
+      attempted: false,
+      addedToLibrary: false,
+      reason: "anonymous",
+      message: "Sign in to automatically save cache-hit episodes.",
+    };
+  }
+
+  const { error: libraryUpsertError } = await params.authContext.serviceClient.from("user_library").upsert(
+    {
+      user_id: params.authContext.userId,
+      episode_id: params.episodeId,
+    },
+    {
+      onConflict: "user_id,episode_id",
+    }
+  );
+
+  if (libraryUpsertError) {
+    params.logger.warn(params.logEvent, {
+      episodeId: params.episodeId,
+      errorMessage: libraryUpsertError.message,
+      errorCode: libraryUpsertError.code ?? null,
+      errorDetails: libraryUpsertError.details ?? null,
+      errorHint: libraryUpsertError.hint ?? null,
+    });
+    return {
+      attempted: true,
+      addedToLibrary: false,
+      reason: "save_failed",
+      message: "We reused the cached episode, but couldn’t auto-save it to your library.",
+    };
+  }
+
+  return {
+    attempted: true,
+    addedToLibrary: true,
+    reason: "saved",
+    message: "Episode saved to your library.",
+  };
+}
+
+async function resolveSubmitCacheHitRefund(params: {
+  authContext: AuthContext;
+  authorizationHeader: string;
+  canonicalRequestId: string;
+  requiredCredits: 1 | 2;
+  requestId: string;
+  logger: ReturnType<typeof createRequestLogger>;
+}): Promise<CacheHitRefundResolution> {
+  let entitlementDecision: GenerationEntitlementDecision;
+  try {
+    entitlementDecision = await checkGenerationEntitlement({
+      authContext: params.authContext,
+      authorizationHeader: params.authorizationHeader,
+      requiredCredits: params.requiredCredits,
+      canonicalRequestId: params.canonicalRequestId,
+      requestId: params.requestId,
+      logger: params.logger,
+    });
+  } catch (error) {
+    params.logger.warn("submit-cache-hit-entitlement-check-failed", {
+      canonicalRequestId: params.canonicalRequestId,
+      requiredCredits: params.requiredCredits,
+      error: errorToLog(error),
+    });
+    return {
+      attempted: false,
+      refunded: false,
+      reason: "entitlement_check_failed",
+      message: "Cache hit served, but we couldn’t verify entitlement refund state.",
+    };
+  }
+
+  if (!entitlementDecision.allowed) {
+    return {
+      attempted: false,
+      refunded: false,
+      reason: "entitlement_denied",
+      message: "No additional credit was consumed.",
+    };
+  }
+
+  const entitlementSource = parseEntitlementSource(entitlementDecision.source);
+  if (!entitlementSource) {
+    params.logger.warn("submit-cache-hit-refund-source-invalid", {
+      canonicalRequestId: params.canonicalRequestId,
+      source: entitlementDecision.source,
+      requiredCredits: entitlementDecision.requiredCredits,
+    });
+    return {
+      attempted: false,
+      refunded: false,
+      reason: "entitlement_source_invalid",
+      message: "No additional credit was consumed.",
+    };
+  }
+
+  try {
+    const refundResult = await refundConsumedEntitlement({
+      authContext: params.authContext,
+      canonicalRequestId: params.canonicalRequestId,
+      source: entitlementSource,
+      requiredCredits: entitlementDecision.requiredCredits,
+      logger: params.logger,
+    });
+    return {
+      attempted: true,
+      refunded: refundResult.refunded,
+      reason: refundResult.reason,
+      message: describeEntitlementRefundResult(refundResult),
+    };
+  } catch (error) {
+    params.logger.error("submit-cache-hit-refund-failed", {
+      canonicalRequestId: params.canonicalRequestId,
+      source: entitlementSource,
+      requiredCredits: entitlementDecision.requiredCredits,
+      error: errorToLog(error),
+    });
+    return {
+      attempted: true,
+      refunded: false,
+      reason: "refund_failed",
+      message: "Cache hit served, but we couldn’t confirm a credit refund.",
+    };
+  }
+}
+
+function buildCacheHitDetail(params: {
+  refund: CacheHitRefundResolution;
+  libraryAdd: CacheHitLibraryAddResolution;
+}): string {
+  return `Cached episode reused for this voice. ${params.refund.message} ${params.libraryAdd.message}`;
+}
+
 async function readUsageQuotaSnapshot(params: {
   authContext: AuthContext;
   logger: ReturnType<typeof createRequestLogger>;
@@ -1402,43 +1615,44 @@ async function readUsageQuotaSnapshot(params: {
   if (params.authContext.isAnonymous) {
     const anonymousDeviceId = requireAnonymousDeviceId(params.authContext);
     if (anonymousDeviceId instanceof Response) {
+      params.logger.warn("usage-quota-anonymous-device-missing");
       return fallback;
     }
 
-    const { data, error } = await params.authContext.serviceClient
-      .from("anonymous_usage_counters")
-      .select("daily_chars_used, daily_char_limit, ad_reward_chars, last_reset_at")
-      .eq("device_id", anonymousDeviceId)
-      .limit(1)
-      .maybeSingle<UsageQuotaCounterRow>();
+    const { data, error } = await params.authContext.serviceClient.rpc<UsageQuotaCounterRow>(
+      "get_anonymous_generation_char_quota",
+      {
+        p_device_id: anonymousDeviceId,
+      }
+    );
 
-    if (error) {
+    if (error || !data) {
       params.logger.warn("usage-quota-read-failed", {
         isAnonymous: true,
-        errorMessage: error.message,
+        errorMessage: error?.message ?? "Anonymous quota RPC returned no data.",
       });
       return fallback;
     }
 
-    return normalizeUsageQuotaSnapshot(data ?? null) ?? fallback;
+    return normalizeUsageQuotaSnapshot(data[0] ?? null) ?? fallback;
   }
 
-  const { data, error } = await params.authContext.serviceClient
-    .from("user_quotas")
-    .select("daily_chars_used, daily_char_limit, ad_reward_chars, last_reset_at")
-    .eq("user_id", params.authContext.userId)
-    .limit(1)
-    .maybeSingle<UsageQuotaCounterRow>();
+  const { data, error } = await params.authContext.serviceClient.rpc<UsageQuotaCounterRow>(
+    "get_generation_char_quota",
+    {
+      p_user_id: params.authContext.userId,
+    }
+  );
 
-  if (error) {
+  if (error || !data) {
     params.logger.warn("usage-quota-read-failed", {
       isAnonymous: false,
-      errorMessage: error.message,
+      errorMessage: error?.message ?? "User quota RPC returned no data.",
     });
     return fallback;
   }
 
-  return normalizeUsageQuotaSnapshot(data ?? null) ?? fallback;
+  return normalizeUsageQuotaSnapshot(data[0] ?? null) ?? fallback;
 }
 
 function resolveStorageBucket(config: GenerationRuntimeConfig, tier: StorageTier): string {
@@ -2072,20 +2286,12 @@ async function executeGenerationJob(params: {
         contains_nsfw: resolvedEpisode.contains_nsfw ?? transcriptSafetyAssessment.isNsfw,
       };
 
-      if (!params.authContext.isAnonymous) {
-        const { error: libraryUpsertError } = await params.authContext.serviceClient.from("user_library").upsert({
-          user_id: params.authContext.userId,
-          episode_id: normalizedEpisode.id,
-        });
-
-        if (libraryUpsertError) {
-          params.logger.warn("user-library-upsert-failed", {
-            episodeId: normalizedEpisode.id,
-            errorMessage: libraryUpsertError.message,
-            errorCode: libraryUpsertError.code ?? null,
-          });
-        }
-      }
+      await ensureCacheHitEpisodeInLibrary({
+        authContext: params.authContext,
+        episodeId: normalizedEpisode.id,
+        logger: params.logger,
+        logEvent: "user-library-upsert-failed",
+      });
 
       return {
         episode: normalizedEpisode,
@@ -2561,19 +2767,24 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       logger,
     });
 
-    if (!authContext.isAnonymous) {
-      const { error: libraryUpsertError } = await authContext.serviceClient.from("user_library").upsert({
-        user_id: authContext.userId,
-        episode_id: exactVariantCachedEpisode.id,
-      });
-      if (libraryUpsertError) {
-        logger.warn("submit-cache-hit-user-library-upsert-failed", {
-          episodeId: exactVariantCachedEpisode.id,
-          errorMessage: libraryUpsertError.message,
-          errorCode: libraryUpsertError.code ?? null,
-        });
-      }
-    }
+    const cacheHitLibraryAdd = await ensureCacheHitEpisodeInLibrary({
+      authContext,
+      episodeId: exactVariantCachedEpisode.id,
+      logger,
+      logEvent: "submit-cache-hit-user-library-upsert-failed",
+    });
+    const cacheHitRefund = await resolveSubmitCacheHitRefund({
+      authContext,
+      authorizationHeader,
+      canonicalRequestId,
+      requiredCredits: resolveRequiredCredits(generationMode),
+      requestId,
+      logger,
+    });
+    const cacheHitDetail = buildCacheHitDetail({
+      refund: cacheHitRefund,
+      libraryAdd: cacheHitLibraryAdd,
+    });
 
     await recordGenerationEvent({
       authContext,
@@ -2593,6 +2804,11 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
         canonicalUrl,
         redditUrlHash,
         episode: exactVariantCachedEpisode,
+        cacheHit: {
+          detail: cacheHitDetail,
+          refund: cacheHitRefund,
+          libraryAdd: cacheHitLibraryAdd,
+        },
       }),
       200,
       {
