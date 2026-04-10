@@ -14,13 +14,20 @@ if (!fs.existsSync(functionsDir)) {
 
 const entries = fs.readdirSync(functionsDir, { withFileTypes: true });
 
+const validNameRe = /^[A-Za-z][A-Za-z0-9_-]*$/;
 const slugs = entries
   .filter((e) => e.isDirectory())
   .map((d) => d.name)
   .filter((name) => {
+    // skip invalid Supabase function names (must start with a letter, allow alphanumerics, underscore and hyphen)
+    if (!validNameRe.test(name)) return false;
+
     const dirPath = path.join(functionsDir, name);
     let files = [];
     try { files = fs.readdirSync(dirPath); } catch (e) { return false; }
+
+    // prefer explicit function.toml markers
+    if (files.includes('function.toml')) return true;
 
     const hasIndex = files.some((f) => /^(index)\.(ts|js|tsx|jsx)$/.test(f));
     if (hasIndex) return true;
