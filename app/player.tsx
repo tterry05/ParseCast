@@ -3,13 +3,13 @@ import { Image } from "expo-image";
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
-import { SymbolView } from "expo-symbols";
 
 import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useDownloads } from "@/src/features/downloads";
 import { usePlaylists } from "@/src/features/library";
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { SafeSymbolIcon } from "@/src/components/ui/SafeSymbolIcon";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
@@ -103,6 +103,7 @@ export default function PlayerScreen() {
     : isEpisodeDownloaded
       ? "Downloaded"
       : "Download";
+  const shouldRenderActions = Boolean(episode) && !isAnonymous;
 
   useEffect(() => {
     let isMounted = true;
@@ -325,7 +326,7 @@ export default function PlayerScreen() {
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
         <Pressable onPress={handleDismissPlayer} style={styles.headerButton} hitSlop={BACK_BUTTON_HIT_SLOP} accessibilityLabel="Close player" accessibilityRole="button">
-          <SymbolView name="chevron.down" size={32} tintColor={palette.textPrimary} />
+          <SafeSymbolIcon name="chevron.down" size={32} tintColor={palette.textPrimary} />
         </Pressable>
       </View>
 
@@ -385,19 +386,17 @@ export default function PlayerScreen() {
         </View>
 
         {/* Action Buttons */}
-        {episode && (
+        {shouldRenderActions && (
           <View style={styles.actionsContainer}>
-            {!isAnonymous && (
-              <Pressable
-                style={[styles.actionButton, playlistsLoading ? styles.actionButtonDisabled : null]}
-                onPress={handleSaveToPlaylist}
-                accessibilityRole="button"
-                disabled={playlistsLoading}
-              >
-                <SymbolView name="bookmark.fill" size={18} tintColor={palette.textPrimary} />
-                <Text style={styles.actionButtonText}>Save to Playlist</Text>
-              </Pressable>
-            )}
+            <Pressable
+              style={[styles.actionButton, playlistsLoading ? styles.actionButtonDisabled : null]}
+              onPress={handleSaveToPlaylist}
+              accessibilityRole="button"
+              disabled={playlistsLoading}
+            >
+              <SafeSymbolIcon name="bookmark.fill" size={18} tintColor={palette.textPrimary} />
+              <Text style={styles.actionButtonText}>Save to Playlist</Text>
+            </Pressable>
             <Pressable
               testID="player-download-action"
               style={[
@@ -409,7 +408,7 @@ export default function PlayerScreen() {
               accessibilityRole="button"
               disabled={isDownloadInProgress}
             >
-              <SymbolView
+              <SafeSymbolIcon
                 name={isEpisodeDownloaded ? "checkmark.circle.fill" : "arrow.down.circle"}
                 size={18}
                 tintColor={isEpisodeDownloaded ? palette.success : palette.textPrimary}
@@ -424,11 +423,11 @@ export default function PlayerScreen() {
         {/* Primary Controls */}
         <View style={styles.controlsContainer}>
           <Pressable onPress={() => skipPrevious()} style={styles.secondaryControl}>
-            <SymbolView name="backward.end.fill" size={32} tintColor={palette.textPrimary} />
+            <SafeSymbolIcon name="backward.end.fill" size={32} tintColor={palette.textPrimary} />
           </Pressable>
 
           <Pressable onPress={() => seekBy(-15000)} style={styles.secondaryControl} disabled={!isReady || isPlaybackLoading}>
-             <SymbolView name="gobackward.15" size={36} tintColor={palette.textPrimary} />
+            <SafeSymbolIcon name="gobackward.15" size={36} tintColor={palette.textPrimary} />
           </Pressable>
           
           <Pressable 
@@ -442,7 +441,7 @@ export default function PlayerScreen() {
             {isPlaybackLoading ? (
               <ActivityIndicator testID="player-playback-loading" color={palette.background} />
             ) : (
-              <SymbolView 
+              <SafeSymbolIcon 
                 testID="player-playback-icon"
                 name={isPlaying ? "pause.fill" : "play.fill"} 
                 size={40} 
@@ -453,11 +452,11 @@ export default function PlayerScreen() {
           </Pressable>
 
           <Pressable onPress={() => seekBy(15000)} style={styles.secondaryControl} disabled={!isReady || isPlaybackLoading}>
-            <SymbolView name="goforward.15" size={36} tintColor={palette.textPrimary} />
+            <SafeSymbolIcon name="goforward.15" size={36} tintColor={palette.textPrimary} />
           </Pressable>
 
           <Pressable onPress={() => skipNext()} style={styles.secondaryControl}>
-            <SymbolView name="forward.end.fill" size={32} tintColor={palette.textPrimary} />
+            <SafeSymbolIcon name="forward.end.fill" size={32} tintColor={palette.textPrimary} />
           </Pressable>
         </View>
 
