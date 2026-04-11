@@ -43,3 +43,5 @@ yarn-error.*
 
 supabase/.temp
 supabase/.branches
+.worktrees/
+.agent/status/
