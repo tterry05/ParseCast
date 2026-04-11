@@ -443,7 +443,6 @@ export default function AccountScreen() {
       generationAccess,
       trialGenerationsRemaining: entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining,
       subscriptionCredits: entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits,
-      creditBalance: entitlements?.creditBalance ?? accountProfile.creditBalance,
       rewardedGrantCount: entitlements?.rewardedGrantCount ?? accountProfile.rewardedGrantCount,
     });
   }, [monetizationState, profile]);
@@ -474,7 +473,6 @@ export default function AccountScreen() {
     const entitlements = monetizationState?.entitlements;
     const membershipBalances = {
       subscriptionCredits: toNonNegativeInt(entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits),
-      creditBalance: toNonNegativeInt(entitlements?.creditBalance ?? accountProfile.creditBalance),
       trialGenerationsRemaining: toNonNegativeInt(
         entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining
       ),
@@ -591,7 +589,6 @@ interface UserProfileSectionProps {
   premiumSummary: PremiumAccountSummary | null;
   membershipBalances: {
     subscriptionCredits: number;
-    creditBalance: number;
     trialGenerationsRemaining: number;
   };
   onOpenPremiumPlans: () => void;
@@ -655,7 +652,6 @@ function UserProfileSection({
       generationAccess: "unknown",
       trialGenerationsRemaining: profile.trialGenerationsRemaining,
       subscriptionCredits: profile.subscriptionCredits,
-      creditBalance: profile.creditBalance,
       rewardedGrantCount: profile.rewardedGrantCount,
     });
   const badgeStyle = resolveStatusBadgeStyle(summary.status, palette);
@@ -694,10 +690,6 @@ function UserProfileSection({
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
           <Text style={styles.membershipMetricValue}>{membershipBalances.subscriptionCredits}</Text>
-        </View>
-        <View style={styles.membershipMetricRow}>
-          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Purchased credits</Text>
-          <Text style={styles.membershipMetricValue}>{membershipBalances.creditBalance}</Text>
         </View>
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Trial generations left</Text>

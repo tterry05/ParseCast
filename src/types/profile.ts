@@ -29,7 +29,6 @@ export interface UserProfile {
   trialEndsAt?: string | null;
   trialGenerationCap?: number;
   subscriptionCredits: number;
-  creditBalance: number;
   isPremium: boolean;
   premiumExpiresAt: string | null;
   rewardedGrantCount: number;
