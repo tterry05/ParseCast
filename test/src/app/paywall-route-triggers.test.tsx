@@ -12,6 +12,7 @@ import { useLibrary, usePlaylists, type LibraryState, type PlaylistsState } from
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import type { Episode } from "@/src/types";
+import type { MonetizationState } from "@/src/types/monetization";
 import { router } from "expo-router";
 
 jest.mock("expo-router", () => ({
@@ -133,6 +134,7 @@ type UserState = Pick<
   | "voicePreference"
   | "blockBadLanguageEnabled"
   | "safetyToggles"
+  | "monetization"
   | "setProfile"
   | "setUserSession"
   | "setAuthGuidance"
@@ -177,12 +179,42 @@ const baseUserProfile: NonNullable<UserState["profile"]> = {
   preferredAudioQuality: "standard",
 };
 
+const baseMonetizationState: MonetizationState = {
+  planTier: "free",
+  entitlements: {
+    proAccess: "unknown",
+    generationAccess: "unknown",
+    trialGenerationsRemaining: 3,
+    subscriptionCredits: 0,
+    creditBalance: 0,
+    rewardedGrantCount: 0,
+    isPremium: false,
+    premiumExpiresAt: null,
+  },
+  adPolicy: {
+    enabled: true,
+    showInterstitialOnGeneration: true,
+    interstitialFrequency: 3,
+    interstitialCounter: 0,
+    prerollEnabled: false,
+    prerollFrequency: 1,
+    prerollCounter: 0,
+    prerollCooldownSeconds: 120,
+    prerollDailyCap: 8,
+    prerollDailyCount: 0,
+    prerollLastServedAt: null,
+    prerollLastDayKey: "",
+    prerollTimeoutMs: 2500,
+  },
+};
+
 const baseUserState: UserState = {
   profile: baseUserProfile,
   isAnonymous: false,
   userId: baseUserProfile.id,
   voicePreference: "Puck",
   blockBadLanguageEnabled: false,
+  monetization: baseMonetizationState,
   safetyToggles: {
     hotStoriesEnabled: true,
     accountTabEnabled: true,
@@ -309,9 +341,22 @@ const mockUsePlaylists = usePlaylists as jest.MockedFunction<typeof usePlaylists
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 
 function mockStores(overrides?: { user?: Partial<UserState>; audio?: Partial<AudioState> }): void {
+  const monetization: MonetizationState = {
+    ...baseMonetizationState,
+    ...overrides?.user?.monetization,
+    entitlements: {
+      ...baseMonetizationState.entitlements,
+      ...overrides?.user?.monetization?.entitlements,
+    },
+    adPolicy: {
+      ...baseMonetizationState.adPolicy,
+      ...overrides?.user?.monetization?.adPolicy,
+    },
+  };
   const userState: UserState = {
     ...baseUserState,
     ...overrides?.user,
+    monetization,
     safetyToggles: {
       ...baseUserState.safetyToggles,
       ...overrides?.user?.safetyToggles,
