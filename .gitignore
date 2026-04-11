@@ -45,3 +45,5 @@ supabase/.temp
 supabase/.branches
 .worktrees/
 .agent/status/
+TASK.md
+PLAN.md
