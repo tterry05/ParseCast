@@ -20,6 +20,7 @@ import { useLibrary } from "@/src/features/library";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing } from "@/src/theme";
+import type { Entitlements } from "@/src/types/monetization";
 import type {
   GenerateAudioRequest,
   GenerationJobCacheReusedResponse,
@@ -68,6 +69,26 @@ function resolveFallbackPodcastGuestVoice(hostVoice: VoiceId): VoiceId {
   return hostVoice === "Kore" ? "Puck" : "Kore";
 }
 
+function toNonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(Math.floor(value), 0);
+}
+
+function resolveGenerationBalance(entitlements: Entitlements) {
+  const trialRemaining = toNonNegativeInt(entitlements.trialGenerationsRemaining);
+  const subscriptionCredits = toNonNegativeInt(entitlements.subscriptionCredits);
+  const creditBalance = toNonNegativeInt(entitlements.creditBalance);
+
+  return {
+    total: trialRemaining + subscriptionCredits + creditBalance,
+    trialRemaining,
+    subscriptionCredits,
+    creditBalance,
+  };
+}
+
 function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, guestVoiceId: VoiceId): { label: string; body: string } {
   if (mode === "podcast") {
     return {
@@ -99,9 +120,11 @@ export default function HomeScreen() {
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const entitlements = useUserStore((state) => state.monetization.entitlements);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
+  const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate } = useGenerateAudio();
@@ -216,6 +239,8 @@ export default function HomeScreen() {
       >
         <GreetingHeader profile={profile} ui={ui} />
 
+        <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
+
         {isAnonymous && !readOnlyModeEnabled && (
           <AuthCtaCard accountRoute={accountRoute} ui={ui} />
         )}
@@ -273,6 +298,24 @@ function AuthCtaCard({ accountRoute, ui }: any) {
       <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
         <Text style={ui.primaryButtonText}>Sign In</Text>
       </Pressable>
+    </View>
+  );
+}
+
+function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
+  const generationLabel = balance.total === 1 ? "generation" : "generations";
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Generation balance</Text>
+      <Text style={[styles.balanceTotal, { color: palette.textPrimary }]}>
+        {balance.total} {generationLabel} remaining
+      </Text>
+      <Text style={[ui.bodyText, styles.balanceBreakdown]}>
+        Trial {balance.trialRemaining} • Subscription credits {balance.subscriptionCredits} • Purchased credits {balance.creditBalance}
+      </Text>
+      {isAnonymous ? (
+        <Text style={[ui.bodyText, styles.balanceHint, { color: palette.textMuted }]}>Sign in to keep your balance synced.</Text>
+      ) : null}
     </View>
   );
 }
@@ -386,6 +429,17 @@ const styles = StyleSheet.create({
   errorText: {
     color: colors.dark.danger,
     fontSize: 13,
+    marginTop: spacing.xs,
+  },
+  balanceTotal: {
+    fontSize: 22,
+    fontWeight: "700",
+    marginTop: spacing.xs,
+  },
+  balanceBreakdown: {
+    marginTop: spacing.xs,
+  },
+  balanceHint: {
     marginTop: spacing.xs,
   },
   modeRow: {

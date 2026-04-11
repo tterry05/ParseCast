@@ -7,6 +7,7 @@ import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
+import type { MonetizationState } from "@/src/types/monetization";
 
 jest.mock("expo-router", () => ({
   router: {
@@ -60,7 +61,7 @@ jest.mock("@/src/services", () => ({
   subredditIconService: {},
 }));
 
-type CreateUserState = Pick<AppStore, "voicePreference" | "profile" | "isAnonymous" | "safetyToggles">;
+type CreateUserState = Pick<AppStore, "voicePreference" | "profile" | "isAnonymous" | "safetyToggles" | "monetization">;
 
 const mockUseGenerateAudio = useGenerateAudio as jest.MockedFunction<typeof useGenerateAudio>;
 const mockUseLibrary = useLibrary as jest.MockedFunction<typeof useLibrary>;
@@ -68,10 +69,40 @@ const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 const mockGenerateAudio = jest.fn();
 
+const baseMonetizationState: MonetizationState = {
+  planTier: "free",
+  entitlements: {
+    proAccess: "unknown",
+    generationAccess: "unknown",
+    trialGenerationsRemaining: 3,
+    subscriptionCredits: 0,
+    creditBalance: 0,
+    rewardedGrantCount: 0,
+    isPremium: false,
+    premiumExpiresAt: null,
+  },
+  adPolicy: {
+    enabled: true,
+    showInterstitialOnGeneration: true,
+    interstitialFrequency: 3,
+    interstitialCounter: 0,
+    prerollEnabled: false,
+    prerollFrequency: 1,
+    prerollCounter: 0,
+    prerollCooldownSeconds: 120,
+    prerollDailyCap: 8,
+    prerollDailyCount: 0,
+    prerollLastServedAt: null,
+    prerollLastDayKey: "",
+    prerollTimeoutMs: 2500,
+  },
+};
+
 const baseUserState: CreateUserState = {
   voicePreference: "Zephyr",
   profile: null,
   isAnonymous: false,
+  monetization: baseMonetizationState,
   safetyToggles: {
     hotStoriesEnabled: true,
     accountTabEnabled: true,
@@ -125,10 +156,10 @@ function renderCreateScreen(overrides?: Partial<CreateUserState>): void {
 describe("Create mode switching", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    renderCreateScreen();
   });
 
   it("updates the visible mode copy when the toggle changes", () => {
+    renderCreateScreen();
     expect(screen.getByText("Narration ready")).toBeTruthy();
     expect(screen.getByText("Narration mode will queue a single-voice episode using Zephyr.")).toBeTruthy();
 
@@ -142,6 +173,7 @@ describe("Create mode switching", () => {
   });
 
   it("queues a narration request with the selected voice and returns to library on success", async () => {
+    renderCreateScreen();
     mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
 
     const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
@@ -166,6 +198,7 @@ describe("Create mode switching", () => {
   });
 
   it("queues a podcast request with the selected host and guest voices", async () => {
+    renderCreateScreen();
     mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
 
     act(() => {
@@ -195,6 +228,7 @@ describe("Create mode switching", () => {
   });
 
   it("shows cache reuse without navigating away", async () => {
+    renderCreateScreen();
     mockGenerateAudio.mockResolvedValue(
       {
         outcome: "cache_reused",
@@ -240,5 +274,25 @@ describe("Create mode switching", () => {
     await waitFor(() => expect(screen.getByText("Already Generated")).toBeTruthy());
     expect(mockRouterPush).not.toHaveBeenCalled();
     expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
+  });
+
+  it("shows the remaining generation balance summary", () => {
+    renderCreateScreen({
+      isAnonymous: true,
+      monetization: {
+        ...baseMonetizationState,
+        entitlements: {
+          ...baseMonetizationState.entitlements,
+          trialGenerationsRemaining: 2,
+          subscriptionCredits: 1,
+          creditBalance: 0,
+        },
+      },
+    });
+
+    expect(screen.getByText("Generation balance")).toBeTruthy();
+    expect(screen.getByText("3 generations remaining")).toBeTruthy();
+    expect(screen.getByText("Trial 2 • Subscription credits 1 • Purchased credits 0")).toBeTruthy();
+    expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
   });
 });
