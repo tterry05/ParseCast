@@ -16,14 +16,18 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   getGenerationTierCount,
   isPremiumSubscriptionPackage,
+  isTrialEligiblePackage,
 } from "@/src/features/monetization/paywall-package-filter";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ProfileService } from "@/src/services";
 import {
   RevenueCatService,
+  PRO_TRIAL_DAYS,
+  PRO_TRIAL_GENERATION_CAP,
   getRevenueCatApiKey,
   getRecurringSubscriptionDisclosure,
   hasRevenueCatKey,
+  resolveRevenueCatTrialWindow,
   type RevenueCatCurrentOffering,
   type RevenueCatOfferingPackage,
 } from "@/src/services/monetization";
@@ -99,7 +103,12 @@ export default function PaywallModalScreen() {
 
     return withTier;
   }, [premiumPackages]);
-  const primaryPremiumPackage = premiumTierPackages[0]?.pkg ?? premiumPackages[0] ?? null;
+  const trialPackage = useMemo(
+    () => premiumPackages.find((pkg) => isTrialEligiblePackage(pkg)) ?? null,
+    [premiumPackages]
+  );
+  const primaryPremiumPackage =
+    trialPackage ?? premiumTierPackages[0]?.pkg ?? premiumPackages[0] ?? null;
 
   const premiumTierSummary = useMemo(() => {
     const lines = premiumTierPackages.map(({ pkg, tierCount }) => ({
@@ -123,6 +132,7 @@ export default function PaywallModalScreen() {
       const hasPremiumEntitlement = PREMIUM_ENTITLEMENT_IDS.some(
         (entitlementId) => Boolean(customerInfo.entitlements.active[entitlementId])
       );
+      const trialWindow = resolveRevenueCatTrialWindow(customerInfo);
 
       setMonetizationState({
         ...monetization,
@@ -130,6 +140,14 @@ export default function PaywallModalScreen() {
         entitlements: {
           ...monetization.entitlements,
           proAccess: hasPremiumEntitlement ? "active" : monetization.entitlements.proAccess,
+          isPremium: hasPremiumEntitlement ? true : monetization.entitlements.isPremium,
+          premiumExpiresAt: trialWindow.trialEndsAt ?? monetization.entitlements.premiumExpiresAt,
+          trialGenerationsRemaining: trialWindow.isTrial
+            ? PRO_TRIAL_GENERATION_CAP
+            : monetization.entitlements.trialGenerationsRemaining,
+          trialStartsAt: trialWindow.trialStartsAt,
+          trialEndsAt: trialWindow.trialEndsAt,
+          trialGenerationCap: trialWindow.isTrial ? PRO_TRIAL_GENERATION_CAP : 0,
         },
       });
 
@@ -224,7 +242,9 @@ export default function PaywallModalScreen() {
   }, [purchasePackageId, refreshMonetizationState, restoringPurchases]);
 
   const premiumCtaLabel = primaryPremiumPackage
-    ? `Start Premium (auto-renews monthly) — ${primaryPremiumPackage.localizedPrice}`
+    ? trialPackage
+      ? `Start ${PRO_TRIAL_DAYS}-day Pro trial — then ${primaryPremiumPackage.localizedPrice}/mo`
+      : `Start Premium (auto-renews monthly) — ${primaryPremiumPackage.localizedPrice}`
     : "Premium unavailable";
   const isPurchasingPremium =
     purchasePackageId !== null &&
@@ -261,6 +281,11 @@ export default function PaywallModalScreen() {
 
         <View style={ui.heroCard}>
           <Text style={ui.heroTitle}>🎙 ParseCast Premium</Text>
+          {trialPackage ? (
+            <Text style={styles.trialBadge}>
+              {`Start ${PRO_TRIAL_DAYS}-day Pro trial · ${PRO_TRIAL_GENERATION_CAP} generations`}
+            </Text>
+          ) : null}
           {premiumTierSummary.map((tier, index) => (
             <View key={tier.key} style={styles.priceRow}>
               {index === 0 ? <Text style={styles.activePrice}>{tier.text}</Text> : <Text style={styles.secondaryPrice}>{tier.text}</Text>}
@@ -364,6 +389,12 @@ const createStyles = (palette: AppPalette) =>
       flexDirection: "row",
       marginBottom: spacing.xs,
       marginTop: spacing.sm,
+    },
+    trialBadge: {
+      color: palette.success,
+      fontSize: 14,
+      fontWeight: "700",
+      marginTop: spacing.xs,
     },
     activePrice: {
       color: palette.accent,

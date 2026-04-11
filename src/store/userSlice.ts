@@ -1,6 +1,7 @@
 import type { StateCreator } from "zustand";
 
 import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
+import { resolveTrialWindow } from "@/src/services/monetization/trial";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 import type { VoiceId } from "@/src/types";
 
@@ -17,6 +18,9 @@ const defaultMonetizationState = {
     rewardedGrantCount: 0,
     isPremium: false,
     premiumExpiresAt: null,
+    trialStartsAt: null,
+    trialEndsAt: null,
+    trialGenerationCap: 0,
   },
   adPolicy: {
     enabled: true,
@@ -72,6 +76,12 @@ const defaultUserState = {
 export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) => ({
   ...defaultUserState,
   setUserSession: ({ userId, isAnonymous, profile }) => {
+    const trialWindow = resolveTrialWindow({
+      isPremium: profile.isPremium,
+      trialGenerationsRemaining: profile.trialGenerationsRemaining,
+      premiumExpiresAt: profile.premiumExpiresAt,
+    });
+
     set({
       userId,
       isAnonymous,
@@ -88,6 +98,9 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
           rewardedGrantCount: profile.rewardedGrantCount,
           isPremium: profile.isPremium,
           premiumExpiresAt: profile.premiumExpiresAt,
+          trialStartsAt: trialWindow.startsAt,
+          trialEndsAt: trialWindow.endsAt,
+          trialGenerationCap: trialWindow.generationCap,
         },
       },
     });
@@ -116,22 +129,51 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
     set({ monetization });
   },
   setProfile: (profile) => {
-    set((state) => ({
-      profile,
-      monetization: {
-        ...state.monetization,
-        planTier: profile.planTier,
-        entitlements: {
-          ...state.monetization.entitlements,
-          proAccess: profile.isPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner" ? "active" : "inactive",
-          trialGenerationsRemaining: profile.trialGenerationsRemaining,          subscriptionCredits: profile.subscriptionCredits,
-          creditBalance: profile.creditBalance,
-          rewardedGrantCount: profile.rewardedGrantCount,
-          isPremium: profile.isPremium,
-          premiumExpiresAt: profile.premiumExpiresAt,
+    set((state) => {
+      const previousEntitlements = state.monetization.entitlements;
+      const previousTrialWindow = resolveTrialWindow({
+        isPremium: previousEntitlements.isPremium,
+        trialGenerationsRemaining: previousEntitlements.trialGenerationsRemaining,
+        premiumExpiresAt: previousEntitlements.premiumExpiresAt,
+      });
+      const nextTrialWindow = resolveTrialWindow({
+        isPremium: profile.isPremium,
+        trialGenerationsRemaining: profile.trialGenerationsRemaining,
+        premiumExpiresAt: profile.premiumExpiresAt,
+      });
+      const preserveTrialWindow = previousTrialWindow.isActive && !nextTrialWindow.isActive;
+      const resolvedTrialWindow = preserveTrialWindow ? previousTrialWindow : nextTrialWindow;
+      const resolvedTrialGenerations = preserveTrialWindow
+        ? previousEntitlements.trialGenerationsRemaining
+        : profile.trialGenerationsRemaining;
+      const resolvedIsPremium = preserveTrialWindow ? previousEntitlements.isPremium : profile.isPremium;
+      const resolvedPremiumExpiresAt = preserveTrialWindow ? previousEntitlements.premiumExpiresAt : profile.premiumExpiresAt;
+      const derivedProAccess =
+        resolvedIsPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner"
+          ? "active"
+          : "inactive";
+
+      return {
+        profile,
+        monetization: {
+          ...state.monetization,
+          planTier: profile.planTier,
+          entitlements: {
+            ...state.monetization.entitlements,
+            proAccess: preserveTrialWindow ? previousEntitlements.proAccess : derivedProAccess,
+            trialGenerationsRemaining: resolvedTrialGenerations,
+            subscriptionCredits: profile.subscriptionCredits,
+            creditBalance: profile.creditBalance,
+            rewardedGrantCount: profile.rewardedGrantCount,
+            isPremium: resolvedIsPremium,
+            premiumExpiresAt: resolvedPremiumExpiresAt,
+            trialStartsAt: resolvedTrialWindow.startsAt,
+            trialEndsAt: resolvedTrialWindow.endsAt,
+            trialGenerationCap: resolvedTrialWindow.generationCap,
+          },
         },
-      },
-    }));
+      };
+    });
   },
   setSafetyToggles: (toggles) => {
     set((state) => ({

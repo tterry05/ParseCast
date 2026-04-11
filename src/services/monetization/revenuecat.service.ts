@@ -9,9 +9,11 @@ import type {
 
 import { runtimeConfig } from "@/src/config/runtime";
 import type { EntitlementStatus } from "@/src/types";
+import { PRO_TRIAL_DAYS, PRO_TRIAL_GENERATION_CAP } from "@/src/services/monetization/trial";
 
 const PRO_ENTITLEMENT_ID = "pro_access";
 const NATIVE_REVENUECAT_UNAVAILABLE_PREFIX = "RevenueCat native module is unavailable in this app binary.";
+const MS_PER_DAY = 86_400_000;
 
 type PurchasesModule = typeof import("react-native-purchases");
 
@@ -59,6 +61,60 @@ export interface RevenueCatCurrentOffering {
   offering: PurchasesOffering | null;
   offeringIdentifier: string | null;
   packages: RevenueCatOfferingPackage[];
+}
+
+export interface RevenueCatTrialWindow {
+  isTrial: boolean;
+  trialStartsAt: string | null;
+  trialEndsAt: string | null;
+  trialGenerationCap: number;
+}
+
+function readOptionalIso(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return null;
+  }
+
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? value : null;
+}
+
+export function resolveRevenueCatTrialWindow(customerInfo: CustomerInfo): RevenueCatTrialWindow {
+  const entitlement = customerInfo.entitlements.active[PRO_ENTITLEMENT_ID] as Record<string, unknown> | undefined;
+  if (!entitlement) {
+    return {
+      isTrial: false,
+      trialStartsAt: null,
+      trialEndsAt: null,
+      trialGenerationCap: 0,
+    };
+  }
+
+  const periodTypeRaw = typeof entitlement.periodType === "string" ? entitlement.periodType.toLowerCase() : "";
+  const isTrial = periodTypeRaw === "trial";
+  if (!isTrial) {
+    return {
+      isTrial: false,
+      trialStartsAt: null,
+      trialEndsAt: null,
+      trialGenerationCap: 0,
+    };
+  }
+
+  const trialEndsAt = readOptionalIso(entitlement.expirationDate);
+  const purchaseDate = readOptionalIso(entitlement.purchaseDate);
+  const latestPurchaseDate = readOptionalIso(entitlement.latestPurchaseDate);
+  const fallbackStart =
+    trialEndsAt && Number.isFinite(Date.parse(trialEndsAt))
+      ? new Date(Date.parse(trialEndsAt) - PRO_TRIAL_DAYS * MS_PER_DAY).toISOString()
+      : null;
+
+  return {
+    isTrial: true,
+    trialStartsAt: purchaseDate ?? latestPurchaseDate ?? fallbackStart,
+    trialEndsAt,
+    trialGenerationCap: PRO_TRIAL_GENERATION_CAP,
+  };
 }
 
 export function getSubscriptionStoreLabel(platform: "ios" | "android"): string {

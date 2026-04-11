@@ -11,6 +11,9 @@ export interface Entitlements {
   rewardedGrantCount: number;
   isPremium: boolean;
   premiumExpiresAt: string | null;
+  trialStartsAt?: string | null;
+  trialEndsAt?: string | null;
+  trialGenerationCap?: number;
 }
 
 export type PremiumAccountStatus = "premium" | "free" | "pending" | "unknown";
