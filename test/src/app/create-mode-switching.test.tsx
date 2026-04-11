@@ -68,6 +68,7 @@ const mockUseLibrary = useLibrary as jest.MockedFunction<typeof useLibrary>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 const mockGenerateAudio = jest.fn();
+type GenerateHookState = ReturnType<typeof useGenerateAudio>;
 
 const baseMonetizationState: MonetizationState = {
   planTier: "free",
@@ -135,21 +136,22 @@ function mockLibraryState(): void {
   );
 }
 
-function mockGenerateHook(): void {
+function mockGenerateHook(overrides?: Partial<GenerateHookState>): void {
   mockUseGenerateAudio.mockReturnValue(
     {
       loading: false,
       problem: null,
       statusMessage: "Ready to queue your first episode.",
       generate: mockGenerateAudio,
+      ...overrides,
     } as never
   );
 }
 
-function renderCreateScreen(overrides?: Partial<CreateUserState>): void {
+function renderCreateScreen(overrides?: Partial<CreateUserState>, generateOverrides?: Partial<GenerateHookState>): void {
   mockUserStore(overrides);
   mockLibraryState();
-  mockGenerateHook();
+  mockGenerateHook(generateOverrides);
   render(<CreateScreen />);
 }
 
@@ -193,7 +195,7 @@ describe("Create mode switching", () => {
         })
       )
     );
-    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/library"));
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith(expect.stringMatching(/^\/\(tabs\)\/library\?generationQueuedSync=\d+$/)));
     expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
   });
 
@@ -224,7 +226,7 @@ describe("Create mode switching", () => {
         })
       )
     );
-    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith("/(tabs)/library"));
+    await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith(expect.stringMatching(/^\/\(tabs\)\/library\?generationQueuedSync=\d+$/)));
   });
 
   it("shows cache reuse without navigating away", async () => {
@@ -294,5 +296,14 @@ describe("Create mode switching", () => {
     expect(screen.getByText("3 generations remaining")).toBeTruthy();
     expect(screen.getByText("Trial 2 • Subscription credits 1 • Purchased credits 0")).toBeTruthy();
     expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
+  });
+
+  it("shows a processing notice while the request is submitting", () => {
+    renderCreateScreen(undefined, {
+      loading: true,
+      statusMessage: "Submitting to the queue...",
+    });
+
+    expect(screen.getByText("Submitting to the queue...")).toBeTruthy();
   });
 });
