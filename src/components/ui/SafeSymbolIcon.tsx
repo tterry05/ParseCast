@@ -38,5 +38,6 @@ export function SafeSymbolIcon({ name, size, tintColor, style, testID }: SafeSym
 
   const fallbackKey = typeof name === "string" ? name : "";
   const fallbackName = symbolFallbackMap[fallbackKey] ?? "help-circle";
-  return <Ionicons name={fallbackName} size={size} color={tintColor} style={style} testID={testID} />;
+  // style can be ViewStyle (from SymbolView) or TextStyle (for Ionicons). Cast to any so TypeScript accepts both.
+  return <Ionicons name={fallbackName} size={size} color={tintColor} style={style as any} testID={testID} />;
 }
