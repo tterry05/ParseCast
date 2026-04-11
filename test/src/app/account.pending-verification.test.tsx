@@ -222,7 +222,8 @@ describe("Account screen pending verification storage", () => {
 
     fireEvent.changeText(screen.getByPlaceholderText("Email"), "SignedIn@example.com");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
-    fireEvent.press(screen.getByText("Sign In"));
+    const signInButtons = screen.getAllByText("Sign In");
+    fireEvent.press(signInButtons[signInButtons.length - 1]);
 
     await waitFor(() => {
       expect(services.__mockProfileService.signInWithEmail).toHaveBeenCalledTimes(1);
@@ -267,7 +268,8 @@ describe("Account screen pending verification storage", () => {
 
     fireEvent.changeText(screen.getByPlaceholderText("Email"), "Unverified@example.com");
     fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
-    fireEvent.press(screen.getByText("Sign In"));
+    const signInButtons = screen.getAllByText("Sign In");
+    fireEvent.press(signInButtons[signInButtons.length - 1]);
 
     await screen.findByText("Verify your email");
     expect(services.__mockProfileService.signInWithEmail).toHaveBeenCalledTimes(1);
@@ -308,5 +310,51 @@ describe("Account screen pending verification storage", () => {
       profile: verifiedProfile,
     });
     expect(fileSystemMock.__getFileContent("document/parsecast/pending-email-verification.json")).toBeNull();
+  });
+});
+
+describe("Account screen auth keyboard submit", () => {
+  beforeEach(() => {
+    jest.useRealTimers();
+    jest.clearAllMocks();
+    mockFocusEffectInvoked = false;
+    mockStores();
+  });
+
+  it("submits sign-in when pressing enter on the password field", async () => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    const profile = { id: "signed-in-user", planTier: "free" } as unknown as AppStore["profile"];
+    services.__mockProfileService.signInWithEmail.mockResolvedValue(profile);
+
+    render(<AccountScreen />);
+
+    fireEvent.changeText(screen.getByPlaceholderText("Email"), "SignedIn@example.com");
+    fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
+    fireEvent(screen.getByPlaceholderText("Password"), "submitEditing");
+
+    await waitFor(() => {
+      expect(services.__mockProfileService.signInWithEmail).toHaveBeenCalledTimes(1);
+    });
+  });
+
+  it("keeps sign-up as the submit action after selecting Create Account", async () => {
+    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
+    services.__mockProfileService.signUpWithEmail.mockRejectedValue(new Error("Boom"));
+
+    render(<AccountScreen />);
+
+    fireEvent.changeText(screen.getByPlaceholderText("Email"), "NewUser@example.com");
+    fireEvent.changeText(screen.getByPlaceholderText("Password"), "super-secret-password");
+    fireEvent.press(screen.getByText("Create Account"));
+
+    await waitFor(() => {
+      expect(services.__mockProfileService.signUpWithEmail).toHaveBeenCalledTimes(1);
+    });
+
+    fireEvent(screen.getByPlaceholderText("Password"), "submitEditing");
+
+    await waitFor(() => {
+      expect(services.__mockProfileService.signUpWithEmail).toHaveBeenCalledTimes(2);
+    });
   });
 });

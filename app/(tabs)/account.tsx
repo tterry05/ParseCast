@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useMemo, useReducer } from "react";
+import React, { useCallback, useMemo, useReducer, useRef, useState } from "react";
 import {
   Alert,
   KeyboardAvoidingView,
@@ -191,6 +191,7 @@ export default function AccountScreen() {
     verificationCode: "",
     pendingVerification: null,
   });
+  const [authMode, setAuthMode] = useState<AuthMode>("signin");
 
   const savePendingVerification = useCallback((value: { email: string } | null) => {
     try {
@@ -285,6 +286,7 @@ export default function AccountScreen() {
 
   const executeAuth = useCallback(
     async (mode: AuthMode) => {
+      setAuthMode(mode);
       const email = state.email.trim();
       const normalizedEmail = email.toLowerCase();
       const password = state.password;
@@ -335,7 +337,7 @@ export default function AccountScreen() {
         dispatch({ type: "SET_LOADING", payload: false });
       }
     },
-    [isAnonymous, savePendingVerification, setUserSession, state.email, state.password]
+    [isAnonymous, savePendingVerification, setUserSession, setAuthMode, state.email, state.password]
   );
 
   const executeVerifyCode = useCallback(async () => {
@@ -524,6 +526,7 @@ export default function AccountScreen() {
                 message={state.message}
                 onEmailChange={(val: string) => dispatch({ type: "SET_EMAIL", payload: val })}
                 onPasswordChange={(val: string) => dispatch({ type: "SET_PASSWORD", payload: val })}
+                authMode={authMode}
                 onSignIn={() => executeAuth("signin")}
                 onSignUp={() => executeAuth("signup")}
                 palette={palette}
@@ -539,7 +542,10 @@ export default function AccountScreen() {
                 onCodeChange={(val: string) => dispatch({ type: "SET_VERIFICATION_CODE", payload: val })}
                 onVerify={executeVerifyCode}
                 onResend={executeResendCode}
-                onBack={() => dispatch({ type: "SET_STEP", payload: "credentials" })}
+                onBack={() => {
+                  setAuthMode("signin");
+                  dispatch({ type: "SET_STEP", payload: "credentials" });
+                }}
                 palette={palette}
                 ui={ui}
                 styles={styles}
@@ -686,10 +692,17 @@ function UserProfileSection({
   );
 }
 
-function AuthCredentialsForm({ email, password, loading, message, onEmailChange, onPasswordChange, onSignIn, onSignUp, palette, ui, styles }: any) {
+function AuthCredentialsForm({ email, password, loading, message, authMode, onEmailChange, onPasswordChange, onSignIn, onSignUp, palette, ui, styles }: any) {
+  const passwordInputRef = useRef<TextInput>(null);
+  const isSignUp = authMode === "signup";
+  const submitHandler = isSignUp ? onSignUp : onSignIn;
+
   return (
     <View>
-      <Text style={ui.sectionTitle}>Sign In or Create Account</Text>
+      <Text style={ui.sectionTitle}>{isSignUp ? "Create Account" : "Sign In"}</Text>
+      <Text style={[ui.bodyText, styles.authHint]}>
+        {isSignUp ? "Already have an account? Sign in below." : "New here? Create an account below."}
+      </Text>
       <TextInput
         style={[styles.input, { color: palette.textPrimary, borderColor: palette.border }]}
         placeholder="Email"
@@ -699,6 +712,11 @@ function AuthCredentialsForm({ email, password, loading, message, onEmailChange,
         autoCapitalize="none"
         keyboardType="email-address"
         editable={!loading}
+        returnKeyType="next"
+        blurOnSubmit={false}
+        onSubmitEditing={() => {
+          passwordInputRef.current?.focus();
+        }}
       />
       <TextInput
         style={[styles.input, { color: palette.textPrimary, borderColor: palette.border, marginTop: spacing.md }]}
@@ -708,6 +726,13 @@ function AuthCredentialsForm({ email, password, loading, message, onEmailChange,
         onChangeText={onPasswordChange}
         secureTextEntry
         editable={!loading}
+        ref={passwordInputRef}
+        returnKeyType="go"
+        onSubmitEditing={() => {
+          if (!loading) {
+            submitHandler();
+          }
+        }}
       />
       {message && <Text style={[styles.authMessage, { color: isGuidanceAuthMessage(message) ? palette.success : palette.danger }]}>{message}</Text>}
       <Pressable style={[ui.primaryButton, { marginTop: spacing.lg }, loading && { opacity: 0.7 }]} onPress={onSignIn} disabled={loading}>
@@ -734,6 +759,12 @@ function AuthVerifyEmailForm({ email, code, loading, message, onCodeChange, onVe
         keyboardType="number-pad"
         maxLength={6}
         editable={!loading}
+        returnKeyType="done"
+        onSubmitEditing={() => {
+          if (!loading) {
+            onVerify();
+          }
+        }}
       />
       {message && <Text style={[styles.authMessage, { color: isGuidanceAuthMessage(message) ? palette.success : palette.danger }]}>{message}</Text>}
       <Pressable style={[ui.primaryButton, { marginTop: spacing.lg }]} onPress={onVerify} disabled={loading}>
@@ -761,6 +792,9 @@ const createStyles = (palette: AppPalette) => StyleSheet.create({
     fontSize: 14,
     marginTop: spacing.md,
     textAlign: "center",
+  },
+  authHint: {
+    marginTop: spacing.xs,
   },
   profileRow: {
     flexDirection: "row",
