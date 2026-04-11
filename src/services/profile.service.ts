@@ -43,7 +43,6 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
   const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
   const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? DEFAULT_TRIAL_GENERATIONS, 0);
   const subscriptionCredits = Math.max(row.subscription_credits ?? 0, 0);
-  const creditBalance = Math.max(row.credit_balance ?? 0, 0);
   const isPremium = Boolean(row.is_premium);
   const premiumExpiresAt = row.premium_expires_at ?? null;
   const rewardedGrantCount = Math.max(row.rewarded_grant_count ?? 0, 0);
@@ -63,7 +62,6 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
     updatedAt: row.updated_at,
     trialGenerationsRemaining,
     subscriptionCredits,
-    creditBalance,
     isPremium,
     premiumExpiresAt,
     rewardedGrantCount,
@@ -1017,7 +1015,6 @@ export class ProfileService implements IProfileService {
       updatedAt: null,
       trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
       subscriptionCredits: 0,
-      creditBalance: 0,
       isPremium: false,
       premiumExpiresAt: null,
       rewardedGrantCount: 0,
