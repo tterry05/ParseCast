@@ -440,11 +440,13 @@ export default function AccountScreen() {
     const entitlements = monetizationState?.entitlements;
     const entitlementStatus = resolveFallbackEntitlementStatus(accountProfile, entitlements?.proAccess);
     const generationAccess: Entitlements["generationAccess"] = entitlements?.generationAccess ?? "unknown";
+    const isPremium = typeof entitlements?.isPremium === "boolean" ? entitlements.isPremium : Boolean(accountProfile.isPremium);
+    const premiumExpiresAt = entitlements?.premiumExpiresAt ?? accountProfile.premiumExpiresAt;
 
     return resolvePremiumAccountSummary({
       planTier: accountProfile.planTier,
-      isPremium: Boolean(accountProfile.isPremium),
-      premiumExpiresAt: accountProfile.premiumExpiresAt,
+      isPremium,
+      premiumExpiresAt,
       entitlementStatus,
       generationAccess,
       trialGenerationsRemaining: entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining,
@@ -476,11 +478,22 @@ export default function AccountScreen() {
   }, []);
 
   if (!isAnonymous && profile) {
+    const accountProfile = profile as AccountProfile;
+    const entitlements = monetizationState?.entitlements;
+    const membershipBalances = {
+      subscriptionCredits: toNonNegativeInt(entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits),
+      creditBalance: toNonNegativeInt(entitlements?.creditBalance ?? accountProfile.creditBalance),
+      trialGenerationsRemaining: toNonNegativeInt(
+        entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining
+      ),
+    };
+
     return (
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
         <UserProfileSection
-          profile={profile as AccountProfile}
+          profile={accountProfile}
           premiumSummary={premiumSummary}
+          membershipBalances={membershipBalances}
           onOpenPremiumPlans={handleOpenPremiumPlans}
           onManageSubscription={handleManageSubscription}
           loading={state.loading}
@@ -566,6 +579,11 @@ export default function AccountScreen() {
 interface UserProfileSectionProps {
   profile: AccountProfile;
   premiumSummary: PremiumAccountSummary | null;
+  membershipBalances: {
+    subscriptionCredits: number;
+    creditBalance: number;
+    trialGenerationsRemaining: number;
+  };
   onOpenPremiumPlans: () => void;
   onManageSubscription: () => Promise<void>;
   loading: boolean;
@@ -608,6 +626,7 @@ function resolveStatusBadgeStyle(
 function UserProfileSection({
   profile,
   premiumSummary,
+  membershipBalances,
   onOpenPremiumPlans,
   onManageSubscription,
   loading,
@@ -630,9 +649,6 @@ function UserProfileSection({
       rewardedGrantCount: profile.rewardedGrantCount,
     });
   const badgeStyle = resolveStatusBadgeStyle(summary.status, palette);
-  const subscriptionCredits = toNonNegativeInt(profile.subscriptionCredits);
-  const creditBalance = toNonNegativeInt(profile.creditBalance);
-  const trialGenerationsRemaining = toNonNegativeInt(profile.trialGenerationsRemaining);
   const contactLabel =
     typeof profile.email === "string" && profile.email.trim().length > 0
       ? profile.email
@@ -667,15 +683,15 @@ function UserProfileSection({
         <Text style={[ui.bodyText, styles.membershipEntitlementDetail]}>{summary.entitlementDetail}</Text>
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
-          <Text style={styles.membershipMetricValue}>{subscriptionCredits}</Text>
+          <Text style={styles.membershipMetricValue}>{membershipBalances.subscriptionCredits}</Text>
         </View>
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Purchased credits</Text>
-          <Text style={styles.membershipMetricValue}>{creditBalance}</Text>
+          <Text style={styles.membershipMetricValue}>{membershipBalances.creditBalance}</Text>
         </View>
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Trial generations left</Text>
-          <Text style={styles.membershipMetricValue}>{trialGenerationsRemaining}</Text>
+          <Text style={styles.membershipMetricValue}>{membershipBalances.trialGenerationsRemaining}</Text>
         </View>
         <Pressable
           style={[ui.primaryButton, styles.membershipPrimaryAction, loading && { opacity: 0.7 }]}

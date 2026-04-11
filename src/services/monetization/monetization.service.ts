@@ -23,6 +23,7 @@ import {
   mapFunctionError as mapSharedFunctionError,
   mapProblem,
 } from "@/src/services/edge-function.service";
+import { PRO_TRIAL_GENERATION_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
 
 function parseFiniteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -195,6 +196,11 @@ function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
   const subscriptionCredits = toSafeWholeNumber(input.subscriptionCredits);
   const creditBalance = toSafeWholeNumber(input.creditBalance);
   const rewardedGrantCount = toSafeWholeNumber(input.rewardedGrantCount);
+  const trialWindow = resolveTrialWindow({
+    isPremium: input.isPremium,
+    trialGenerationsRemaining: trialRemaining,
+    premiumExpiresAt: input.premiumExpiresAt,
+  });
 
   let accessMessage = "Generation entitlement status is syncing.";
   if (input.generationAccess === "allowed") {
@@ -205,7 +211,9 @@ function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
     } else if (creditBalance > 0) {
       accessMessage = "Generation access is currently using purchased credits.";
     } else if (trialRemaining > 0) {
-      accessMessage = "Generation access is currently using your free trial.";
+      accessMessage = trialWindow.isActive
+        ? "Generation access is unlocked by your Pro trial."
+        : "Generation access is currently using your free trial.";
     } else {
       accessMessage = "Generation access is available.";
     }
@@ -217,7 +225,10 @@ function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
     }
   }
 
-  const balanceSummary = `Trial ${trialRemaining} • Subscription credits ${subscriptionCredits} • Purchased credits ${creditBalance}`;
+  const trialSummary = trialWindow.isActive
+    ? `Trial ${trialRemaining}/${trialWindow.generationCap || PRO_TRIAL_GENERATION_CAP}`
+    : `Trial ${trialRemaining}`;
+  const balanceSummary = `${trialSummary} • Subscription credits ${subscriptionCredits} • Purchased credits ${creditBalance}`;
   const rewardedSummary =
     rewardedGrantCount > 0
       ? ` Rewarded grants used: ${rewardedGrantCount}.`
@@ -231,8 +242,31 @@ export function resolvePremiumAccountSummary(input: PremiumAccountSummaryInput):
   const status = resolvePremiumAccountStatus(input);
   const primaryAction = resolvePrimaryAction(status, hasPremiumSignal);
   const premiumExpiry = formatPremiumExpiry(input.premiumExpiresAt);
+  const trialWindow = resolveTrialWindow({
+    isPremium: input.isPremium,
+    trialGenerationsRemaining: input.trialGenerationsRemaining,
+    premiumExpiresAt: input.premiumExpiresAt,
+  });
 
   if (status === "premium") {
+    if (trialWindow.isActive) {
+      const trialExpiry = formatPremiumExpiry(trialWindow.endsAt);
+      const dayLabel = trialWindow.daysRemaining === 1 ? "day" : "days";
+      const trialDetail = trialExpiry
+        ? `Your Pro trial ends on ${trialExpiry}.` +
+          (trialWindow.daysRemaining > 0 ? ` (${trialWindow.daysRemaining} ${dayLabel} left)` : "")
+        : "Your Pro trial is currently active.";
+      return {
+        status,
+        statusLabel: "Trial active",
+        statusDetail: trialDetail,
+        entitlementDetail: resolveEntitlementDetail(input),
+        primaryAction,
+        primaryActionLabel: "Manage Subscription",
+        showManageAction: false,
+      };
+    }
+
     return {
       status,
       statusLabel: "Premium active",

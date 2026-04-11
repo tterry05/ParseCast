@@ -26,6 +26,8 @@ interface RevenueCatEventPayload {
   product_id: string | null;
   expiration_at_ms: number | null;
   event_timestamp_ms: number | null;
+  period_type: string | null;
+  is_trial: boolean | null;
 }
 
 interface UserQuotaBalanceRow {
@@ -36,6 +38,7 @@ interface UserQuotaBalanceRow {
 interface UserQuotaSubscriptionRow {
   user_id: string;
   subscription_credits: number;
+  trial_generations_remaining: number;
 }
 
 interface ProfileExistsRow {
@@ -68,6 +71,7 @@ const SUBSCRIPTION_CREDIT_ALLOTMENTS: Record<string, number> = {
   postcast_premium_launch: 100,
   postcast_premium_monthly: 100,
 };
+const PRO_TRIAL_GENERATION_CAP = 50;
 
 function readOptionalString(value: unknown): string | null {
   if (typeof value !== "string") {
@@ -104,6 +108,13 @@ function normalizeRevenueCatEvent(raw: unknown): RevenueCatEventPayload | null {
   const type = readOptionalString(candidate.type);
   const expirationAtMs = typeof candidate.expiration_at_ms === "number" ? candidate.expiration_at_ms : null;
   const eventTimestampMs = typeof candidate.event_timestamp_ms === "number" ? candidate.event_timestamp_ms : null;
+  const periodType = readOptionalString(candidate.period_type ?? candidate.periodType);
+  const isTrial =
+    typeof candidate.is_trial === "boolean"
+      ? candidate.is_trial
+      : typeof candidate.isTrial === "boolean"
+        ? candidate.isTrial
+        : null;
 
   if (!id || !type) {
     return null;
@@ -116,7 +127,17 @@ function normalizeRevenueCatEvent(raw: unknown): RevenueCatEventPayload | null {
     product_id: productId,
     expiration_at_ms: expirationAtMs,
     event_timestamp_ms: eventTimestampMs,
+    period_type: periodType,
+    is_trial: isTrial,
   };
+}
+
+function isTrialEvent(payload: RevenueCatEventPayload): boolean {
+  if (payload.is_trial === true) {
+    return true;
+  }
+  const periodType = payload.period_type?.toLowerCase();
+  return periodType === "trial";
 }
 
 function resolveCreditIncrement(productIdRaw: string | null): number {
@@ -311,13 +332,17 @@ async function setSubscriptionCredits(params: {
   serviceClient: SupabaseClient;
   appUserId: string;
   subscriptionCredits: number | null;
+  trialGenerationsRemaining?: number | null;
   isPremium: boolean;
   premiumExpiresAt?: string | null;
 }): Promise<string | null> {
-  if (typeof params.subscriptionCredits === "number") {
+  const shouldUpdateSubscriptionCredits = typeof params.subscriptionCredits === "number";
+  const shouldUpdateTrialRemaining = typeof params.trialGenerationsRemaining === "number";
+
+  if (shouldUpdateSubscriptionCredits || shouldUpdateTrialRemaining) {
     const { data: quota, error: quotaError } = await params.serviceClient
       .from("user_quotas")
-      .select("user_id, subscription_credits")
+      .select("user_id, subscription_credits, trial_generations_remaining")
       .eq("user_id", params.appUserId)
       .limit(1)
       .maybeSingle<UserQuotaSubscriptionRow>();
@@ -326,13 +351,27 @@ async function setSubscriptionCredits(params: {
       return quotaError?.message ?? "Could not load user quota for subscription credit update.";
     }
 
-    const { data: updatedQuota, error: quotaUpdateError } = await params.serviceClient
+    const updatePayload: { subscription_credits?: number; trial_generations_remaining?: number } = {};
+    if (shouldUpdateSubscriptionCredits) {
+      updatePayload.subscription_credits = params.subscriptionCredits as number;
+    }
+    if (shouldUpdateTrialRemaining) {
+      updatePayload.trial_generations_remaining = Math.max(params.trialGenerationsRemaining as number, 0);
+    }
+
+    let updateQuery = params.serviceClient
       .from("user_quotas")
-      .update({
-        subscription_credits: params.subscriptionCredits,
-      })
-      .eq("user_id", params.appUserId)
-      .eq("subscription_credits", quota.subscription_credits)
+      .update(updatePayload)
+      .eq("user_id", params.appUserId);
+
+    if (shouldUpdateSubscriptionCredits) {
+      updateQuery = updateQuery.eq("subscription_credits", quota.subscription_credits);
+    }
+    if (shouldUpdateTrialRemaining) {
+      updateQuery = updateQuery.eq("trial_generations_remaining", quota.trial_generations_remaining);
+    }
+
+    const { data: updatedQuota, error: quotaUpdateError } = await updateQuery
       .select("user_id")
       .limit(1)
       .maybeSingle<UserQuotaExistsRow>();
@@ -678,13 +717,15 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
 
   const premiumExpiresAt = toIsoFromEpochMs(eventPayload.expiration_at_ms);
   const subscriptionCredits = resolveSubscriptionCredits(eventPayload.product_id);
+  const isTrialPurchase = isTrialEvent(eventPayload);
   let updateErrorMessage: string | null = null;
 
   if (eventType === "INITIAL_PURCHASE") {
     updateErrorMessage = await setSubscriptionCredits({
       serviceClient,
       appUserId,
-      subscriptionCredits: subscriptionCredits > 0 ? subscriptionCredits : null,
+      subscriptionCredits: isTrialPurchase ? 0 : subscriptionCredits > 0 ? subscriptionCredits : null,
+      trialGenerationsRemaining: isTrialPurchase ? PRO_TRIAL_GENERATION_CAP : 0,
       isPremium: true,
       premiumExpiresAt: premiumExpiresAt ?? undefined,
     });
@@ -692,7 +733,8 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     updateErrorMessage = await setSubscriptionCredits({
       serviceClient,
       appUserId,
-      subscriptionCredits: subscriptionCredits > 0 ? subscriptionCredits : null,
+      subscriptionCredits: isTrialPurchase ? 0 : subscriptionCredits > 0 ? subscriptionCredits : null,
+      trialGenerationsRemaining: isTrialPurchase ? PRO_TRIAL_GENERATION_CAP : 0,
       isPremium: true,
       premiumExpiresAt: premiumExpiresAt ?? undefined,
     });
@@ -702,6 +744,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       serviceClient,
       appUserId,
       subscriptionCredits: keepPremiumActive ? null : 0,
+      trialGenerationsRemaining: keepPremiumActive ? null : 0,
       isPremium: keepPremiumActive,
       premiumExpiresAt: premiumExpiresAt ?? undefined,
     });
@@ -710,6 +753,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       serviceClient,
       appUserId,
       subscriptionCredits: 0,
+      trialGenerationsRemaining: 0,
       isPremium: false,
       premiumExpiresAt: premiumExpiresAt ?? undefined,
     });

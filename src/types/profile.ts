@@ -25,6 +25,9 @@ export interface UserProfile {
   updatedAt: string | null;
   quota: UsageQuota;
   trialGenerationsRemaining: number;
+  trialStartsAt?: string | null;
+  trialEndsAt?: string | null;
+  trialGenerationCap?: number;
   subscriptionCredits: number;
   creditBalance: number;
   isPremium: boolean;
