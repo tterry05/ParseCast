@@ -545,61 +545,63 @@ export default function SettingsScreen() {
   return (
     <ScrollView
       style={ui.screen}
-      contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}
+      contentContainerStyle={[ui.contentContainer, { paddingTop: 0, paddingBottom: insets.bottom + spacing.xxxl }]}
       contentInsetAdjustmentBehavior="automatic"
       keyboardShouldPersistTaps="handled"
       keyboardDismissMode={Platform.OS === "ios" ? "interactive" : "on-drag"}
     >
-      <SettingsHero ui={ui} />
+      <SettingsHero ui={ui} insets={insets} />
 
-      <QuickAccessSection
-        ui={ui}
-        styles={styles}
-        palette={palette}
-        blockBadLanguageEnabled={blockBadLanguageEnabled}
-        handleBlockBadLanguageToggle={handleBlockBadLanguageToggle}
-        handleBlockBadLanguageSwitchChange={handleBlockBadLanguageSwitchChange}
-        handleOpenReportIssue={handleOpenReportIssue}
-      />
+      <View style={{ paddingHorizontal: spacing.md }}>
+        <QuickAccessSection
+          ui={ui}
+          styles={styles}
+          palette={palette}
+          blockBadLanguageEnabled={blockBadLanguageEnabled}
+          handleBlockBadLanguageToggle={handleBlockBadLanguageToggle}
+          handleBlockBadLanguageSwitchChange={handleBlockBadLanguageSwitchChange}
+          handleOpenReportIssue={handleOpenReportIssue}
+        />
 
-      <PlaybackSection
-        ui={ui}
-        styles={styles}
-        playbackSpeed={playbackSpeed}
-        setPlaybackSpeed={setPlaybackSpeed}
-      />
+        <PlaybackSection
+          ui={ui}
+          styles={styles}
+          playbackSpeed={playbackSpeed}
+          setPlaybackSpeed={setPlaybackSpeed}
+        />
 
-      <VoiceSettingsSection
-        ui={ui}
-        styles={styles}
-        isAnonymous={isAnonymous}
-        hasProAccess={hasProAccess}
-        selectedVoice={selectedVoice}
-        previewPlayback={previewPlayback}
-        previewError={previewError}
-        handleVoiceSelectionPress={handleVoiceSelectionPress}
-        handleVoicePreviewPress={handleVoicePreviewPress}
-      />
+        <VoiceSettingsSection
+          ui={ui}
+          styles={styles}
+          isAnonymous={isAnonymous}
+          hasProAccess={hasProAccess}
+          selectedVoice={selectedVoice}
+          previewPlayback={previewPlayback}
+          previewError={previewError}
+          handleVoiceSelectionPress={handleVoiceSelectionPress}
+          handleVoicePreviewPress={handleVoicePreviewPress}
+        />
 
-      <TrustLegalSection ui={ui} />
+        <TrustLegalSection ui={ui} />
 
-      <StorageSection
-        ui={ui}
-        styles={styles}
-        isClearingDownloads={isClearingDownloads}
-        handleClearAllDownloadsPress={handleClearAllDownloadsPress}
-      />
+        <StorageSection
+          ui={ui}
+          styles={styles}
+          isClearingDownloads={isClearingDownloads}
+          handleClearAllDownloadsPress={handleClearAllDownloadsPress}
+        />
+      </View>
     </ScrollView>
   );
 }
 
-function SettingsHero({ ui }: { ui: any }) {
+function SettingsHero({ ui, insets }: { ui: any; insets: any }) {
   return (
-    <View style={ui.heroCard}>
-      <Text style={ui.heroTitle} selectable>
+    <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
+      <Text style={ui.headingTitle} selectable>
         Sound & Membership
       </Text>
-      <Text style={ui.heroSubtitle}>Choose your narration voice and manage your account.</Text>
+      <Text style={ui.headingSubtitle}>Choose your narration voice and manage your account.</Text>
     </View>
   );
 }

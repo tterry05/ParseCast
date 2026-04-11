@@ -481,12 +481,13 @@ export default function AccountScreen() {
     };
 
     return (
-      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={ui.heroCard}>
-          <Text style={ui.heroTitle}>Account</Text>
-          <Text style={ui.heroSubtitle}>Manage subscriptions and data requests in one place.</Text>
+      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: 0 }]}>
+        <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
+          <Text style={ui.headingTitle}>Account</Text>
+          <Text style={ui.headingSubtitle}>Manage subscriptions and data requests in one place.</Text>
         </View>
-        <UserProfileSection
+        <View style={{ paddingHorizontal: spacing.md }}>
+          <UserProfileSection
           profile={accountProfile}
           premiumSummary={premiumSummary}
           membershipBalances={membershipBalances}
@@ -521,27 +522,29 @@ export default function AccountScreen() {
             </Text>
           </Pressable>
         </View>
+        </View>
       </ScrollView>
     );
   }
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
-        <View style={ui.heroCard}>
-          <Text style={ui.heroTitle}>Account</Text>
-          <Text style={ui.heroSubtitle}>Sign in to manage subscriptions, sync your library, and update account preferences.</Text>
+      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: 0 }]}>
+        <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
+          <Text style={ui.headingTitle}>Account</Text>
+          <Text style={ui.headingSubtitle}>Sign in to manage subscriptions, sync your library, and update account preferences.</Text>
         </View>
 
-        {readOnlyModeEnabled && (
-          <View style={[ui.card, { borderColor: palette.warning }]}>
-            <Text style={[ui.sectionTitle, { color: palette.warning }]}>Maintenance Mode</Text>
-            <Text style={ui.bodyText}>Sign in is currently disabled while we upgrade our systems. Please check back later.</Text>
-          </View>
-        )}
+        <View style={{ paddingHorizontal: spacing.md }}>
+          {readOnlyModeEnabled && (
+            <View style={[ui.card, { borderColor: palette.warning }]}>
+              <Text style={[ui.sectionTitle, { color: palette.warning }]}>Maintenance Mode</Text>
+              <Text style={ui.bodyText}>Sign in is currently disabled while we upgrade our systems. Please check back later.</Text>
+            </View>
+          )}
 
-        {!readOnlyModeEnabled && (
-          <View style={ui.card}>
+          {!readOnlyModeEnabled && (
+            <View style={ui.card}>
             {state.step === "credentials" ? (
               <AuthCredentialsForm
                 email={state.email}
@@ -577,6 +580,7 @@ export default function AccountScreen() {
             )}
           </View>
         )}
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -130,5 +130,23 @@ export function createAppUiStyles(palette: AppPalette) {
       fontSize: 17,
       lineHeight: 25,
     },
+    headingContainer: {
+      borderBottomColor: palette.border,
+      borderBottomWidth: 1,
+      marginHorizontal: -spacing.md,
+      paddingBottom: spacing.md,
+      paddingHorizontal: spacing.md,
+    },
+    headingTitle: {
+      color: palette.textPrimary,
+      fontSize: 31,
+      fontWeight: "800",
+      letterSpacing: -0.4,
+    },
+    headingSubtitle: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      marginTop: spacing.xxs,
+    },
   });
 }
