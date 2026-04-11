@@ -29,6 +29,7 @@ import type {
   VoiceId,
 } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
+import { getSupportedVoices } from "@/src/services";
 
 const logger = createClientLogger("home-screen");
 
@@ -147,16 +148,6 @@ export default function HomeScreen() {
   );
 
   useEffect(() => {
-    const nextGuestVoice = resolveFallbackPodcastGuestVoice(voicePreference);
-    if (state.podcastHostVoiceId !== voicePreference) {
-      dispatch({ type: "SET_HOST_VOICE", payload: voicePreference });
-    }
-    if (state.podcastGuestVoiceId !== nextGuestVoice) {
-      dispatch({ type: "SET_GUEST_VOICE", payload: nextGuestVoice });
-    }
-  }, [state.podcastGuestVoiceId, state.podcastHostVoiceId, voicePreference]);
-
-  useEffect(() => {
     if (isGenerating) {
       setProcessingNotice(statusMessage || "Submitting to the queue...");
       return;
@@ -226,6 +217,13 @@ export default function HomeScreen() {
       return;
     }
     const isPodcastMode = state.generationMode === "podcast";
+    
+    // Validate podcast mode voice requirements
+    if (isPodcastMode && state.podcastHostVoiceId === state.podcastGuestVoiceId) {
+      dispatch({ type: "SET_ERROR_MESSAGE", payload: "Host and speaker voices must be different in podcast mode." });
+      return;
+    }
+    
     const requestPayload: GenerateAudioRequest = {
       redditUrl: cleanUrl,
       voiceId: isPodcastMode ? state.podcastHostVoiceId : voicePreference,
@@ -339,6 +337,7 @@ function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
 
 function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
   const modePreview = describeGenerationMode(generationMode, podcastHostVoiceId, podcastGuestVoiceId);
+  const supportedVoices = getSupportedVoices();
 
   return (
     <View style={ui.card}>
@@ -369,6 +368,66 @@ function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, err
           ))}
         </View>
       </View>
+
+      {generationMode === "podcast" && (
+        <View style={{ marginTop: spacing.md }}>
+          <Text style={ui.sectionTitle}>Host Voice</Text>
+          <View style={styles.voiceGrid}>
+            {supportedVoices.map((voice) => (
+              <Pressable
+                key={`host-${voice}`}
+                style={[
+                  styles.voiceSelector,
+                  {
+                    backgroundColor: podcastHostVoiceId === voice ? palette.accent : palette.border,
+                    borderColor: palette.border,
+                    opacity: voice === podcastGuestVoiceId && voice !== podcastHostVoiceId ? 0.6 : 1,
+                  },
+                ]}
+                onPress={() => setHostVoice(voice)}
+                disabled={voice === podcastGuestVoiceId && voice !== podcastHostVoiceId}
+              >
+                <Text
+                  style={[
+                    styles.voiceSelectorText,
+                    { color: podcastHostVoiceId === voice ? "#000" : palette.textPrimary },
+                  ]}
+                >
+                  {voice}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+
+          <Text style={[ui.sectionTitle, { marginTop: spacing.md }]}>Speaker Voice</Text>
+          <View style={styles.voiceGrid}>
+            {supportedVoices.map((voice) => (
+              <Pressable
+                key={`guest-${voice}`}
+                style={[
+                  styles.voiceSelector,
+                  {
+                    backgroundColor: podcastGuestVoiceId === voice ? palette.accent : palette.border,
+                    borderColor: palette.border,
+                    opacity: voice === podcastHostVoiceId && voice !== podcastGuestVoiceId ? 0.6 : 1,
+                  },
+                ]}
+                onPress={() => setGuestVoice(voice)}
+                disabled={voice === podcastHostVoiceId && voice !== podcastGuestVoiceId}
+              >
+                <Text
+                  style={[
+                    styles.voiceSelectorText,
+                    { color: podcastGuestVoiceId === voice ? "#000" : palette.textPrimary },
+                  ]}
+                >
+                  {voice}
+                </Text>
+              </Pressable>
+            ))}
+          </View>
+        </View>
+      )}
 
       <View
         style={[
@@ -506,5 +565,26 @@ const styles = StyleSheet.create({
   },
   processingNotice: {
     marginTop: spacing.md,
+  },
+  voiceGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  voiceSelector: {
+    flex: 1,
+    minWidth: "48%",
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  voiceSelectorText: {
+    fontSize: 12,
+    fontWeight: "600",
+    textAlign: "center",
   },
 });

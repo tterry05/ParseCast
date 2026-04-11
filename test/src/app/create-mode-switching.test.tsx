@@ -59,6 +59,7 @@ jest.mock("@/src/services", () => ({
   adminService: {},
   audioService: {},
   subredditIconService: {},
+  getSupportedVoices: jest.fn(() => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]),
 }));
 
 type CreateUserState = Pick<AppStore, "voicePreference" | "profile" | "isAnonymous" | "safetyToggles" | "monetization">;
