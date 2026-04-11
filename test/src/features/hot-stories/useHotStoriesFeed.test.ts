@@ -223,7 +223,7 @@ describe("hot stories filtering helpers", () => {
     expect(filtered[0]?.key).toBe("2");
   });
 
-  it("filters out cards flagged for swearing when bad language blocking is enabled", () => {
+  it("preserves swearing information for use by app-level filtering", () => {
     const filtered = filterHotStoryCards(
       [
         makeCard({ key: "safe", title: "Safe story", containsSwearing: false }),
@@ -231,12 +231,13 @@ describe("hot stories filtering helpers", () => {
       ],
       {
         ...defaultFilters,
-        blockBadLanguage: true,
       }
     );
 
-    expect(filtered).toHaveLength(1);
-    expect(filtered[0]?.key).toBe("safe");
+    // Both cards pass through - swearing filtering happens at app level via settings
+    expect(filtered).toHaveLength(2);
+    expect(filtered[0]?.containsSwearing).toBe(false);
+    expect(filtered[1]?.containsSwearing).toBe(true);
   });
 
   it("sorts by trending and newest as expected", () => {

@@ -64,7 +64,6 @@ function createDefaultFilters(overrides: Partial<HotStoriesFilterState> = {}): H
     generationMode: "all",
     age: "all",
     sort: "popular",
-    blockBadLanguage: false,
     ...overrides,
   };
 }
@@ -234,9 +233,9 @@ export default function HotStoriesScreen() {
   );
 
   const languageFilteredCards = useMemo(() => {
-    const shouldBlockBadLanguage = blockBadLanguageEnabled || Boolean(filters.blockBadLanguage);
+    const shouldBlockBadLanguage = blockBadLanguageEnabled;
     return shouldBlockBadLanguage ? cards.filter((card) => !card.containsSwearing) : cards;
-  }, [blockBadLanguageEnabled, cards, filters.blockBadLanguage]);
+  }, [blockBadLanguageEnabled, cards]);
 
   const facetOptions = useMemo<HotStoriesFacetOptions>(() => deriveHotStoriesFacetOptions(languageFilteredCards), [languageFilteredCards]);
 
@@ -619,19 +618,6 @@ function SearchAndFilterSection({
               ))}
             </View>
           </FilterSection>
-
-          <View style={styles.switchRow}>
-            <View style={{ flex: 1, marginRight: spacing.sm }}>
-              <Text style={[styles.filterSectionTitle, { color: palette.textPrimary }]}>Block swearing stories</Text>
-              <Text style={[styles.filterHelpText, { color: palette.textSecondary }]}>Hide stories flagged for swearing in the feed.</Text>
-            </View>
-            <Switch
-              value={Boolean(filters.blockBadLanguage)}
-              onValueChange={(value) => onUpdateFilter("blockBadLanguage", value)}
-              trackColor={{ false: palette.border, true: palette.accentMuted }}
-              thumbColor={filters.blockBadLanguage ? palette.accent : palette.surfaceElevated}
-            />
-          </View>
 
           <Pressable onPress={onClearFilters} style={styles.resetButton}>
             <Text style={[styles.resetButtonText, { color: palette.accent }]}>Reset All</Text>
