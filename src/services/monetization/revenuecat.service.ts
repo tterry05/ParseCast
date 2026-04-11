@@ -61,6 +61,20 @@ export interface RevenueCatCurrentOffering {
   packages: RevenueCatOfferingPackage[];
 }
 
+export function getSubscriptionStoreLabel(platform: "ios" | "android"): string {
+  return platform === "ios" ? "App Store" : "Google Play";
+}
+
+export function getRecurringSubscriptionDisclosure(platform: "ios" | "android"): string {
+  const storeLabel = getSubscriptionStoreLabel(platform);
+  return `Auto-renewing monthly subscription. Cancel anytime in ${storeLabel} subscriptions.`;
+}
+
+export function getSubscriptionManageLabel(platform: "ios" | "android"): string {
+  const storeLabel = getSubscriptionStoreLabel(platform);
+  return `Manage in ${storeLabel} subscriptions`;
+}
+
 export class RevenueCatService {
   private configured = false;
 

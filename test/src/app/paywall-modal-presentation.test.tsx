@@ -1,7 +1,9 @@
 import React from "react";
-import { render } from "@testing-library/react-native";
+import { render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
 
 import PaywallModalScreen from "@/app/(modals)/paywall";
+import { getRecurringSubscriptionDisclosure } from "@/src/services/monetization";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -49,6 +51,7 @@ jest.mock("@/src/services", () => ({
 }));
 
 jest.mock("@/src/services/monetization", () => ({
+  ...jest.requireActual("@/src/services/monetization"),
   RevenueCatService: jest.fn().mockImplementation(() => ({
     configure: jest.fn(async () => undefined),
     bindUser: jest.fn(async () => undefined),
@@ -114,5 +117,12 @@ describe("paywall modal presentation", () => {
         }),
       })
     );
+  });
+
+  it("labels subscriptions as auto-renewing", () => {
+    render(<PaywallModalScreen />);
+
+    const disclosure = getRecurringSubscriptionDisclosure(Platform.OS === "ios" ? "ios" : "android");
+    expect(screen.getByText(disclosure)).toBeTruthy();
   });
 });
