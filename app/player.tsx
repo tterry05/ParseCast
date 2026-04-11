@@ -1,6 +1,6 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Image } from "expo-image";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from "react-native";
+import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions, Animated } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { router } from "expo-router";
 
@@ -33,12 +33,19 @@ function truncateEpisodeTitle(title: string): string {
 const speedOptions = [0.5, 1.0, 1.25, 1.5, 2.0];
 
 export default function PlayerScreen() {
-  const { width: screenWidth } = useWindowDimensions();
+  const { width: screenWidth, height: screenHeight } = useWindowDimensions();
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   const styles = useMemo(() => createStyles(palette, screenWidth), [palette, screenWidth]);
+
+  const translateY = useRef(new Animated.Value(screenHeight)).current;
+
+  useEffect(() => {
+    translateY.setValue(screenHeight);
+    Animated.timing(translateY, { toValue: 0, duration: 300, useNativeDriver: true }).start();
+  }, [screenHeight, translateY]);
   
   const episode = useAudioStore((state) => state.currentEpisode);
   const progress = useAudioStore((state) => state.progress);
@@ -158,26 +165,24 @@ export default function PlayerScreen() {
     }
   };
 
-  const handleDismissPlayer = () => {
-    void handlePlayerExit().catch((error: unknown) => {
+  const handleDismissPlayer = async () => {
+    try {
+      await handlePlayerExit();
+    } catch (error: unknown) {
       console.warn("[PlayerScreen] Failed to finalize playback before dismissing", error);
-    });
+    }
 
-    const canDismiss = router.canDismiss();
     const canGoBack = router.canGoBack();
-    console.debug("[PlayerScreen] Closing now playing screen", { canDismiss, canGoBack });
+    console.debug("[PlayerScreen] Closing now playing screen", { canGoBack });
 
-    if (canDismiss) {
-      router.dismiss();
-      return;
-    }
-
-    if (canGoBack) {
-      router.dismissTo(PLAYER_FALLBACK_ROUTE);
-      return;
-    }
-
-    router.replace(PLAYER_FALLBACK_ROUTE);
+    // animate out then navigate
+    Animated.timing(translateY, { toValue: screenHeight, duration: 300, useNativeDriver: true }).start(() => {
+      if (canGoBack) {
+        router.back();
+      } else {
+        router.replace(PLAYER_FALLBACK_ROUTE);
+      }
+    });
   };
 
   const handleSaveToPlaylist = useCallback(() => {
@@ -322,7 +327,7 @@ export default function PlayerScreen() {
   ]);
 
   return (
-    <View style={ui.screen}>
+    <Animated.View style={[ui.screen, { transform: [{ translateY }] }]}>
       {/* Header */}
       <View style={[styles.header, { paddingTop: insets.top + spacing.xs, justifyContent: "flex-start", paddingHorizontal: spacing.sm }]}>
         <Pressable onPress={handleDismissPlayer} style={styles.headerButton} hitSlop={BACK_BUTTON_HIT_SLOP} accessibilityLabel="Close player" accessibilityRole="button">
@@ -467,7 +472,7 @@ export default function PlayerScreen() {
           </Pressable>
         </View>
       </ScrollView>
-    </View>
+    </Animated.View>
   );
 }
 

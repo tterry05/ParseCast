@@ -108,6 +108,7 @@ const mockRouterCanDismiss = router.canDismiss as jest.MockedFunction<typeof rou
 const mockRouterDismiss = router.dismiss as jest.MockedFunction<typeof router.dismiss>;
 const mockRouterDismissTo = router.dismissTo as jest.MockedFunction<typeof router.dismissTo>;
 const mockRouterCanGoBack = router.canGoBack as jest.MockedFunction<typeof router.canGoBack>;
+const mockRouterBack = router.back as jest.MockedFunction<typeof router.back>;
 const mockRouterReplace = router.replace as jest.MockedFunction<typeof router.replace>;
 
 type PlayerAudioState = Pick<AppStore, "currentEpisode" | "progress" | "errorMessage" | "status">;
@@ -401,7 +402,6 @@ describe("Player Screen - IMP-16 Fixes", () => {
       const handlePlayerExit = jest.fn(async () => undefined);
       mockAudioState({ currentEpisode: episodeFixture, status: "playing" });
       mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: true, handlePlayerExit }));
-      mockRouterCanDismiss.mockReturnValue(false);
       mockRouterCanGoBack.mockReturnValue(true);
 
       render(<PlayerScreen />);
@@ -409,7 +409,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
       fireEvent.press(screen.getByLabelText("Close player"));
 
       expect(handlePlayerExit).toHaveBeenCalledTimes(1);
-      expect(mockRouterDismissTo).toHaveBeenCalledWith("/(tabs)");
+      expect(mockRouterBack).toHaveBeenCalledTimes(1);
       expect(mockRouterReplace).not.toHaveBeenCalled();
       expect(mockRouterDismiss).not.toHaveBeenCalled();
     });

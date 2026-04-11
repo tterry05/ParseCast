@@ -11,12 +11,14 @@ import { AppBanner } from "@/src/components/ui/AppBanner";
 import { BootstrapGate } from "@/src/features/bootstrap/components/BootstrapGate";
 import { PlayerProvider } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { colors } from "@/src/theme";
 import { ensureReactNativeVersionCompat } from "@/src/utils/react-native-version-compat";
 
 export { ErrorBoundary } from "expo-router";
 
 export const unstable_settings = {
   initialRouteName: "(tabs)",
+  anchor: "(tabs)",
 };
 
 void SplashScreen.preventAutoHideAsync();
@@ -51,10 +53,18 @@ function RootLayoutNav() {
 
 function RootStack() {
   const insets = useSafeAreaInsets();
+  const colorScheme = useColorScheme();
+  const palette = colorScheme === "dark" ? colors.dark : colors.light;
 
   return (
-    <View style={{ flex: 1 }}>
-      <Stack>
+    <View style={{ flex: 1, backgroundColor: palette.background }}>
+      <Stack
+        screenOptions={{
+          contentStyle: {
+            backgroundColor: palette.background,
+          },
+        }}
+      >
         <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
         <Stack.Screen
           name="player"
@@ -62,6 +72,7 @@ function RootStack() {
             headerShown: false,
             presentation: "modal",
             animation: "slide_from_bottom",
+
           }}
         />
         <Stack.Screen

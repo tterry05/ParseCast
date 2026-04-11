@@ -156,7 +156,7 @@ describe("Player error recovery behavior", () => {
     expect(screen.getByText("Go Back")).toBeTruthy();
   });
 
-  it("dismisses the player modal when Go Back is pressed", () => {
+  it("navigates back when Go Back is pressed", () => {
     mockAudioState({
       errorMessage: "Playback failed",
     });
@@ -165,29 +165,25 @@ describe("Player error recovery behavior", () => {
 
     fireEvent.press(screen.getByText("Go Back"));
 
-    expect(mockRouterDismiss).toHaveBeenCalledTimes(1);
-    expect(mockRouterBack).not.toHaveBeenCalled();
+    expect(mockRouterBack).toHaveBeenCalledTimes(1);
   });
 
-  it("dismisses the player modal when close is pressed", () => {
+  it("navigates back when close is pressed", () => {
     render(<PlayerScreen />);
 
     fireEvent.press(screen.getByLabelText("Close player"));
 
-    expect(mockRouterDismiss).toHaveBeenCalledTimes(1);
-    expect(mockRouterBack).not.toHaveBeenCalled();
+    expect(mockRouterBack).toHaveBeenCalledTimes(1);
   });
 
-  it("dismisses to tabs route when modal dismiss is unavailable but back navigation exists", () => {
-    mockRouterCanDismiss.mockReturnValue(false);
+  it("uses back navigation when history exists", () => {
     mockRouterCanGoBack.mockReturnValue(true);
 
     render(<PlayerScreen />);
 
     fireEvent.press(screen.getByLabelText("Close player"));
 
-    expect(mockRouterDismissTo).toHaveBeenCalledWith("/(tabs)");
-    expect(mockRouterBack).not.toHaveBeenCalled();
+    expect(mockRouterBack).toHaveBeenCalledTimes(1);
     expect(mockRouterReplace).not.toHaveBeenCalled();
   });
 

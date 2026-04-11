@@ -4,27 +4,20 @@ import { render } from "@testing-library/react-native";
 import TabLayout from "@/app/(tabs)/_layout";
 import { useUserStore } from "@/src/store";
 
-jest.mock("expo-router/unstable-native-tabs", () => {
+jest.mock("expo-router", () => {
   const React = require("react") as typeof import("react");
-  const triggerMock = jest.fn(
-    (_props: { name?: string; hidden?: boolean; children?: React.ReactNode }) => null
-  );
+  const screenMock = jest.fn((_props: { name?: string; options?: { href?: string | null } }) => null);
 
-  const NativeTabs = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
-  const Trigger = Object.assign(
-    (props: { name?: string; hidden?: boolean; children?: React.ReactNode }) => triggerMock(props),
-    {
-      Icon: () => null,
-      Label: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
-    }
-  );
-  const BottomAccessory = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
-  (NativeTabs as { Trigger?: typeof Trigger }).Trigger = Trigger;
-  (NativeTabs as { Trigger?: typeof Trigger; BottomAccessory?: typeof BottomAccessory }).BottomAccessory = BottomAccessory;
+  const Tabs = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
+  const Screen = (props: { name?: string; options?: { href?: string | null } }) => {
+    screenMock(props);
+    return null;
+  };
+  (Tabs as { Screen?: typeof Screen }).Screen = Screen;
 
   return {
-    NativeTabs,
-    __triggerMock: triggerMock,
+    Tabs,
+    __screenMock: screenMock,
   };
 });
 
@@ -70,20 +63,20 @@ function mockUserStore(accountTabEnabled: boolean, hotStoriesEnabled = true): vo
   );
 }
 
-function getAccountTabHiddenProp(): boolean | undefined {
-  const nativeTabsModule = jest.requireMock("expo-router/unstable-native-tabs") as {
-    __triggerMock: jest.Mock;
+function getAccountTabHref(): string | null | undefined {
+  const expoRouterModule = jest.requireMock("expo-router") as {
+    __screenMock: jest.Mock;
   };
-  const accountTriggerCall = nativeTabsModule.__triggerMock.mock.calls.find(
+  const accountScreenCall = expoRouterModule.__screenMock.mock.calls.find(
     ([props]: [{ name?: string }]) => props.name === "account"
   );
 
-  if (!accountTriggerCall) {
-    throw new Error("Expected account NativeTabs trigger call.");
+  if (!accountScreenCall) {
+    throw new Error("Expected account tabs screen call.");
   }
 
-  const props = accountTriggerCall[0] as { hidden?: boolean };
-  return props.hidden;
+  const props = accountScreenCall[0] as { options?: { href?: string | null } };
+  return props.options?.href;
 }
 
 describe("Tabs layout account route availability", () => {
@@ -114,7 +107,7 @@ describe("Tabs layout account route availability", () => {
 
     render(<TabLayout />);
 
-    expect(getAccountTabHiddenProp()).toBe(false);
+    expect(getAccountTabHref()).toBe("/(tabs)/account");
   });
 
   it("hides account tab route when account route is disabled in production", () => {
@@ -122,7 +115,7 @@ describe("Tabs layout account route availability", () => {
 
     render(<TabLayout />);
 
-    expect(getAccountTabHiddenProp()).toBe(true);
+    expect(getAccountTabHref()).toBeNull();
   });
 
   it("keeps account tab route enabled during development", () => {
@@ -135,7 +128,7 @@ describe("Tabs layout account route availability", () => {
 
     render(<TabLayout />);
 
-    expect(getAccountTabHiddenProp()).toBe(false);
+    expect(getAccountTabHref()).toBe("/(tabs)/account");
   });
 
 });
