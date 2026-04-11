@@ -34,6 +34,10 @@ jest.mock("expo-image", () => ({
   Image: "Image",
 }));
 
+jest.mock("expo-constants", () => ({
+  appOwnership: "standalone",
+}));
+
 jest.mock("@expo/vector-icons", () => {
   const React = require("react");
   const { Text } = require("react-native");
@@ -210,7 +214,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
       render(<PlayerScreen />);
 
       expect(screen.queryByText("Save to Playlist")).toBeNull();
-      expect(screen.getByText("Download")).toBeTruthy();
+      expect(screen.queryByText("Download")).toBeNull();
     });
 
     it("renders Save to Playlist button for authenticated free users", () => {

@@ -20,6 +20,10 @@ jest.mock("expo-router", () => ({
   }),
 }));
 
+jest.mock("expo-constants", () => ({
+  appOwnership: "standalone",
+}));
+
 jest.mock("@expo/vector-icons", () => {
   const React = require("react");
   const { Text } = require("react-native");

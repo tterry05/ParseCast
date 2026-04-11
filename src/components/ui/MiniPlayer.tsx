@@ -1,12 +1,12 @@
 import React, { useEffect, useState } from "react";
 import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View, type PlatformOSType } from "react-native";
 import { useRouter } from "expo-router";
-import { SymbolView } from "expo-symbols";
 
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme, useKeyboardVisible } from "@/src/hooks";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore } from "@/src/store";
+import { SafeSymbolIcon } from "@/src/components/ui/SafeSymbolIcon";
 import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
 
@@ -133,7 +133,7 @@ export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
           {isPlaybackLoading ? (
             <ActivityIndicator testID="mini-player-play-loading" size="small" color={palette.textPrimary} />
           ) : (
-            <SymbolView
+            <SafeSymbolIcon
               testID="mini-player-play-icon"
               name={isPlaying ? "pause.fill" : "play.fill"}
               size={MINI_PLAYER_PLAY_ICON_SIZE}
