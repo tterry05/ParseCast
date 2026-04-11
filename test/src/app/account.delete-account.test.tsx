@@ -1,8 +1,9 @@
 import React from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
-import { Alert, type AlertButton } from "react-native";
+import { Linking } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
+import { ACCOUNT_DELETE_URL } from "@/src/features/trust/constants";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -13,7 +14,6 @@ type MockProfileService = {
   bootstrapSession: jest.Mock;
   verifyEmailCode: jest.Mock;
   resendSignUpCode: jest.Mock;
-  deleteAccount: jest.Mock;
 };
 
 jest.mock("expo-router", () => ({
@@ -46,7 +46,6 @@ jest.mock("@/src/services", () => ({
     bootstrapSession: jest.fn(),
     verifyEmailCode: jest.fn(),
     resendSignUpCode: jest.fn(),
-    deleteAccount: jest.fn(),
   },
   audioService: {
     getClientConfig: jest.fn(),
@@ -127,12 +126,13 @@ function mockStores(overrides?: {
   );
 }
 
-describe("Account deletion self-service", () => {
+describe("Account deletion public link", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     mockStores();
+    jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
+    jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
     const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
-    services.__mockProfileService.deleteAccount.mockResolvedValue(undefined);
     services.__mockProfileService.signOut.mockResolvedValue(undefined);
     services.__mockProfileService.bootstrapSession.mockResolvedValue({
       profile: {
@@ -146,44 +146,19 @@ describe("Account deletion self-service", () => {
     jest.restoreAllMocks();
   });
 
-  it("shows Delete Account action for signed-in users", () => {
+  it("shows delete account or data link for signed-in users", () => {
     render(<AccountScreen />);
 
-    expect(screen.getByText("Delete Account")).toBeTruthy();
+    expect(screen.getByText(`Delete account or data at ${ACCOUNT_DELETE_URL.replace("https://", "")}`)).toBeTruthy();
   });
 
-  it("deletes account after confirmation and transitions to anonymous session", async () => {
-    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
-    const services = jest.requireMock("@/src/services") as { __mockProfileService: MockProfileService };
-
+  it("opens the public delete page when the link is pressed", async () => {
     render(<AccountScreen />);
 
-    fireEvent.press(screen.getByText("Delete Account"));
-
-    expect(alertSpy).toHaveBeenCalledWith(
-      "Delete Account",
-      "This permanently deletes your profile and saved library data. This action cannot be undone.",
-      expect.any(Array)
-    );
-
-    const alertButtons = alertSpy.mock.calls[0]?.[2] as AlertButton[] | undefined;
-    const deleteButton = alertButtons?.find((button) => button.text === "Delete Account");
-    expect(deleteButton?.style).toBe("destructive");
-
-    deleteButton?.onPress?.();
+    fireEvent.press(screen.getByText(`Delete account or data at ${ACCOUNT_DELETE_URL.replace("https://", "")}`));
 
     await waitFor(() => {
-      expect(services.__mockProfileService.deleteAccount).toHaveBeenCalledTimes(1);
+      expect(Linking.openURL).toHaveBeenCalledWith(ACCOUNT_DELETE_URL);
     });
-    expect(services.__mockProfileService.signOut).toHaveBeenCalledTimes(1);
-    expect(services.__mockProfileService.bootstrapSession).toHaveBeenCalledTimes(1);
-    expect(baseUserState.setUserSession).toHaveBeenCalledWith(
-      expect.objectContaining({
-        userId: "anon-user",
-        isAnonymous: true,
-      })
-    );
-    expect(baseAudioState.resetAudioState).toHaveBeenCalledTimes(1);
-    await screen.findByText("Your account has been deleted. You're now in anonymous mode.");
   });
 });

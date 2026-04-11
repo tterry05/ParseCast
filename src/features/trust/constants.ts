@@ -6,3 +6,4 @@ export const PUBLIC_WEBSITE_URL = "https://www.parsecast.app";
 export const PRIVACY_POLICY_URL = `${PUBLIC_WEBSITE_URL}/privacy`;
 export const TERMS_AND_CONDITIONS_URL = `${PUBLIC_WEBSITE_URL}/terms`;
 export const SUPPORT_URL = `${PUBLIC_WEBSITE_URL}/support`;
+export const ACCOUNT_DELETE_URL = `${PUBLIC_WEBSITE_URL}/delete`;
