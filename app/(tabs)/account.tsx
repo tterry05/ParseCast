@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ProfileService, resolvePremiumAccountSummary } from "@/src/services";
+import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { EntitlementStatus, Entitlements, PremiumAccountSummary, UserProfile } from "@/src/types";
@@ -164,6 +165,10 @@ function resolveFallbackEntitlementStatus(
 
 function resolveSubscriptionManageUrl(): string {
   return Platform.OS === "ios" ? APPLE_SUBSCRIPTION_MANAGE_URL : GOOGLE_SUBSCRIPTION_MANAGE_URL;
+}
+
+function resolveSubscriptionPlatform(): "ios" | "android" {
+  return Platform.OS === "ios" ? "ios" : "android";
 }
 
 export default function AccountScreen() {
@@ -638,6 +643,9 @@ function UserProfileSection({
           void onManageSubscription();
         }
       : onOpenPremiumPlans;
+  const subscriptionPlatform = resolveSubscriptionPlatform();
+  const recurringDisclosure = getRecurringSubscriptionDisclosure(subscriptionPlatform);
+  const manageSubscriptionLabel = getSubscriptionManageLabel(subscriptionPlatform);
 
   return (
     <View style={ui.card}>
@@ -687,6 +695,18 @@ function UserProfileSection({
             <Text style={ui.secondaryButtonText}>Manage Subscription</Text>
           </Pressable>
         ) : null}
+        <View style={styles.membershipBillingRow}>
+          <Text style={[ui.bodyText, styles.membershipBillingText]}>{recurringDisclosure}</Text>
+          <Pressable
+            accessibilityRole="button"
+            disabled={loading}
+            onPress={() => {
+              void onManageSubscription();
+            }}
+          >
+            <Text style={styles.membershipBillingLink}>{manageSubscriptionLabel}</Text>
+          </Pressable>
+        </View>
       </View>
     </View>
   );
@@ -854,5 +874,19 @@ const createStyles = (palette: AppPalette) => StyleSheet.create({
   },
   membershipSecondaryAction: {
     marginTop: spacing.sm,
+  },
+  membershipBillingRow: {
+    marginTop: spacing.md,
+  },
+  membershipBillingText: {
+    color: palette.textSecondary,
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  membershipBillingLink: {
+    color: palette.textSecondary,
+    fontSize: 13,
+    fontWeight: "600",
+    marginTop: spacing.xs,
   },
 });

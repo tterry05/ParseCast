@@ -22,6 +22,7 @@ import { ProfileService } from "@/src/services";
 import {
   RevenueCatService,
   getRevenueCatApiKey,
+  getRecurringSubscriptionDisclosure,
   hasRevenueCatKey,
   type RevenueCatCurrentOffering,
   type RevenueCatOfferingPackage,
@@ -223,12 +224,13 @@ export default function PaywallModalScreen() {
   }, [purchasePackageId, refreshMonetizationState, restoringPurchases]);
 
   const premiumCtaLabel = primaryPremiumPackage
-    ? `Start Premium — ${primaryPremiumPackage.localizedPrice}`
+    ? `Start Premium (auto-renews monthly) — ${primaryPremiumPackage.localizedPrice}`
     : "Premium unavailable";
   const isPurchasingPremium =
     purchasePackageId !== null &&
     primaryPremiumPackage !== null &&
     purchasePackageId === primaryPremiumPackage.packageIdentifier;
+  const recurringDisclosure = getRecurringSubscriptionDisclosure(resolveRevenueCatPlatform());
 
   return (
     <>
@@ -268,6 +270,7 @@ export default function PaywallModalScreen() {
           <Text style={ui.bodyText}>✅ Ad-free listening</Text>
           <Text style={ui.bodyText}>✅ Download episodes</Text>
           <Text style={ui.bodyText}>✅ Early access to new features</Text>
+          <Text style={styles.recurringDisclosure}>{recurringDisclosure}</Text>
         </View>
 
         <View style={ui.card}>
@@ -387,6 +390,12 @@ const createStyles = (palette: AppPalette) =>
       fontSize: 14,
       lineHeight: 20,
       marginBottom: spacing.sm,
+    },
+    recurringDisclosure: {
+      color: palette.textSecondary,
+      fontSize: 13,
+      lineHeight: 18,
+      marginTop: spacing.md,
     },
     primaryCta: {
       marginTop: spacing.xs,

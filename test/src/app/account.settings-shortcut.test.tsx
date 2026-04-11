@@ -1,7 +1,9 @@
 import React from "react";
 import { render, screen } from "@testing-library/react-native";
+import { Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
+import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -289,6 +291,38 @@ describe("Account screen premium status and settings shortcut removal", () => {
     expect(screen.queryByText("Manage Subscription")).toBeNull();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
+  });
+
+  it("shows recurring billing guidance with a store-managed link", () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "free",
+          isPremium: false,
+          trialGenerationsRemaining: 1,
+        }),
+        monetization: createMonetizationState({
+          planTier: "free",
+          entitlements: {
+            proAccess: "inactive",
+            generationAccess: "blocked",
+            trialGenerationsRemaining: 1,
+            subscriptionCredits: 0,
+            creditBalance: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: null,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    const platform = Platform.OS === "ios" ? "ios" : "android";
+    expect(screen.getByText(getRecurringSubscriptionDisclosure(platform))).toBeTruthy();
+    expect(screen.getByText(getSubscriptionManageLabel(platform))).toBeTruthy();
   });
 
   it("shows premium status with manage subscription action for active premium users", () => {
