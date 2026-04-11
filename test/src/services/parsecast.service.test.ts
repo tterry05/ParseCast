@@ -296,6 +296,15 @@ describe("mapProfileRow", () => {
     expect(mapped.preferredPlaybackSpeed).toBe(1);
     expect(mapped.preferredAudioQuality).toBe("standard");
   });
+
+  it("defaults trial generations when profile data is missing", () => {
+    const row = {
+      ...createProfileRow(),
+      trial_generations_remaining: null,
+    } as unknown as ProfileRow;
+
+    expect(mapProfileRow(row).trialGenerationsRemaining).toBe(3);
+  });
 });
 
 describe("LibraryService extraction boundaries", () => {
@@ -1242,7 +1251,7 @@ describe("ProfileService bootstrap logging", () => {
     expect(bootstrap.profile).toMatchObject({
       id: "anon-user",
       planTier: "free",
-      trialGenerationsRemaining: 0,
+      trialGenerationsRemaining: 3,
       creditBalance: 0,
       isPremium: false,
       premiumExpiresAt: null,

@@ -4,12 +4,14 @@ import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 import type { VoiceId } from "@/src/types";
 
+const DEFAULT_TRIAL_GENERATIONS = 3;
+
 const defaultMonetizationState = {
   planTier: "free" as const,
   entitlements: {
     proAccess: "unknown" as const,
     generationAccess: "unknown" as const,
-    trialGenerationsRemaining: 0,
+    trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
     subscriptionCredits: 0,
     creditBalance: 0,
     rewardedGrantCount: 0,
@@ -95,6 +97,7 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
       userId: null,
       isAnonymous: true,
       profile: null,
+      monetization: defaultMonetizationState,
     });
   },
   setBootstrapStatus: (bootstrapStatus, errorMessage = null) => {

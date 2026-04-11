@@ -4,6 +4,8 @@ import { runtimeConfig } from "@/src/config/runtime";
 import { invokeEdgeFunction, mapFunctionError } from "@/src/services/edge-function.service";
 import { supabase } from "@/src/services/supabase";
 
+const DEFAULT_TRIAL_GENERATIONS = 3;
+
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) {
     const message = error.message.trim();
@@ -39,7 +41,7 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
   const adRewardChars = row.ad_reward_chars ?? 0;
   const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
   const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
-  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? 0, 0);
+  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? DEFAULT_TRIAL_GENERATIONS, 0);
   const subscriptionCredits = Math.max(row.subscription_credits ?? 0, 0);
   const creditBalance = Math.max(row.credit_balance ?? 0, 0);
   const isPremium = Boolean(row.is_premium);
@@ -1013,7 +1015,7 @@ export class ProfileService implements IProfileService {
       lastResetAt: null,
       createdAt: null,
       updatedAt: null,
-      trialGenerationsRemaining: 0,
+      trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
       subscriptionCredits: 0,
       creditBalance: 0,
       isPremium: false,
@@ -1039,6 +1041,7 @@ export class ProfileService implements IProfileService {
     const { error: quotaUpsertError } = await supabase.from("user_quotas").upsert(
       {
         user_id: userId,
+        trial_generations_remaining: DEFAULT_TRIAL_GENERATIONS,
       },
       {
         onConflict: "user_id",
