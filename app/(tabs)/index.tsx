@@ -14,6 +14,7 @@ import type { DownloadProgress, Episode } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 
 const logger = createClientLogger("hot-stories-screen");
+const SEARCH_DELAY_MS = 500;
 
 type AppUiStyles = ReturnType<typeof createAppUiStyles>;
 
@@ -42,13 +43,15 @@ type HotStoriesState = {
   searchQueryDraft: string;
   isApplyingSearch: boolean;
   filtersExpanded: boolean;
+  hasSearched: boolean;
 };
 
 type HotStoriesAction =
   | { type: "SYNC_PARAMS"; payload: { query?: string; subreddit?: string; sort?: string } }
   | { type: "UPDATE_FILTER"; key: keyof HotStoriesFilterState; value: HotStoriesFilterState[keyof HotStoriesFilterState] }
   | { type: "CLEAR_FILTERS" }
-  | { type: "START_SEARCH"; payload: { query: string } }
+  | { type: "START_SEARCH" }
+  | { type: "APPLY_SEARCH"; payload: { query: string } }
   | { type: "FINISH_SEARCH" }
   | { type: "SET_SEARCH_QUERY_DRAFT"; payload: string }
   | { type: "TOGGLE_FILTERS" };
@@ -79,6 +82,7 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
         }),
         searchQueryDraft: action.payload.query ?? state.searchQueryDraft,
         filtersExpanded: true,
+        hasSearched: true,
       };
     case "UPDATE_FILTER":
       return { ...state, filters: { ...state.filters, [action.key]: action.value } };
@@ -87,9 +91,14 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
         ...state,
         filters: createDefaultFilters(),
         searchQueryDraft: "",
+        filtersExpanded: false,
+        hasSearched: false,
+        isApplyingSearch: false,
       };
     case "START_SEARCH":
-      return { ...state, isApplyingSearch: true, filters: { ...state.filters, query: action.payload.query } };
+      return { ...state, isApplyingSearch: true, filtersExpanded: false, hasSearched: true };
+    case "APPLY_SEARCH":
+      return { ...state, filters: { ...state.filters, query: action.payload.query } };
     case "FINISH_SEARCH":
       return { ...state, isApplyingSearch: false };
     case "SET_SEARCH_QUERY_DRAFT":
@@ -175,6 +184,8 @@ export default function HotStoriesScreen() {
 
   const { cards, status, errorMessage, isFetching, hasPicks, refetch, retry, toggleLike } = useHotStoriesFeed();
 
+  const hasInitialSearch = Boolean(searchParams.query || searchParams.subreddit || searchParams.sort);
+
   const [state, dispatch] = useReducer(hotStoriesReducer, {
     filters: createDefaultFilters({
       query: searchParams.query ?? "",
@@ -183,10 +194,11 @@ export default function HotStoriesScreen() {
     }),
     searchQueryDraft: searchParams.query ?? "",
     isApplyingSearch: false,
-    filtersExpanded: Boolean(searchParams.query || searchParams.subreddit || searchParams.sort),
+    filtersExpanded: hasInitialSearch,
+    hasSearched: hasInitialSearch,
   });
 
-  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded } = state;
+  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched } = state;
 
   useEffect(() => {
     if (searchParams.query !== undefined || searchParams.subreddit !== undefined || searchParams.sort !== undefined) {
@@ -233,8 +245,16 @@ export default function HotStoriesScreen() {
   const hasFilteredPicks = filteredCards.length > 0;
 
   const handleSearchStories = useCallback(async () => {
+    if (isApplyingSearch) {
+      return;
+    }
+
     const query = searchQueryDraft.trim();
-    dispatch({ type: "START_SEARCH", payload: { query } });
+    dispatch({ type: "START_SEARCH" });
+
+    await new Promise((resolve) => setTimeout(resolve, SEARCH_DELAY_MS));
+
+    dispatch({ type: "APPLY_SEARCH", payload: { query } });
 
     try {
       await refetch("manual", { sort: filters.sort, window: filters.age });
@@ -245,7 +265,7 @@ export default function HotStoriesScreen() {
     } finally {
       dispatch({ type: "FINISH_SEARCH" });
     }
-  }, [filters.age, filters.sort, refetch, searchQueryDraft]);
+  }, [filters.age, filters.sort, isApplyingSearch, refetch, searchQueryDraft]);
 
   const handleAccountPress = useCallback(() => {
     router.push(accountRoute);
@@ -372,6 +392,8 @@ export default function HotStoriesScreen() {
         onSearch={() => {
           void handleSearchStories();
         }}
+        showResetSearch={hasSearched}
+        onResetSearch={handleClearFilters}
         filtersExpanded={filtersExpanded}
         onToggleFilters={() => dispatch({ type: "TOGGLE_FILTERS" })}
         filters={filters}
@@ -455,6 +477,8 @@ interface SearchAndFilterSectionProps {
   onSearchQueryChange: (value: string) => void;
   isApplyingSearch: boolean;
   onSearch: () => void;
+  showResetSearch: boolean;
+  onResetSearch: () => void;
   filtersExpanded: boolean;
   onToggleFilters: () => void;
   filters: HotStoriesFilterState;
@@ -470,6 +494,8 @@ function SearchAndFilterSection({
   onSearchQueryChange,
   isApplyingSearch,
   onSearch,
+  showResetSearch,
+  onResetSearch,
   filtersExpanded,
   onToggleFilters,
   filters,
@@ -485,16 +511,27 @@ function SearchAndFilterSection({
       <TextInput
         value={searchQueryDraft}
         onChangeText={onSearchQueryChange}
+        onSubmitEditing={onSearch}
         placeholder="Search stories..."
         placeholderTextColor={palette.textMuted}
         autoCapitalize="none"
         autoCorrect={false}
+        returnKeyType="search"
         style={ui.input}
       />
       <Pressable style={[ui.primaryButton, styles.searchButton, isApplyingSearch ? styles.searchButtonDisabled : null]} onPress={onSearch} disabled={isApplyingSearch}>
         {isApplyingSearch ? <ActivityIndicator testID="hot-stories-search-loading-indicator" size="small" color="#000000" /> : null}
         <Text style={ui.primaryButtonText}>{isApplyingSearch ? "Searching…" : "Search"}</Text>
       </Pressable>
+      {showResetSearch ? (
+        <Pressable
+          style={[ui.secondaryButton, styles.resetSearchButton, isApplyingSearch ? styles.searchButtonDisabled : null]}
+          onPress={onResetSearch}
+          disabled={isApplyingSearch}
+        >
+          <Text style={ui.secondaryButtonText}>Reset search</Text>
+        </Pressable>
+      ) : null}
       <Pressable onPress={onToggleFilters}>
         <Text style={[styles.filterToggle, { color: palette.accent }]}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</Text>
       </Pressable>
@@ -795,6 +832,9 @@ const styles = StyleSheet.create({
   },
   searchButtonDisabled: {
     opacity: 0.7,
+  },
+  resetSearchButton: {
+    marginBottom: spacing.sm,
   },
   filterToggle: {
     fontSize: 14,
