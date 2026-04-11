@@ -801,9 +801,6 @@ function TrustLegalSection({ ui }: { ui: any }) {
   return (
     <View style={ui.card}>
       <Text style={ui.sectionTitle}>Trust & Legal</Text>
-      <Text style={ui.bodyText}>
-        Review ParseCast legal policies and requirements before generating content, subscribing, or publishing to app stores. NSFW and explicit language content may be blocked.
-      </Text>
       <Pressable
         style={ui.secondaryButton}
         onPress={() => {
