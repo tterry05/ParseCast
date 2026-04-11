@@ -11,6 +11,15 @@ jest.mock("@/src/store", () => ({
   useUserStore: jest.fn(),
 }));
 
+jest.mock("react-native-safe-area-context", () => ({
+  useSafeAreaInsets: () => ({
+    top: 0,
+    bottom: 0,
+    left: 0,
+    right: 0,
+  }),
+}));
+
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 
 type BannerType = "info" | "warning" | "error" | null;
@@ -101,4 +110,45 @@ describe("AppBanner", () => {
 
     expect(tree.toJSON()).toBeNull();
   });
+
+  it("renders close icon with proper right alignment", () => {
+    setBannerState("Maintenance tonight", "warning");
+
+    render(<AppBanner topInset={12} />);
+
+    const dismissButton = screen.getByTestId("app-banner-dismiss");
+    expect(dismissButton).toBeTruthy();
+
+    const flattenedStyle = StyleSheet.flatten(dismissButton.props.style) as {
+      position?: string;
+      width?: number;
+      height?: number;
+      right?: number;
+      top?: number;
+      alignItems?: string;
+      justifyContent?: string;
+    };
+
+    expect(flattenedStyle.position).toBe("absolute");
+    expect(flattenedStyle.width).toBe(32);
+    expect(flattenedStyle.height).toBe(32);
+    expect(flattenedStyle.right).toBeGreaterThanOrEqual(spacing.md);
+    expect(flattenedStyle.top).toBe(12);
+    expect(flattenedStyle.alignItems).toBe("center");
+    expect(flattenedStyle.justifyContent).toBe("center");
+  });
+
+  it("close icon maintains accessibility touch target size", () => {
+    setBannerState("Maintenance tonight", "warning");
+
+    render(<AppBanner topInset={12} />);
+
+    const dismissButton = screen.getByTestId("app-banner-dismiss");
+    const buttonProps = dismissButton.props;
+
+    expect(buttonProps.hitSlop).toBe(8);
+    expect(buttonProps.accessibilityLabel).toBe("Dismiss admin banner");
+    expect(buttonProps.accessibilityRole).toBe("button");
+  });
 });
+

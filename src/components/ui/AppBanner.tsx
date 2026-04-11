@@ -1,5 +1,6 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Banner } from "@/src/components/ui/Banner";
 import { useUserStore } from "@/src/store";
@@ -10,6 +11,7 @@ interface AppBannerProps {
 }
 
 export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
+  const insets = useSafeAreaInsets();
   const bannerMessage = useUserStore((state) => state.safetyToggles.bannerMessage);
   const bannerType = useUserStore((state) => state.safetyToggles.bannerType);
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
@@ -30,7 +32,7 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
 
   return (
     <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
-      <View style={styles.container}>
+      <View style={[styles.container, { paddingRight: Math.max(spacing.md, insets.right + spacing.md) }]}>
         <Banner message={bannerMessage} type={bannerType} />
         <Pressable
           accessibilityRole="button"
@@ -39,7 +41,7 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
           onPress={() => {
             setDismissedBannerKey(bannerKey);
           }}
-          style={styles.dismissButton}
+          style={[styles.dismissButton, { right: Math.max(spacing.md, insets.right + spacing.sm) }]}
           testID="app-banner-dismiss"
         >
           <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
@@ -72,7 +74,6 @@ const styles = StyleSheet.create({
   },
   container: {
     paddingHorizontal: spacing.md,
-    paddingRight: spacing.xxl,
     position: "relative",
   },
   dismissButton: {
@@ -80,8 +81,7 @@ const styles = StyleSheet.create({
     height: 32,
     justifyContent: "center",
     position: "absolute",
-    right: spacing.lg,
-    top: 4,
+    top: 12,
     width: 32,
   },
   dismissText: {
@@ -90,3 +90,4 @@ const styles = StyleSheet.create({
     lineHeight: 22,
   },
 });
+
