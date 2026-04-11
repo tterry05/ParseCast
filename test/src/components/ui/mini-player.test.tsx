@@ -2,7 +2,7 @@ import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
-import { MiniPlayer, getMiniPlayerBottomOffset } from "@/src/components/ui/MiniPlayer";
+import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { usePlayer } from "@/src/features/player";
 import type { PlayerState } from "@/src/features/player";
 import { useColorScheme, useKeyboardVisible } from "@/src/hooks";
@@ -138,7 +138,7 @@ describe("MiniPlayer", () => {
   });
 
   it("toggles playback from the play icon without opening the full player", () => {
-    render(<MiniPlayer safeAreaBottomInset={0} />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     const stopPropagation = jest.fn();
     fireEvent(screen.getByTestId("mini-player-play-toggle"), "press", {
@@ -151,7 +151,7 @@ describe("MiniPlayer", () => {
   });
 
   it("opens the full player when the mini-player title area is pressed", () => {
-    render(<MiniPlayer safeAreaBottomInset={0} />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     fireEvent.press(screen.getByText("Example episode title"));
 
@@ -159,12 +159,12 @@ describe("MiniPlayer", () => {
   });
 
   it("positions the overlay using the provided bottom offset", () => {
-    render(<MiniPlayer safeAreaBottomInset={24} />);
+    render(<MiniPlayer bottomOffset={80} />);
 
     const overlay = screen.getByTestId("mini-player-overlay");
     const flattenedStyle = StyleSheet.flatten(overlay.props.style) as { bottom?: number; zIndex?: number; elevation?: number };
 
-    expect(flattenedStyle.bottom).toBe(73);
+    expect(flattenedStyle.bottom).toBe(80);
     expect(flattenedStyle.zIndex).toBe(30);
     // elevation may not be set on web; only check if it exists
     if (flattenedStyle.elevation !== undefined) {
@@ -175,13 +175,13 @@ describe("MiniPlayer", () => {
   it("renders a pause icon when playback is active", () => {
     mockUsePlayer.mockReturnValue(createMockPlayerState({ isPlaying: true }));
 
-    render(<MiniPlayer safeAreaBottomInset={0} />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByText("pause.fill")).toBeTruthy();
   });
 
   it("renders a play icon when playback is inactive", () => {
-    render(<MiniPlayer safeAreaBottomInset={0} />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByText("play.fill")).toBeTruthy();
   });
@@ -190,7 +190,7 @@ describe("MiniPlayer", () => {
     mockUsePlayer.mockReturnValue(createMockPlayerState({ loading: true, isPlaying: false }));
     mockAudioState(mockEpisode, "loading");
 
-    render(<MiniPlayer safeAreaBottomInset={0} />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByTestId("mini-player-play-loading")).toBeTruthy();
     expect(screen.queryByTestId("mini-player-play-icon")).toBeNull();
@@ -200,23 +200,10 @@ describe("MiniPlayer", () => {
     mockUsePlayer.mockReturnValue(createMockPlayerState({ isPlaying: false, loading: false }));
     mockAudioState(mockEpisode, "error");
 
-    render(<MiniPlayer safeAreaBottomInset={0} />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByLabelText("Retry playback")).toBeTruthy();
     expect(screen.getByText("play.fill")).toBeTruthy();
   });
 });
 
-describe("getMiniPlayerBottomOffset", () => {
-  it("adds iOS tab height to safe area inset", () => {
-    expect(getMiniPlayerBottomOffset(24, "ios")).toBe(73);
-  });
-
-  it("adds Android tab height to safe area inset", () => {
-    expect(getMiniPlayerBottomOffset(24, "android")).toBe(80);
-  });
-
-  it("clamps negative safe area inset values", () => {
-    expect(getMiniPlayerBottomOffset(-8, "android")).toBe(56);
-  });
-});

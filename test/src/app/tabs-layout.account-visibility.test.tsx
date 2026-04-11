@@ -18,7 +18,9 @@ jest.mock("expo-router/unstable-native-tabs", () => {
       Label: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
     }
   );
+  const BottomAccessory = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
   (NativeTabs as { Trigger?: typeof Trigger }).Trigger = Trigger;
+  (NativeTabs as { Trigger?: typeof Trigger; BottomAccessory?: typeof BottomAccessory }).BottomAccessory = BottomAccessory;
 
   return {
     NativeTabs,

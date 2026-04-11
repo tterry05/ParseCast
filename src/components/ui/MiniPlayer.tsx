@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { ActivityIndicator, Image, Platform, Pressable, StyleSheet, Text, View, type PlatformOSType } from "react-native";
+import { ActivityIndicator, Image, Pressable, StyleSheet, Text, View } from "react-native";
 import { useRouter } from "expo-router";
 
 import { usePlayer } from "@/src/features/player";
@@ -10,28 +10,16 @@ import { SafeSymbolIcon } from "@/src/components/ui/SafeSymbolIcon";
 import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
 
+type MiniPlayerPlacement = "overlay" | "accessory";
+
 interface MiniPlayerProps {
-  safeAreaBottomInset: number;
+  bottomOffset?: number;
+  placement?: MiniPlayerPlacement;
 }
 
 const MINI_PLAYER_PLAY_ICON_SIZE = 20;
-const MINI_PLAYER_IOS_TAB_BAR_OFFSET = 49;
-const MINI_PLAYER_ANDROID_TAB_BAR_OFFSET = 56;
 
-export function getMiniPlayerBottomOffset(
-  safeAreaBottomInset: number,
-  platform: PlatformOSType = Platform.OS
-): number {
-  const normalizedSafeAreaBottomInset = Number.isFinite(safeAreaBottomInset) ? Math.max(0, safeAreaBottomInset) : 0;
-
-  if (platform === "ios") {
-    return MINI_PLAYER_IOS_TAB_BAR_OFFSET + normalizedSafeAreaBottomInset;
-  }
-
-  return MINI_PLAYER_ANDROID_TAB_BAR_OFFSET + normalizedSafeAreaBottomInset;
-}
-
-export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
+export function MiniPlayer({ bottomOffset, placement = "overlay" }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
   const palette = colors[theme];
@@ -41,7 +29,9 @@ export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
   const playbackStatus = useAudioStore((state) => state.status);
   const { isPlaying, loading, togglePlayback } = usePlayer();
   const [iconUrl, setIconUrl] = useState<string | null>(null);
-  const bottomOffset = getMiniPlayerBottomOffset(safeAreaBottomInset);
+  const isOverlayPlacement = placement === "overlay";
+  const normalizedBottomOffset =
+    typeof bottomOffset === "number" && Number.isFinite(bottomOffset) ? Math.max(0, bottomOffset) : 0;
 
   useEffect(() => {
     let isMounted = true;
@@ -55,14 +45,15 @@ export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
           console.warn("[MiniPlayer] Failed to load artwork", error);
         }
       }
-      
+
       if (isMounted) {
         setIconUrl(url);
         if (currentEpisode) {
           console.debug("[MiniPlayer] Updated artwork and position", {
             subreddit: currentEpisode.subreddit,
             hasCustomArtwork: Boolean(url),
-            bottomOffset,
+            placement,
+            bottomOffset: isOverlayPlacement ? normalizedBottomOffset : undefined,
           });
         }
       }
@@ -73,7 +64,7 @@ export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
     return () => {
       isMounted = false;
     };
-  }, [bottomOffset, currentEpisode]);
+  }, [currentEpisode, isOverlayPlacement, normalizedBottomOffset, placement]);
 
   if (!currentEpisode || keyboardVisible) {
     return null;
@@ -95,10 +86,11 @@ export function MiniPlayer({ safeAreaBottomInset }: MiniPlayerProps) {
       testID="mini-player-overlay"
       style={[
         styles.container,
+        isOverlayPlacement ? styles.overlay : styles.accessory,
         {
           backgroundColor: palette.surfaceElevated,
           borderTopColor: palette.border,
-          bottom: bottomOffset,
+          ...(isOverlayPlacement ? { bottom: normalizedBottomOffset } : null),
         },
       ]}
       onPress={() => router.push("/player")}
@@ -151,10 +143,16 @@ const styles = StyleSheet.create({
   container: {
     borderTopWidth: 1,
     left: 0,
-    position: "absolute",
     right: 0,
+    width: "100%",
     zIndex: 30,
     boxShadow: "0px -2px 10px rgba(0,0,0,0.15)",
+  },
+  overlay: {
+    position: "absolute",
+  },
+  accessory: {
+    position: "relative",
   },
   progressTrack: {
     backgroundColor: "rgba(255,255,255,0.08)",

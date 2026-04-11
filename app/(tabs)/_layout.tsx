@@ -1,4 +1,4 @@
-import { StyleSheet, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
 import { NativeTabs } from "expo-router/unstable-native-tabs";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
@@ -16,6 +16,10 @@ export default function TabLayout() {
   const keyboardVisible = useKeyboardVisible();
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
+  const supportsBottomAccessory = Platform.OS === "ios" && Number(Platform.Version) >= 26;
+  const normalizedBottomInset = Number.isFinite(insets.bottom) ? Math.max(0, insets.bottom) : 0;
+  const legacyTabBarHeight = Platform.OS === "ios" ? 49 : 56;
+  const miniPlayerOffset = normalizedBottomInset + legacyTabBarHeight;
   return (
     <View style={styles.container}>
       <View style={styles.content}>
@@ -40,6 +44,11 @@ export default function TabLayout() {
           tintColor={palette.tabBarBorder}
           hidden={keyboardVisible}
         >
+          {supportsBottomAccessory ? (
+            <NativeTabs.BottomAccessory>
+              <MiniPlayer placement="accessory" />
+            </NativeTabs.BottomAccessory>
+          ) : null}
           <NativeTabs.Trigger name="index">
             <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
             <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
@@ -66,7 +75,7 @@ export default function TabLayout() {
           </NativeTabs.Trigger>
         </NativeTabs>
       </View>
-      <MiniPlayer safeAreaBottomInset={insets.bottom} />
+      {supportsBottomAccessory ? null : <MiniPlayer bottomOffset={miniPlayerOffset} />}
     </View>
   );
 }
