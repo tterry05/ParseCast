@@ -14,6 +14,7 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
+import { ACCOUNT_DELETE_URL } from "@/src/features/trust/constants";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ProfileService, resolvePremiumAccountSummary } from "@/src/services";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
@@ -197,6 +198,8 @@ export default function AccountScreen() {
     pendingVerification: null,
   });
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
+  const deletePageLabel = ACCOUNT_DELETE_URL.replace("https://", "");
+  const deleteFallbackMessage = `Open ${deletePageLabel} to request account or data deletion.`;
 
   const savePendingVerification = useCallback((value: { email: string } | null) => {
     try {
@@ -406,30 +409,19 @@ export default function AccountScreen() {
     ]);
   }, [resetAudioState, setUserSession]);
 
-  const handleDeleteAccount = useCallback(() => {
-    Alert.alert("Delete Account", "This permanently deletes your profile and saved library data. This action cannot be undone.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Delete Account",
-        style: "destructive",
-        onPress: async () => {
-          dispatch({ type: "SET_LOADING", payload: true });
-          try {
-            await profileService.deleteAccount();
-            await profileService.signOut();
-            resetAudioState();
-            const anon = await profileService.bootstrapSession();
-            dispatch({ type: "SET_MESSAGE", payload: "Your account has been deleted. You're now in anonymous mode." });
-            setUserSession({ userId: anon.profile.id, isAnonymous: true, profile: anon.profile });
-            dispatch({ type: "SET_LOADING", payload: false });
-          } catch (err) {
-            Alert.alert("Error", "Failed to delete account. Please try again.");
-            dispatch({ type: "SET_LOADING", payload: false });
-          }
-        },
-      },
-    ]);
-  }, [resetAudioState, setUserSession]);
+  const handleOpenDeletePage = useCallback(async () => {
+    try {
+      const supported = await Linking.canOpenURL(ACCOUNT_DELETE_URL);
+      if (!supported) {
+        Alert.alert("Delete request unavailable", deleteFallbackMessage);
+        return;
+      }
+
+      await Linking.openURL(ACCOUNT_DELETE_URL);
+    } catch {
+      Alert.alert("Delete request unavailable", deleteFallbackMessage);
+    }
+  }, [deleteFallbackMessage]);
 
   const premiumSummary = useMemo<PremiumAccountSummary | null>(() => {
     if (!profile) {
@@ -478,6 +470,10 @@ export default function AccountScreen() {
   if (!isAnonymous && profile) {
     return (
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={ui.heroCard}>
+          <Text style={ui.heroTitle}>Account</Text>
+          <Text style={ui.heroSubtitle}>Manage subscriptions and data requests in one place.</Text>
+        </View>
         <UserProfileSection
           profile={profile as AccountProfile}
           premiumSummary={premiumSummary}
@@ -495,11 +491,21 @@ export default function AccountScreen() {
         )}
         <View style={ui.card}>
           <Text style={ui.sectionTitle}>Account Actions</Text>
-          <Pressable style={ui.secondaryButton} onPress={handleSignOut} disabled={state.loading}>
+          <Pressable style={ui.secondaryButton} onPress={handleManageSubscription} disabled={state.loading}>
+            <Text style={ui.secondaryButtonText}>Manage Subscription</Text>
+          </Pressable>
+          <Pressable style={[ui.secondaryButton, styles.accountActionButton]} onPress={handleSignOut} disabled={state.loading}>
             <Text style={ui.secondaryButtonText}>Sign Out</Text>
           </Pressable>
-          <Pressable style={[ui.secondaryButton, { marginTop: spacing.md }]} onPress={handleDeleteAccount} disabled={state.loading}>
-            <Text style={[ui.secondaryButtonText, { color: palette.danger }]}>Delete Account</Text>
+          <Pressable
+            accessibilityRole="link"
+            style={[ui.secondaryButton, styles.accountActionButton]}
+            onPress={handleOpenDeletePage}
+            disabled={state.loading}
+          >
+            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>
+              Delete account or data at {deletePageLabel}
+            </Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -511,7 +517,7 @@ export default function AccountScreen() {
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
         <View style={ui.heroCard}>
           <Text style={ui.heroTitle}>Account</Text>
-          <Text style={ui.heroSubtitle}>Sign in to sync your library and preferences across devices.</Text>
+          <Text style={ui.heroSubtitle}>Sign in to manage subscriptions, sync your library, and update account preferences.</Text>
         </View>
 
         {readOnlyModeEnabled && (
@@ -636,7 +642,7 @@ function UserProfileSection({
   const contactLabel =
     typeof profile.email === "string" && profile.email.trim().length > 0
       ? profile.email
-      : `User ${profile.id}`;
+      : "Signed-in member";
   const primaryActionHandler =
     summary.primaryAction === "manage"
       ? () => {
@@ -649,7 +655,7 @@ function UserProfileSection({
 
   return (
     <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Profile</Text>
+      <Text style={ui.sectionTitle}>Account Overview</Text>
       <View style={styles.profileRow}>
         <View style={styles.profileInfo}>
           <Text style={ui.bodyText}>{contactLabel}</Text>
@@ -815,6 +821,14 @@ const createStyles = (palette: AppPalette) => StyleSheet.create({
   },
   authHint: {
     marginTop: spacing.xs,
+  },
+  accountActionButton: {
+    marginTop: spacing.md,
+  },
+  deleteLinkText: {
+    color: palette.danger,
+    fontWeight: "600",
+    textAlign: "center",
   },
   profileRow: {
     flexDirection: "row",

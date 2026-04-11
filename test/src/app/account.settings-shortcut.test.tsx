@@ -288,7 +288,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
-    expect(screen.queryByText("Manage Subscription")).toBeNull();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
   });
@@ -354,7 +354,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
@@ -386,7 +386,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
@@ -418,7 +418,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
@@ -450,6 +450,6 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Plan status unavailable")).toBeTruthy();
     expect(screen.getByText("View Premium Plans")).toBeTruthy();
-    expect(screen.getByText("Manage Subscription")).toBeTruthy();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
   });
 });
