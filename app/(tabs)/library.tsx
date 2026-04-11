@@ -144,7 +144,7 @@ export default function LibraryScreen() {
   const profile = useUserStore((state) => state.profile);
   const monetization = useUserStore((state) => state.monetization);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const routeParams = useLocalSearchParams<{ cacheHitSync?: string | string[] }>();
+  const routeParams = useLocalSearchParams<{ cacheHitSync?: string | string[]; generationQueuedSync?: string | string[] }>();
   const [activeTab, setActiveTab] = useState<LibraryTab>("episodes");
   const [localError, setLocalError] = useState<string | null>(null);
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
@@ -155,6 +155,9 @@ export default function LibraryScreen() {
   const [editingPlaylistName, setEditingPlaylistName] = useState("");
   const [editingPlaylistDescription, setEditingPlaylistDescription] = useState("");
   const lastHandledCacheHitSyncTokenRef = useRef<string | null>(null);
+  const lastHandledQueuedSyncTokenRef = useRef<string | null>(null);
+  const previousPendingIdsRef = useRef<Set<string> | null>(null);
+  const previousEpisodeIdsRef = useRef<Set<string> | null>(null);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
   const accountRoute: LibraryRoute = resolveAccountEntryRoute(accountTabEnabled);
   const hasPlaylistAccess = hasPlaylistEntitlement(profile, monetization, isAnonymous);
@@ -194,6 +197,14 @@ export default function LibraryScreen() {
     return rawValue ?? null;
   }, [routeParams.cacheHitSync]);
 
+  const queuedSyncToken = useMemo(() => {
+    const rawValue = routeParams.generationQueuedSync;
+    if (Array.isArray(rawValue)) {
+      return rawValue[0] ?? null;
+    }
+    return rawValue ?? null;
+  }, [routeParams.generationQueuedSync]);
+
   useEffect(() => {
     if (!cacheHitSyncToken || lastHandledCacheHitSyncTokenRef.current === cacheHitSyncToken) {
       return;
@@ -203,6 +214,34 @@ export default function LibraryScreen() {
     setStatusMessage("Cache-hit episode synced to your library.");
     void refreshEpisodes();
   }, [cacheHitSyncToken, refreshEpisodes]);
+
+  useEffect(() => {
+    if (!queuedSyncToken || lastHandledQueuedSyncTokenRef.current === queuedSyncToken) {
+      return;
+    }
+
+    lastHandledQueuedSyncTokenRef.current = queuedSyncToken;
+    setStatusMessage("Generation queued. We'll let you know when it's ready.");
+    void refreshEpisodes();
+  }, [queuedSyncToken, refreshEpisodes]);
+
+  useEffect(() => {
+    const currentPendingIds = new Set(pendingGenerations.map((job) => job.id));
+    const currentEpisodeIds = new Set(episodes.map((episode) => episode.id));
+
+    if (previousPendingIdsRef.current && previousEpisodeIdsRef.current) {
+      const hadPendingJobs = previousPendingIdsRef.current.size > 0;
+      const pendingReduced = Array.from(previousPendingIdsRef.current).some((jobId) => !currentPendingIds.has(jobId));
+      const hasNewEpisode = Array.from(currentEpisodeIds).some((episodeId) => !previousEpisodeIdsRef.current?.has(episodeId));
+
+      if (hadPendingJobs && pendingReduced && hasNewEpisode) {
+        setStatusMessage("Your episode is ready in the library.");
+      }
+    }
+
+    previousPendingIdsRef.current = currentPendingIds;
+    previousEpisodeIdsRef.current = currentEpisodeIds;
+  }, [episodes, pendingGenerations]);
 
   const hasPendingGenerations = pendingGenerations.length > 0;
 
