@@ -1,5 +1,14 @@
 name: Build and Submit
 
+# Mobile EAS builds are gated to manual triggers to keep CI fast.
+# To trigger a mobile build manually:
+#   1. Via GitHub UI: Go to "Actions" tab -> "Build and Submit" -> "Run workflow"
+#   2. Via CLI: gh workflow run cd.yml --ref <branch>
+#   3. Optionally check "Submit to stores" to submit builds to app stores after build
+#
+# This workflow only runs automatically on main branch pushes for CD/deployment.
+# For development/PR work, use manual dispatch.
+
 on:
   push:
     branches:
