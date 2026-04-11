@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useReducer } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -17,6 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
+import { Banner } from "@/src/components/ui/Banner";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing } from "@/src/theme";
@@ -127,7 +128,8 @@ export default function HomeScreen() {
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
-  const { loading: isGenerating, generate } = useGenerateAudio();
+  const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
+  const [processingNotice, setProcessingNotice] = useState<string | null>(null);
 
   const [state, dispatch] = useReducer(generationReducer, {
     redditUrl: "",
@@ -154,6 +156,15 @@ export default function HomeScreen() {
     }
   }, [state.podcastGuestVoiceId, state.podcastHostVoiceId, voicePreference]);
 
+  useEffect(() => {
+    if (isGenerating) {
+      setProcessingNotice(statusMessage || "Submitting to the queue...");
+      return;
+    }
+
+    setProcessingNotice(null);
+  }, [isGenerating, statusMessage]);
+
   const submitGenerationRequest = useCallback(async (requestPayload: GenerateAudioRequest, isRetry: boolean) => {
     const requestKey = [
       requestPayload.mode ?? "narration",
@@ -170,7 +181,7 @@ export default function HomeScreen() {
     if (result.outcome === "queued") {
       logger.info("generation.request.completed", { requestKey, isRetry });
       dispatch({ type: "SET_REDDIT_URL", payload: "" });
-      router.push("/(tabs)/library");
+      router.push(`/(tabs)/library?generationQueuedSync=${Date.now()}` as never);
       return true;
     }
 
@@ -244,6 +255,12 @@ export default function HomeScreen() {
         {isAnonymous && !readOnlyModeEnabled && (
           <AuthCtaCard accountRoute={accountRoute} ui={ui} />
         )}
+
+        {processingNotice ? (
+          <View style={styles.processingNotice}>
+            <Banner message={processingNotice} type="info" />
+          </View>
+        ) : null}
 
         <GenerationForm
           redditUrl={state.redditUrl}
@@ -486,5 +503,8 @@ const styles = StyleSheet.create({
   },
   cacheReuseMetaLine: {
     marginTop: spacing.xs,
+  },
+  processingNotice: {
+    marginTop: spacing.md,
   },
 });
