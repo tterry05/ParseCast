@@ -31,6 +31,10 @@ interface ReportedIssueRow {
   created_at: string;
 }
 
+interface ReportedIssueSnapshotRow extends ReportedIssueRow {
+  reason: string;
+}
+
 initSentry();
 
 serveWithSentry("admin-dashboard-snapshot", async (request) => {
@@ -152,7 +156,10 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
       fetchedAt: new Date().toISOString(),
       remoteConfig,
       auditLog: auditLogResult.data ?? [],
-      reportedIssues: reportedIssuesResult.data ?? [],
+      reportedIssues: (reportedIssuesResult.data ?? []).map<ReportedIssueSnapshotRow>((issue) => ({
+        ...issue,
+        reason: issue.issue_details,
+      })),
       lockdown,
     },
     200,
