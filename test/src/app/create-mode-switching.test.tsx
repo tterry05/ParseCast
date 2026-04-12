@@ -1,5 +1,5 @@
 import React from "react";
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react-native";
 import { router } from "expo-router";
 
 import CreateScreen from "@/app/(tabs)/create";
@@ -158,6 +158,17 @@ function renderCreateScreen(overrides?: Partial<CreateUserState>, generateOverri
 describe("Create mode switching", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+  });
+
+  it("renders the Reddit card first and removes the greeting header", () => {
+    renderCreateScreen({
+      isAnonymous: true,
+    });
+
+    const cards = screen.getAllByTestId(/^create-.*-card$/);
+    expect(within(cards[0]!).getByText("Reddit Link")).toBeTruthy();
+    expect(within(cards[1]!).getByText("Sync your library")).toBeTruthy();
+    expect(screen.queryByText(/^Good (morning|afternoon|evening|night)/)).toBeNull();
   });
 
   it("updates the visible mode copy when the toggle changes", () => {
@@ -352,7 +363,7 @@ describe("Create mode switching", () => {
     expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
   });
 
-  it("shows the remaining generation balance summary", () => {
+  it("shows the remaining generation balance summary inline inside the Reddit card for non-pro users", () => {
     renderCreateScreen({
       isAnonymous: true,
       monetization: {
@@ -365,10 +376,31 @@ describe("Create mode switching", () => {
       },
     });
 
-    expect(screen.getByText("Generation balance")).toBeTruthy();
-    expect(screen.getByText("3 generations remaining")).toBeTruthy();
-    expect(screen.getByText("Trial 2 • Subscription credits 1")).toBeTruthy();
-    expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
+    const redditCard = screen.getByTestId("create-reddit-card");
+    const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
+    expect(inlineBalance).toBeTruthy();
+    expect(within(inlineBalance).getByText("Generation balance")).toBeTruthy();
+    expect(within(inlineBalance).getByText("3 generations remaining")).toBeTruthy();
+    expect(within(inlineBalance).getByText("Trial 2 • Subscription credits 1")).toBeTruthy();
+    expect(within(inlineBalance).getByText("Sign in to keep your balance synced.")).toBeTruthy();
+  });
+
+  it("hides inline generation balance for pro users", () => {
+    renderCreateScreen({
+      monetization: {
+        ...baseMonetizationState,
+        planTier: "pro",
+        entitlements: {
+          ...baseMonetizationState.entitlements,
+          proAccess: "active",
+          isPremium: true,
+        },
+      },
+    });
+
+    const redditCard = screen.getByTestId("create-reddit-card");
+    expect(within(redditCard).queryByTestId("create-inline-generation-balance")).toBeNull();
+    expect(within(redditCard).queryByText("Generation balance")).toBeNull();
   });
 
   it("shows a processing notice while the request is submitting", () => {
