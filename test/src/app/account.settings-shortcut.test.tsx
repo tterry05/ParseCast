@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { Linking, Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
+import { resolvePremiumAccountSummary } from "@/src/services";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
 import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -111,6 +112,9 @@ type AccountAudioState = Pick<AppStore, "resetAudioState">;
 
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockResolvePremiumAccountSummary = resolvePremiumAccountSummary as jest.MockedFunction<
+  typeof resolvePremiumAccountSummary
+>;
 
 const baseMonetizationState: AppStore["monetization"] = {
   planTier: "free",
@@ -201,10 +205,11 @@ const premiumExpiryDateFormat: Intl.DateTimeFormatOptions = {
   year: "numeric",
   month: "long",
   day: "numeric",
+  timeZone: "UTC",
 };
 
 function formatPremiumExpiryDate(value: string): string {
-  return new Date(value).toLocaleDateString(undefined, premiumExpiryDateFormat);
+  return new Date(value).toLocaleDateString("en-US", premiumExpiryDateFormat);
 }
 
 function createMonetizationState(
@@ -384,6 +389,48 @@ describe("Account screen premium status and settings shortcut removal", () => {
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
+  it("shows trial end copy when premium summary indicates an active trial", () => {
+    const trialEndsAt = "2099-01-03T12:00:00.000Z";
+    mockResolvePremiumAccountSummary.mockImplementationOnce(() => ({
+      status: "premium",
+      statusLabel: "Trial active",
+      statusDetail: "Your Pro trial is currently active.",
+      entitlementDetail: "Generation access is unlocked by your Pro trial.",
+      primaryAction: "purchase",
+      primaryActionLabel: "Upgrade to Premium",
+      showManageAction: false,
+    }));
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: true,
+          trialGenerationsRemaining: 2,
+          premiumExpiresAt: trialEndsAt,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "active",
+            generationAccess: "allowed",
+            trialGenerationsRemaining: 2,
+            subscriptionCredits: 0,
+            rewardedGrantCount: 0,
+            isPremium: true,
+            premiumExpiresAt: trialEndsAt,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Trial ends")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(trialEndsAt))).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
+  });
+
   it("opens the app store subscription page from the remaining manage subscription action", async () => {
     mockStores({
       user: {
@@ -408,6 +455,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
         }),
       },
     });
+
     const expectedUrl =
       Platform.OS === "ios"
         ? "https://apps.apple.com/account/subscriptions"

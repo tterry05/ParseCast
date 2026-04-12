@@ -41,9 +41,11 @@ type AuthStep = "credentials" | "verify-email";
 
 interface PremiumExpirationMetadata {
   state: "active" | "expired";
-  label: "Premium expires" | "Premium expired";
+  label: "Premium expires" | "Premium expired" | "Trial ends" | "Trial ended";
   formattedDate: string;
 }
+
+type PremiumExpirationLabelContext = "premium" | "trial";
 
 interface AuthState {
   email: string;
@@ -150,7 +152,10 @@ function formatIsoDate(value: unknown): string | null {
   return parsed.toLocaleDateString();
 }
 
-function resolvePremiumExpirationMetadata(value: string | null | undefined): PremiumExpirationMetadata | null {
+function resolvePremiumExpirationMetadata(
+  value: string | null | undefined,
+  labelContext: PremiumExpirationLabelContext = "premium"
+): PremiumExpirationMetadata | null {
   if (!value) {
     return null;
   }
@@ -160,10 +165,18 @@ function resolvePremiumExpirationMetadata(value: string | null | undefined): Pre
     return null;
   }
 
-  const state: PremiumExpirationMetadata["state"] = parsed.getTime() < Date.now() ? "expired" : "active";
+  const state: PremiumExpirationMetadata["state"] = parsed.getTime() <= Date.now() ? "expired" : "active";
+  const label: PremiumExpirationMetadata["label"] =
+    labelContext === "trial"
+      ? state === "expired"
+        ? "Trial ended"
+        : "Trial ends"
+      : state === "expired"
+        ? "Premium expired"
+        : "Premium expires";
   return {
     state,
-    label: state === "expired" ? "Premium expired" : "Premium expires",
+    label,
     formattedDate: parsed.toLocaleDateString(undefined, PREMIUM_EXPIRY_DATE_FORMAT),
   };
 }
@@ -508,8 +521,11 @@ export default function AccountScreen() {
         entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining
       ),
     };
+    const expirationLabelContext: PremiumExpirationLabelContext =
+      premiumSummary?.statusLabel.toLowerCase().includes("trial") === true ? "trial" : "premium";
     const premiumExpiration = resolvePremiumExpirationMetadata(
-      entitlements?.premiumExpiresAt ?? accountProfile.premiumExpiresAt
+      entitlements?.premiumExpiresAt ?? accountProfile.premiumExpiresAt,
+      expirationLabelContext
     );
 
     return (
