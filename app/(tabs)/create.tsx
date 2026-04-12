@@ -104,14 +104,6 @@ function describeGenerationMode(
   };
 }
 
-function resolveGreetingByLocalHour(date: Date = new Date()): string {
-  const hour = date.getHours();
-  if (hour >= 5 && hour < 12) return "Good morning";
-  if (hour >= 12 && hour < 17) return "Good afternoon";
-  if (hour >= 17 && hour < 21) return "Good evening";
-  return "Good night";
-}
-
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
@@ -121,11 +113,14 @@ export default function HomeScreen() {
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
+  const hasPremiumAccess =
+    planTier === "pro" || entitlements.proAccess === "active";
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
@@ -236,28 +231,17 @@ export default function HomeScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
       <ScrollView
         style={ui.screen}
-        contentContainerStyle={[ui.contentContainer, { paddingTop: 0, paddingBottom: insets.bottom + spacing.xxxl }]}
+        contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <GreetingHeader profile={profile} ui={ui} insets={insets} />
-
-        <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
-
-        {isAnonymous && !readOnlyModeEnabled && (
-          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
-        )}
-
-        {processingNotice ? (
-          <View style={styles.processingNotice}>
-            <Banner message={processingNotice} type="info" />
-          </View>
-        ) : null}
-
         <GenerationForm
           redditUrl={state.redditUrl}
           setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
           isGenerating={isGenerating}
           onGenerate={handleGeneratePress}
+          showGenerationBalance={!hasPremiumAccess}
+          generationBalance={generationBalance}
+          isAnonymous={isAnonymous}
           errorMessage={state.errorMessage}
           generationMode={state.generationMode}
           setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
@@ -269,6 +253,16 @@ export default function HomeScreen() {
           palette={palette}
           ui={ui}
         />
+
+        {isAnonymous && !readOnlyModeEnabled && (
+          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
+        )}
+
+        {processingNotice ? (
+          <View style={styles.processingNotice}>
+            <Banner message={processingNotice} type="info" />
+          </View>
+        ) : null}
 
         {state.cacheReuseNotice && (
           <CacheReuseNotice
@@ -289,19 +283,9 @@ export default function HomeScreen() {
   );
 }
 
-function GreetingHeader({ profile, ui, insets }: any) {
-  const greeting = useMemo(() => resolveGreetingByLocalHour(), []);
-  return (
-    <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
-      <Text style={ui.headingTitle}>{greeting}{profile?.email ? `, ${profile.email.split("@")[0]}` : ""}</Text>
-      <Text style={ui.headingSubtitle}>Paste a Reddit link to generate a new audio episode.</Text>
-    </View>
-  );
-}
-
 function AuthCtaCard({ accountRoute, ui }: any) {
   return (
-    <View style={ui.card}>
+    <View style={ui.card} testID="create-auth-cta-card">
       <Text style={ui.sectionTitle}>Sync your library</Text>
       <Text style={ui.bodyText}>Sign in to access your episodes on any device.</Text>
       <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
@@ -311,31 +295,48 @@ function AuthCtaCard({ accountRoute, ui }: any) {
   );
 }
 
-function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
-  const generationLabel = balance.total === 1 ? "generation" : "generations";
-  return (
-    <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Generation balance</Text>
-      <Text style={[styles.balanceTotal, { color: palette.textPrimary }]}>
-        {balance.total} {generationLabel} remaining
-      </Text>
-      <Text style={[ui.bodyText, styles.balanceBreakdown]}>
-        Trial {balance.trialRemaining} • Subscription credits {balance.subscriptionCredits}
-      </Text>
-      {isAnonymous ? (
-        <Text style={[ui.bodyText, styles.balanceHint, { color: palette.textMuted }]}>Sign in to keep your balance synced.</Text>
-      ) : null}
-    </View>
-  );
-}
-
-function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, voicePreference, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
+function GenerationForm({
+  redditUrl,
+  setRedditUrl,
+  isGenerating,
+  onGenerate,
+  showGenerationBalance,
+  generationBalance,
+  isAnonymous,
+  errorMessage,
+  generationMode,
+  setGenerationMode,
+  voicePreference,
+  podcastHostVoiceId,
+  setHostVoice,
+  podcastGuestVoiceId,
+  setGuestVoice,
+  palette,
+  ui,
+}: any) {
   const modePreview = describeGenerationMode(generationMode, voicePreference, podcastHostVoiceId, podcastGuestVoiceId);
   const supportedVoices = getSupportedVoices();
+  const generationLabel = generationBalance.total === 1 ? "generation" : "generations";
 
   return (
-    <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Reddit Link</Text>
+    <View style={ui.card} testID="create-reddit-card">
+      <Text style={[ui.sectionTitle, styles.redditSectionTitle]}>Reddit Link</Text>
+      {showGenerationBalance ? (
+        <View style={styles.inlineBalanceContainer} testID="create-inline-generation-balance">
+          <Text style={[styles.inlineBalanceLabel, { color: palette.textMuted }]}>Generation balance</Text>
+          <Text style={[styles.inlineBalanceTotal, { color: palette.textPrimary }]}>
+            {generationBalance.total} {generationLabel} remaining
+          </Text>
+          <Text style={[ui.bodyText, styles.inlineBalanceBreakdown]}>
+            Trial {generationBalance.trialRemaining} • Subscription credits {generationBalance.subscriptionCredits}
+          </Text>
+          {isAnonymous ? (
+            <Text style={[ui.bodyText, styles.inlineBalanceHint, { color: palette.textMuted }]}>
+              Sign in to keep your balance synced.
+            </Text>
+          ) : null}
+        </View>
+      ) : null}
       <TextInput
         style={[styles.input, { color: palette.textPrimary, borderColor: palette.border }]}
         placeholder="https://reddit.com/r/..."
@@ -499,15 +500,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: spacing.xs,
   },
-  balanceTotal: {
+  redditSectionTitle: {
+    marginTop: 0,
+  },
+  inlineBalanceContainer: {
+    marginBottom: spacing.md,
+  },
+  inlineBalanceLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
+  },
+  inlineBalanceTotal: {
     fontSize: 22,
     fontWeight: "700",
     marginTop: spacing.xs,
   },
-  balanceBreakdown: {
+  inlineBalanceBreakdown: {
     marginTop: spacing.xs,
   },
-  balanceHint: {
+  inlineBalanceHint: {
     marginTop: spacing.xs,
   },
   modeRow: {
