@@ -162,8 +162,6 @@ interface CacheHitResolutionMetadata {
   libraryAdd: CacheHitLibraryAddResolution;
 }
 
-type StorageTier = "hot" | "warm" | "archive";
-
 interface EpisodeSuccessResponse {
   success: true;
   cache: "hit" | "miss";
@@ -205,7 +203,6 @@ interface EpisodeSuccessResponse {
     requestedVoiceId: string;
     selectedVoiceId: string;
     hadExistingStory: boolean;
-    storageTier: StorageTier;
     storageBucket: string;
     storagePath: string | null;
   };
@@ -230,7 +227,6 @@ interface EpisodeRecord {
   generation_model: string;
   generation_prompt_version: string;
   content_fingerprint: string | null;
-  storage_tier: StorageTier;
   storage_bucket: string;
   storage_path: string | null;
   cache_provenance: CacheProvenance;
@@ -245,7 +241,6 @@ interface EpisodeRecord {
 
 interface EnginePersistedEpisode {
   episode: EpisodeRecord;
-  generationStorageTier: StorageTier;
   generationStorageBucket: string;
   generationStoragePath: string;
   generationProvenance: CacheProvenance;
@@ -257,7 +252,6 @@ interface EngineQuotaCommitResult {
   cacheResult: "hit" | "miss";
   selectedVoiceId: string;
   voiceOverriddenByCache: boolean;
-  storageTier: StorageTier;
   storageBucket: string;
   storagePath: string | null;
   cacheProvenance: CacheProvenance;
@@ -306,7 +300,6 @@ function toEpisodeSummaryRecord(params: {
   generationModel: string;
   generationPromptVersion: string;
   contentFingerprint: string | null;
-  storageTier: StorageTier;
   storageBucket: string;
   storagePath: string | null;
   cacheProvenance: CacheProvenance;
@@ -335,7 +328,6 @@ function toEpisodeSummaryRecord(params: {
     generation_model: params.generationModel,
     generation_prompt_version: params.generationPromptVersion,
     content_fingerprint: params.contentFingerprint,
-    storage_tier: params.storageTier,
     storage_bucket: params.storageBucket,
     storage_path: params.storagePath,
     cache_provenance: params.cacheProvenance,
@@ -371,7 +363,6 @@ function buildSuccessResponse(params: {
     requestedVoiceId: string;
     selectedVoiceId: string;
     hadExistingStory: boolean;
-    storageTier: StorageTier;
     storageBucket: string;
     storagePath: string | null;
   };
@@ -419,6 +410,7 @@ const SUPPORTED_VOICE_ID_SET = new Set<string>(SUPPORTED_VOICE_IDS);
 const SUPPORTED_VOICE_ID_LIST = SUPPORTED_VOICE_IDS.join(", ");
 const DEFAULT_VOICE: SupportedVoiceId = "Puck";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
+const STORAGE_PATH_PREFIX = "hot";
 const REDDIT_SHARE_RESOLUTION_ERROR_DETAIL =
   "Could not resolve this Reddit share link. Open the post in Reddit, copy the full /comments/... URL, and try again.";
 
@@ -1091,13 +1083,6 @@ function normalizeBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-function normalizeStorageTier(value: unknown, fallback: StorageTier): StorageTier {
-  if (value === "hot" || value === "warm" || value === "archive") {
-    return value;
-  }
-  return fallback;
-}
-
 function normalizeStorageBucket(value: unknown, fallback = DEFAULT_STORAGE_BUCKET): string {
   if (typeof value !== "string") {
     return fallback;
@@ -1122,7 +1107,6 @@ function sanitizeStorageToken(value: string): string {
 }
 
 function buildStoragePath(params: {
-  storageTier: StorageTier;
   redditUrlHash: string;
   voiceId: string;
   modelId: string;
@@ -1133,7 +1117,7 @@ function buildStoragePath(params: {
   const safeModel = sanitizeStorageToken(params.modelId);
   const safePrompt = sanitizeStorageToken(params.promptVersion);
   const safeExtension = sanitizeStorageToken(params.extension);
-  return `${params.storageTier}/${params.redditUrlHash}/${safeVoice}-${safeModel}-${safePrompt}.${safeExtension}`;
+  return `${STORAGE_PATH_PREFIX}/${params.redditUrlHash}/${safeVoice}-${safeModel}-${safePrompt}.${safeExtension}`;
 }
 
 function inferCacheHitProvenance(requestedVoiceId: string, selectedVoiceId: string): CacheProvenance {
@@ -1798,17 +1782,9 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     await getConfigValue<number>(authContext.serviceClient, "max_voice_variants_per_story", 1),
     1
   );
-  const storageHotBucket = normalizeStorageBucket(
-    await getConfigValue<string>(authContext.serviceClient, "storage_tier_hot_bucket", DEFAULT_STORAGE_BUCKET),
+  const storageBucket = normalizeStorageBucket(
+    await getConfigValue<string>(authContext.serviceClient, "storage_bucket", DEFAULT_STORAGE_BUCKET),
     DEFAULT_STORAGE_BUCKET
-  );
-  const storageWarmBucket = normalizeStorageBucket(
-    await getConfigValue<string>(authContext.serviceClient, "storage_tier_warm_bucket", storageHotBucket),
-    storageHotBucket
-  );
-  const storageArchiveBucket = normalizeStorageBucket(
-    await getConfigValue<string>(authContext.serviceClient, "storage_tier_archive_bucket", storageWarmBucket),
-    storageWarmBucket
   );
   const storageProbeTimeoutMs = Math.min(
     Math.max(
@@ -1843,9 +1819,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     nsfwAllowed,
     maxVoiceVariantsPerStory,
     premiumVoiceAllowlistCount: premiumVoiceAllowlist.length,
-    storageHotBucket,
-    storageWarmBucket,
-    storageArchiveBucket,
+    storageBucket,
     storageProbeTimeoutMs,
     freePostCharCap,
     proPostCharCap,
@@ -2090,7 +2064,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       });
       logger.info("cache-storage-probe-completed", {
         episodeId: selectedCachedEpisode.id,
-        storageTier: selectedCachedEpisode.storage_tier,
         storageBucket: selectedCachedEpisode.storage_bucket,
         storagePath: selectedCachedEpisode.storage_path,
         available: probe.available,
@@ -2099,10 +2072,9 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       });
 
       if (!probe.available && probe.definiteMissing) {
-        const missingTier = selectedCachedEpisode.storage_tier;
         archiveMissRegeneration = true;
         shouldGenerateRequestedVariant = true;
-        variantGenerationReason = missingTier === "archive" ? "archive-miss-regeneration" : "storage-miss-regeneration";
+        variantGenerationReason = "storage-miss-regeneration";
         selectedCachedEpisode = null;
       }
     }
@@ -2213,7 +2185,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         selectedVoiceId: cachedEpisode.voice_id,
         requestedVoiceId,
         cacheProvenance: cacheProvenanceResult,
-        storageTier: cachedEpisode.storage_tier,
         storageBucket: cachedEpisode.storage_bucket,
         storagePath: cachedEpisode.storage_path,
       });
@@ -2250,7 +2221,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
             http_status: 200,
             latency_ms: 0,
             model_used: cachedEpisode.generation_model ?? generationModelId,
-            storage_tier: cachedEpisode.storage_tier,
             cache_provenance: cacheProvenanceResult,
           })
         : await authContext.serviceClient.from("generation_events").insert({
@@ -2261,7 +2231,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
             http_status: 200,
             latency_ms: 0,
             model_used: cachedEpisode.generation_model ?? generationModelId,
-            storage_tier: cachedEpisode.storage_tier,
             cache_provenance: cacheProvenanceResult,
           });
 
@@ -2394,16 +2363,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       const effectiveVoiceId = input.generationMode === "podcast"
         ? input.podcastHostVoiceId ?? selectedVoiceId
         : selectedVoiceId;
-      const generationStorageTier = normalizeStorageTier(
-        await getConfigValue<string>(authContext.serviceClient, "storage_generation_tier", "hot"),
-        "hot"
-      );
-      const generationStorageBucket =
-        generationStorageTier === "hot"
-          ? storageHotBucket
-          : generationStorageTier === "warm"
-            ? storageWarmBucket
-            : storageArchiveBucket;
+      const generationStorageBucket = storageBucket;
 
       const cacheSelectionState = await cacheSelectionStatePromise;
       const generationProvenance: CacheProvenance = cacheSelectionState.archiveMissRegeneration
@@ -2416,7 +2376,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
 
       const extension = extensionForMimeType(postProcessedAudio.mimeType);
       const storagePath = buildStoragePath({
-        storageTier: generationStorageTier,
         redditUrlHash,
         voiceId: effectiveVoiceId,
         modelId: geminiTtsModel,
@@ -2426,7 +2385,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       logger.info("storage-upload-start", {
         bucket: generationStorageBucket,
         path: storagePath,
-        storageTier: generationStorageTier,
         contentType: postProcessedAudio.mimeType,
         byteLength: postProcessedAudio.bytes.byteLength,
       });
@@ -2457,7 +2415,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       logger.info("storage-upload-success", {
         durationMs: elapsedMs(uploadStartedAt),
         path: storagePath,
-        storageTier: generationStorageTier,
       });
 
       const { data: publicUrlData } = authContext.serviceClient.storage.from(generationStorageBucket).getPublicUrl(storagePath);
@@ -2488,7 +2445,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         content_fingerprint: `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
         contains_swearing: transcriptSafetyAssessment.containsSwearing,
         contains_nsfw: transcriptSafetyAssessment.isNsfw,
-        storage_tier: generationStorageTier,
         storage_bucket: generationStorageBucket,
         storage_path: storagePath,
         cache_provenance: generationProvenance,
@@ -2629,13 +2585,11 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         episodeId: resolvedEpisode.id,
         postId: resolvedEpisode.source_post_id,
         voiceId: resolvedEpisode.voice_id,
-        storageTier: resolvedEpisode.storage_tier,
         cacheProvenance: resolvedEpisode.cache_provenance,
       });
 
       return {
         episode: resolvedEpisode,
-        generationStorageTier,
         generationStorageBucket,
         generationStoragePath: storagePath,
         generationProvenance,
@@ -2648,7 +2602,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       const responseCacheResult: "hit" | "miss" = persistedEpisode.recoveredFromHashCollision ? "hit" : "miss";
       const selectedResponseVoiceId = resolvedEpisode.voice_id;
       const voiceOverriddenByRecoveredCache = selectedResponseVoiceId !== requestedVoiceId;
-      const responseStorageTier = resolvedEpisode.storage_tier ?? persistedEpisode.generationStorageTier;
       const responseStorageBucket = resolvedEpisode.storage_bucket ?? persistedEpisode.generationStorageBucket;
       const responseStoragePath = resolvedEpisode.storage_path ?? persistedEpisode.generationStoragePath;
       const responseCacheProvenance: CacheProvenance =
@@ -2693,9 +2646,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         resolvedEpisode.cache_provenance = responseCacheProvenance;
       }
 
-      if (!resolvedEpisode.storage_tier) {
-        resolvedEpisode.storage_tier = responseStorageTier;
-      }
       if (!resolvedEpisode.storage_bucket) {
         resolvedEpisode.storage_bucket = responseStorageBucket;
       }
@@ -2736,7 +2686,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         http_status: 200,
         latency_ms: latencyMs,
         model_used: generationModelId,
-        storage_tier: responseStorageTier,
         cache_provenance: responseCacheProvenance,
       };
       if (authContext.isAnonymous) {
@@ -2789,7 +2738,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         cacheResult: responseCacheResult,
         selectedVoiceId: selectedResponseVoiceId,
         voiceOverriddenByCache: voiceOverriddenByRecoveredCache,
-        storageTier: responseStorageTier,
         storageBucket: responseStorageBucket,
         storagePath: responseStoragePath ?? null,
         cacheProvenance: responseCacheProvenance,
@@ -2905,7 +2853,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       podcastGuestVoiceId: cachedEpisode.podcast_guest_voice_id ?? null,
       generationPromptVersion: cachedEpisode.generation_prompt_version ?? PROMPT_VERSION,
       contentFingerprint: cachedEpisode.content_fingerprint ?? null,
-      storageTier: cachedEpisode.storage_tier ?? "hot",
       storageBucket: cachedEpisode.storage_bucket ?? DEFAULT_STORAGE_BUCKET,
       storagePath: cachedEpisode.storage_path ?? null,
       cacheProvenance: cachedEpisode.cache_provenance ?? cacheProvenanceResult,
@@ -2958,7 +2905,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         requestedVoiceId,
         selectedVoiceId: responseEpisode.voice_id,
         hadExistingStory: engineResult.cache.hadExistingStory,
-        storageTier: responseEpisode.storage_tier,
         storageBucket: responseEpisode.storage_bucket,
         storagePath: responseEpisode.storage_path ?? null,
       },
@@ -2977,7 +2923,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       selectedVoiceId: response.cachePolicy.selectedVoiceId,
       voiceOverriddenByCache: response.cachePolicy.voiceOverriddenByCache,
       cacheProvenance: response.cacheProvenance.result,
-      storageTier: response.cacheProvenance.storageTier,
       refundApplied: cacheHitRefund.refunded,
       refundReason: cacheHitRefund.reason,
       libraryAddReason: cacheHitLibraryAdd.reason,
@@ -3031,7 +2976,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       requestedVoiceId,
       selectedVoiceId: quotaCommit.selectedVoiceId,
       hadExistingStory: cacheSelectionState.hasAnyCache,
-      storageTier: quotaCommit.storageTier,
       storageBucket: quotaCommit.storageBucket,
       storagePath: quotaCommit.storagePath,
     },
@@ -3045,7 +2989,6 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     episodeId: generatedEpisode.id,
     modelUsed: generationModelId,
     cacheProvenance: response.cacheProvenance.result,
-    storageTier: response.cacheProvenance.storageTier,
   });
 
   return json(response, 200, {
