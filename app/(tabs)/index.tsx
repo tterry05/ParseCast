@@ -242,6 +242,10 @@ export default function HotStoriesScreen() {
   const filteredCards = useMemo(() => filterHotStoryCards(languageFilteredCards, filters), [languageFilteredCards, filters]);
 
   const hasFilteredPicks = filteredCards.length > 0;
+  const authCtaButtonMinHeight = useMemo(() => {
+    const primaryButtonStyle = StyleSheet.flatten(ui.primaryButton);
+    return typeof primaryButtonStyle?.minHeight === "number" ? primaryButtonStyle.minHeight : undefined;
+  }, [ui.primaryButton]);
 
   const handleSearchStories = useCallback(async () => {
     if (isApplyingSearch) {
@@ -374,10 +378,18 @@ export default function HotStoriesScreen() {
         <View style={[ui.card, styles.authCtaCard]}>
           <Text style={[styles.authCtaTitle, { color: palette.textPrimary }]}>Sign in to sync your library and preferences.</Text>
           <View style={styles.authCtaActions}>
-            <Pressable style={[ui.primaryButton, styles.authCtaPrimaryButton]} onPress={handleAccountPress}>
+            <Pressable
+              testID="hot-this-week-sign-in-cta"
+              style={[ui.primaryButton, styles.authCtaPrimaryButton, authCtaButtonMinHeight ? { minHeight: authCtaButtonMinHeight } : null]}
+              onPress={handleAccountPress}
+            >
               <Text style={ui.primaryButtonText}>Sign In</Text>
             </Pressable>
-            <Pressable style={[ui.secondaryButton, styles.authCtaSecondaryButton]} onPress={handleAccountPress}>
+            <Pressable
+              testID="hot-this-week-create-account-cta"
+              style={[ui.secondaryButton, styles.authCtaSecondaryButton, authCtaButtonMinHeight ? { minHeight: authCtaButtonMinHeight } : null]}
+              onPress={handleAccountPress}
+            >
               <Text style={ui.secondaryButtonText}>Create Account</Text>
             </Pressable>
           </View>
@@ -805,7 +817,6 @@ const styles = StyleSheet.create({
   authCtaSecondaryButton: {
     flex: 1,
     marginTop: 0,
-    minHeight: 52,
   },
   searchContainer: {
     marginBottom: spacing.md,

@@ -232,14 +232,11 @@ describe("Hot This Week card polish", () => {
 
     render(<HomeScreen />);
 
-    const signInButton = screen.getByText("Sign In").parent;
-    const createAccountButton = screen.getByText("Create Account").parent;
+    const signInButton = screen.getByTestId("hot-this-week-sign-in-cta");
+    const createAccountButton = screen.getByTestId("hot-this-week-create-account-cta");
 
-    expect(signInButton).toBeTruthy();
-    expect(createAccountButton).toBeTruthy();
-
-    const signInStyle = StyleSheet.flatten(signInButton?.props.style);
-    const createAccountStyle = StyleSheet.flatten(createAccountButton?.props.style);
+    const signInStyle = StyleSheet.flatten(signInButton.props.style);
+    const createAccountStyle = StyleSheet.flatten(createAccountButton.props.style);
 
     expect(signInStyle.minHeight).toBe(createAccountStyle.minHeight);
     expect(createAccountStyle.marginTop ?? 0).toBe(0);
