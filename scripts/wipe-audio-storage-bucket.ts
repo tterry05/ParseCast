@@ -31,7 +31,7 @@ interface ResolvedBucket {
   source: "flag" | "env" | "app_control_config" | "default";
 }
 
-interface StorageListEntry {
+export interface StorageListEntry {
   name: string;
   id?: string | null;
 }
@@ -42,10 +42,15 @@ interface DeletionCandidateInput {
   targetPrefixes: string[];
 }
 
-function requireEnv(name: string): string {
-  const value = process.env[name];
+function requireSupabaseUrl(): string {
+  const value =
+    process.env.EXPO_PUBLIC_SUPABASE_URL ??
+    process.env.SUPABASE_URL ??
+    process.env.SUPABASE_PROJECT_URL;
   if (!value || value.trim().length === 0) {
-    throw new Error(`Missing environment variable: ${name}`);
+    throw new Error(
+      "Missing Supabase URL. Set EXPO_PUBLIC_SUPABASE_URL, SUPABASE_URL, or SUPABASE_PROJECT_URL."
+    );
   }
   return value.trim();
 }
@@ -119,7 +124,7 @@ export function parseArgs(argv: string[]): ScriptArgs {
     }
     if (token === "--bucket") {
       const nextToken = argv[index + 1];
-      if (!nextToken) {
+      if (!nextToken || nextToken.startsWith("-")) {
         throw new Error("Missing value for --bucket.");
       }
       parsed.bucketOverride = normalizeBucketName(nextToken) ?? null;
@@ -132,7 +137,7 @@ export function parseArgs(argv: string[]): ScriptArgs {
     }
     if (token === "--prefix") {
       const nextToken = argv[index + 1];
-      if (!nextToken) {
+      if (!nextToken || nextToken.startsWith("-")) {
         throw new Error("Missing value for --prefix.");
       }
       parsed.prefixOverrides.push(...parseCsvList(nextToken));
@@ -222,7 +227,7 @@ export function collectDeletionCandidates(params: DeletionCandidateInput): strin
   return [...candidates].sort((left, right) => left.localeCompare(right));
 }
 
-function isDirectoryEntry(entry: StorageListEntry): boolean {
+export function isDirectoryEntry(entry: StorageListEntry): boolean {
   return typeof entry.id !== "string" || entry.id.length === 0;
 }
 
@@ -307,7 +312,7 @@ async function fetchEpisodeStoragePaths(supabase: DbClient, bucket: string): Pro
   return [...paths].sort((left, right) => left.localeCompare(right));
 }
 
-async function listObjectsUnderPrefix(supabase: DbClient, bucket: string, prefix: string): Promise<string[]> {
+export async function listObjectsUnderPrefix(supabase: DbClient, bucket: string, prefix: string): Promise<string[]> {
   const normalizedPrefix = normalizeStoragePath(prefix);
   if (!normalizedPrefix) {
     return [];
@@ -317,8 +322,10 @@ async function listObjectsUnderPrefix(supabase: DbClient, bucket: string, prefix
   const visitedPrefixes = new Set<string>();
   const objectPaths = new Set<string>();
 
-  while (queue.length > 0) {
-    const currentPrefix = queue.shift();
+  let queueIndex = 0;
+  while (queueIndex < queue.length) {
+    const currentPrefix = queue[queueIndex];
+    queueIndex += 1;
     if (!currentPrefix || visitedPrefixes.has(currentPrefix)) {
       continue;
     }
@@ -479,7 +486,9 @@ function printHelp(): void {
       "  --dry-run        List what would be deleted without mutating storage.\n" +
       "  --confirm        Required to execute deletions.\n" +
       "  --bucket <name>  Override active storage bucket.\n" +
-      "  --prefix <path>  Restrict prefix scope (repeatable, supports comma-separated values).\n"
+      "  --prefix <path>  Restrict prefix scope (repeatable, supports comma-separated values).\n\n" +
+      "Environment variables (Supabase URL, first match wins):\n" +
+      "  EXPO_PUBLIC_SUPABASE_URL, SUPABASE_URL, SUPABASE_PROJECT_URL\n"
   );
 }
 
@@ -490,7 +499,7 @@ export async function wipeAudioStorageBucket(): Promise<void> {
     return;
   }
 
-  const supabaseUrl = requireEnv("EXPO_PUBLIC_SUPABASE_URL");
+  const supabaseUrl = requireSupabaseUrl();
   const serviceRoleKey = requireServiceRoleKey();
   const supabase = createClient<Database>(supabaseUrl, serviceRoleKey, {
     auth: { persistSession: false, autoRefreshToken: false },
