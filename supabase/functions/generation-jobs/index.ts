@@ -186,7 +186,6 @@ interface GenerationJobRow {
 type EntitlementSource = "subscription_credit" | "trial" | "credit" | "rewarded_ad";
 type EntitlementDenyReason = "no_trial" | "no_credits" | "not_premium" | "device_trial_exhausted";
 type CachePolicyMode = "return_cached_any_voice" | "match_requested_voice" | "prefer_requested_voice_with_budget_guard";
-type StorageTier = "hot" | "warm" | "archive";
 type CacheProvenance =
   | "exact_voice_hit"
   | "fallback_voice_hit"
@@ -250,7 +249,6 @@ interface EpisodeRecord {
   generation_model: string;
   generation_prompt_version: string;
   content_fingerprint?: string | null;
-  storage_tier?: StorageTier;
   storage_bucket?: string;
   storage_path?: string | null;
   cache_provenance?: CacheProvenance;
@@ -266,7 +264,6 @@ interface EpisodeRecord {
 interface PersistedEpisodeResult {
   episode: EpisodeRecord;
   cacheResult: "hit" | "miss";
-  storageTier: StorageTier;
   storageBucket: string;
   storagePath: string | null;
 }
@@ -281,10 +278,7 @@ interface GenerationRuntimeConfig {
   voiceGenerationAllowedOnCacheHit: boolean;
   nsfwAllowed: boolean;
   maxVoiceVariantsPerStory: number;
-  storageGenerationTier: StorageTier;
-  storageHotBucket: string;
-  storageWarmBucket: string;
-  storageArchiveBucket: string;
+  storageBucket: string;
   geminiTextModel: string;
   geminiTtsModel: string;
   generationModelId: string;
@@ -305,6 +299,7 @@ const DEFAULT_VOICE = "Puck";
 const DEFAULT_LIST_LIMIT = 20;
 const MAX_LIST_LIMIT = 50;
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
+const STORAGE_PATH_PREFIX = "hot";
 const PROMPT_VERSION = "v2";
 const PODCAST_PROMPT_VERSION = "v3-podcast";
 const ENTITLEMENT_CHECK_TIMEOUT_MS = 8_000;
@@ -1194,10 +1189,6 @@ function normalizeBoolean(value: unknown, fallback: boolean): boolean {
   return typeof value === "boolean" ? value : fallback;
 }
 
-function normalizeStorageTier(value: unknown, fallback: StorageTier): StorageTier {
-  return value === "hot" || value === "warm" || value === "archive" ? value : fallback;
-}
-
 function normalizeStorageBucket(value: unknown, fallback = DEFAULT_STORAGE_BUCKET): string {
   if (typeof value !== "string") {
     return fallback;
@@ -1222,7 +1213,6 @@ function sanitizeStorageToken(value: string): string {
 }
 
 function buildStoragePath(params: {
-  storageTier: StorageTier;
   redditUrlHash: string;
   voiceId: string;
   modelId: string;
@@ -1233,7 +1223,7 @@ function buildStoragePath(params: {
   const safeModel = sanitizeStorageToken(params.modelId);
   const safePrompt = sanitizeStorageToken(params.promptVersion);
   const safeExtension = sanitizeStorageToken(params.extension);
-  return `${params.storageTier}/${params.redditUrlHash}/${safeVoice}-${safeModel}-${safePrompt}.${safeExtension}`;
+  return `${STORAGE_PATH_PREFIX}/${params.redditUrlHash}/${safeVoice}-${safeModel}-${safePrompt}.${safeExtension}`;
 }
 
 function extensionForMimeType(mimeType: string): string {
@@ -1655,18 +1645,6 @@ async function readUsageQuotaSnapshot(params: {
   return normalizeUsageQuotaSnapshot(data[0] ?? null) ?? fallback;
 }
 
-function resolveStorageBucket(config: GenerationRuntimeConfig, tier: StorageTier): string {
-  if (tier === "warm") {
-    return config.storageWarmBucket;
-  }
-
-  if (tier === "archive") {
-    return config.storageArchiveBucket;
-  }
-
-  return config.storageHotBucket;
-}
-
 async function loadRuntimeConfig(params: {
   authContext: AuthContext;
   job: GenerationJobRow;
@@ -1697,21 +1675,9 @@ async function loadRuntimeConfig(params: {
     await getConfigValue<number>(params.authContext.serviceClient, "max_voice_variants_per_story", 1),
     1
   );
-  const storageGenerationTier = normalizeStorageTier(
-    await getConfigValue<string>(params.authContext.serviceClient, "storage_generation_tier", "hot"),
-    "hot"
-  );
-  const storageHotBucket = normalizeStorageBucket(
-    await getConfigValue<string>(params.authContext.serviceClient, "storage_tier_hot_bucket", DEFAULT_STORAGE_BUCKET),
+  const storageBucket = normalizeStorageBucket(
+    await getConfigValue<string>(params.authContext.serviceClient, "storage_bucket", DEFAULT_STORAGE_BUCKET),
     DEFAULT_STORAGE_BUCKET
-  );
-  const storageWarmBucket = normalizeStorageBucket(
-    await getConfigValue<string>(params.authContext.serviceClient, "storage_tier_warm_bucket", storageHotBucket),
-    storageHotBucket
-  );
-  const storageArchiveBucket = normalizeStorageBucket(
-    await getConfigValue<string>(params.authContext.serviceClient, "storage_tier_archive_bucket", storageWarmBucket),
-    storageWarmBucket
   );
 
   const resolvedGeminiTextModel = resolveGeminiTextModel(
@@ -1755,10 +1721,7 @@ async function loadRuntimeConfig(params: {
     voiceGenerationAllowedOnCacheHit,
     nsfwAllowed,
     maxVoiceVariantsPerStory,
-    storageGenerationTier,
-    storageHotBucket,
-    storageWarmBucket,
-    storageArchiveBucket,
+    storageBucket,
     geminiTextModel: resolvedGeminiTextModel.resolvedModel,
     geminiTtsModel: resolvedGeminiTtsModel.resolvedModel,
     generationModelId: `${resolvedGeminiTextModel.resolvedModel}+${resolvedGeminiTtsModel.resolvedModel}`,
@@ -1774,7 +1737,6 @@ async function recordGenerationEvent(params: {
   redditUrlHash: string;
   cacheResult: "hit" | "miss";
   modelUsed: string;
-  storageTier: StorageTier;
   cacheProvenance: CacheProvenance;
   latencyMs: number;
   logger: ReturnType<typeof createRequestLogger>;
@@ -1786,7 +1748,6 @@ async function recordGenerationEvent(params: {
     http_status: 200,
     latency_ms: params.latencyMs,
     model_used: params.modelUsed,
-    storage_tier: params.storageTier,
     cache_provenance: params.cacheProvenance,
   };
 
@@ -2027,7 +1988,6 @@ async function executeGenerationJob(params: {
         redditUrlHash: input.redditUrlHash,
         cacheResult: "hit",
         modelUsed: cacheHit.episode.generation_model ?? runtimeConfig.generationModelId,
-        storageTier: cacheHit.episode.storage_tier ?? runtimeConfig.storageGenerationTier,
         cacheProvenance,
         latencyMs: 0,
         logger: params.logger,
@@ -2109,11 +2069,9 @@ async function executeGenerationJob(params: {
       }
     },
     persistEpisode: async ({ input, cache, selectedVoiceId, postProcessedAudio }) => {
-      const generationStorageTier = runtimeConfig.storageGenerationTier;
-      const generationStorageBucket = resolveStorageBucket(runtimeConfig, generationStorageTier);
+      const generationStorageBucket = runtimeConfig.storageBucket;
       const extension = extensionForMimeType(postProcessedAudio.mimeType);
       const storagePath = buildStoragePath({
-        storageTier: generationStorageTier,
         redditUrlHash: input.redditUrlHash,
         voiceId: selectedVoiceId,
         modelId: input.geminiTtsModel,
@@ -2158,7 +2116,6 @@ async function executeGenerationJob(params: {
         content_fingerprint: `${input.redditUrlHash}:${selectedVoiceId}:${input.generationMode}:${input.podcastHostVoiceId ?? "none"}:${input.podcastGuestVoiceId ?? "none"}:${input.geminiTextModel}:${input.geminiTtsModel}:${input.promptVersion}`,
         contains_swearing: transcriptSafetyAssessment.containsSwearing,
         contains_nsfw: transcriptSafetyAssessment.isNsfw,
-        storage_tier: generationStorageTier,
         storage_bucket: generationStorageBucket,
         storage_path: storagePath,
         cache_provenance: generationProvenance,
@@ -2270,7 +2227,6 @@ async function executeGenerationJob(params: {
         podcast_guest_voice_id:
           resolvedEpisode.podcast_guest_voice_id ?? (input.generationMode === "podcast" ? input.podcastGuestVoiceId : null),
         content_fingerprint: resolvedEpisode.content_fingerprint ?? null,
-        storage_tier: resolvedEpisode.storage_tier ?? generationStorageTier,
         storage_bucket: resolvedEpisode.storage_bucket ?? generationStorageBucket,
         storage_path: resolvedEpisode.storage_path ?? storagePath,
         cache_provenance:
@@ -2296,7 +2252,6 @@ async function executeGenerationJob(params: {
       return {
         episode: normalizedEpisode,
         cacheResult,
-        storageTier: normalizedEpisode.storage_tier ?? generationStorageTier,
         storageBucket: normalizedEpisode.storage_bucket ?? generationStorageBucket,
         storagePath: normalizedEpisode.storage_path ?? storagePath,
       };
@@ -2314,7 +2269,6 @@ async function executeGenerationJob(params: {
         redditUrlHash: input.redditUrlHash,
         cacheResult: persistedEpisode.cacheResult,
         modelUsed: runtimeConfig.generationModelId,
-        storageTier: persistedEpisode.storageTier,
         cacheProvenance,
         latencyMs: 0,
         logger: params.logger,
@@ -2792,7 +2746,6 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       redditUrlHash,
       cacheResult: "hit",
       modelUsed: exactVariantCachedEpisode.generation_model,
-      storageTier: exactVariantCachedEpisode.storage_tier ?? "hot",
       cacheProvenance: inferCacheHitProvenance(requestedVoiceId, exactVariantCachedEpisode.voice_id),
       latencyMs: 0,
       logger,
