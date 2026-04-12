@@ -3,7 +3,8 @@ import { render, screen } from "@testing-library/react-native";
 import { Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
-import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
+import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
+import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -195,6 +196,7 @@ const baseUserState: AccountUserState = {
 const baseAudioState: AccountAudioState = {
   resetAudioState: jest.fn(),
 };
+const signupBonusMessage = `Create an account to get ${SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.`;
 
 function createMonetizationState(
   overrides?: Partial<AppStore["monetization"]> & {
@@ -253,8 +255,22 @@ describe("Account screen premium status and settings shortcut removal", () => {
   it("does not render settings shortcut controls for anonymous users", () => {
     render(<AccountScreen />);
 
+    expect(screen.getByText(signupBonusMessage)).toBeTruthy();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
+  });
+
+  it("hides the guest signup bonus message for signed-in users", () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile(),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.queryByText(signupBonusMessage)).toBeNull();
   });
 
   it("shows free plan status with a premium purchase action for free users", () => {

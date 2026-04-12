@@ -1,18 +1,16 @@
 import type { StateCreator } from "zustand";
 
 import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
-import { resolveTrialWindow } from "@/src/services/monetization/trial";
+import { resolveTrialWindow, SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 import type { VoiceId } from "@/src/types";
-
-const DEFAULT_TRIAL_GENERATIONS = 3;
 
 const defaultMonetizationState = {
   planTier: "free" as const,
   entitlements: {
     proAccess: "unknown" as const,
     generationAccess: "unknown" as const,
-    trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
+    trialGenerationsRemaining: SIGNUP_BONUS_GENERATIONS,
     subscriptionCredits: 0,
     rewardedGrantCount: 0,
     isPremium: false,
