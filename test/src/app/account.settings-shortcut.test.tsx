@@ -400,17 +400,19 @@ describe("Account screen premium status and settings shortcut removal", () => {
     const canOpenUrlSpy = jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
     const openUrlSpy = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
 
-    render(<AccountScreen />);
+    try {
+      render(<AccountScreen />);
 
-    fireEvent.press(screen.getByText("Manage Subscription"));
+      fireEvent.press(screen.getByText("Manage Subscription"));
 
-    await waitFor(() => {
-      expect(canOpenUrlSpy).toHaveBeenCalledWith(expectedUrl);
-      expect(openUrlSpy).toHaveBeenCalledWith(expectedUrl);
-    });
-
-    canOpenUrlSpy.mockRestore();
-    openUrlSpy.mockRestore();
+      await waitFor(() => {
+        expect(canOpenUrlSpy).toHaveBeenCalledWith(expectedUrl);
+        expect(openUrlSpy).toHaveBeenCalledWith(expectedUrl);
+      });
+    } finally {
+      canOpenUrlSpy.mockRestore();
+      openUrlSpy.mockRestore();
+    }
   });
 
   it("treats owner/admin accounts as active premium when entitlement payload is missing", () => {
