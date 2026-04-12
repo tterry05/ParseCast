@@ -1,5 +1,6 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
+import { StyleSheet } from "react-native";
 
 import HomeScreen from "@/app/(tabs)/index";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
@@ -220,6 +221,28 @@ describe("Hot This Week card polish", () => {
     expect(screen.getByText(/r\/test/i)).toBeTruthy();
     expect(screen.getByText(/puck/i)).toBeTruthy();
     expect(screen.getByText(/narration/i)).toBeTruthy();
+  });
+
+  it("keeps sign in and create account buttons visually aligned for anonymous users", () => {
+    mockStores({
+      user: {
+        isAnonymous: true,
+      },
+    });
+
+    render(<HomeScreen />);
+
+    const signInButton = screen.getByText("Sign In").parent;
+    const createAccountButton = screen.getByText("Create Account").parent;
+
+    expect(signInButton).toBeTruthy();
+    expect(createAccountButton).toBeTruthy();
+
+    const signInStyle = StyleSheet.flatten(signInButton?.props.style);
+    const createAccountStyle = StyleSheet.flatten(createAccountButton?.props.style);
+
+    expect(signInStyle.minHeight).toBe(createAccountStyle.minHeight);
+    expect(createAccountStyle.marginTop ?? 0).toBe(0);
   });
 
   it("shows skeleton placeholders while initial hot stories are loading", () => {

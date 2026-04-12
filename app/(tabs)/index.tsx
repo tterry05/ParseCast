@@ -804,6 +804,8 @@ const styles = StyleSheet.create({
   },
   authCtaSecondaryButton: {
     flex: 1,
+    marginTop: 0,
+    minHeight: 52,
   },
   searchContainer: {
     marginBottom: spacing.md,
