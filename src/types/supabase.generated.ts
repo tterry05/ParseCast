@@ -1367,6 +1367,13 @@ export type Database = {
           total_budget: number
         }[]
       }
+      inspect_non_config_application_table_counts: {
+        Args: never
+        Returns: {
+          row_count: number
+          table_name: string
+        }[]
+      }
       is_admin_user: { Args: never; Returns: boolean }
       is_owner_user: { Args: never; Returns: boolean }
       reserve_anonymous_generation_char_quota: {
@@ -1428,6 +1435,13 @@ export type Database = {
           reset_at: string
           reward_applied: boolean
           total_budget: number
+        }[]
+      }
+      wipe_non_config_application_data: {
+        Args: never
+        Returns: {
+          row_count: number
+          table_name: string
         }[]
       }
     }
