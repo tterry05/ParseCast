@@ -285,8 +285,10 @@ describe("Hot Stories Generation Mode Filter", () => {
 
       // Without filter, all cards pass through
       expect(filtered).toHaveLength(2);
-      expect(filtered[0]?.containsSwearing).toBe(false);
-      expect(filtered[1]?.containsSwearing).toBe(true);
+      const nonSwearingCard = filtered.find((card) => card.key === "1");
+      const swearingCard = filtered.find((card) => card.key === "2");
+      expect(nonSwearingCard?.containsSwearing).toBe(false);
+      expect(swearingCard?.containsSwearing).toBe(true);
     });
 
     it("shows swearing stories by default since swearing filter removed from UI", () => {

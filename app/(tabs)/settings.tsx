@@ -552,45 +552,43 @@ export default function SettingsScreen() {
     >
       <SettingsHero ui={ui} insets={insets} />
 
-      <View style={{ paddingHorizontal: spacing.md }}>
-        <QuickAccessSection
-          ui={ui}
-          styles={styles}
-          palette={palette}
-          blockBadLanguageEnabled={blockBadLanguageEnabled}
-          handleBlockBadLanguageToggle={handleBlockBadLanguageToggle}
-          handleBlockBadLanguageSwitchChange={handleBlockBadLanguageSwitchChange}
-          handleOpenReportIssue={handleOpenReportIssue}
-        />
+      <QuickAccessSection
+        ui={ui}
+        styles={styles}
+        palette={palette}
+        blockBadLanguageEnabled={blockBadLanguageEnabled}
+        handleBlockBadLanguageToggle={handleBlockBadLanguageToggle}
+        handleBlockBadLanguageSwitchChange={handleBlockBadLanguageSwitchChange}
+        handleOpenReportIssue={handleOpenReportIssue}
+      />
 
-        <PlaybackSection
-          ui={ui}
-          styles={styles}
-          playbackSpeed={playbackSpeed}
-          setPlaybackSpeed={setPlaybackSpeed}
-        />
+      <PlaybackSection
+        ui={ui}
+        styles={styles}
+        playbackSpeed={playbackSpeed}
+        setPlaybackSpeed={setPlaybackSpeed}
+      />
 
-        <VoiceSettingsSection
-          ui={ui}
-          styles={styles}
-          isAnonymous={isAnonymous}
-          hasProAccess={hasProAccess}
-          selectedVoice={selectedVoice}
-          previewPlayback={previewPlayback}
-          previewError={previewError}
-          handleVoiceSelectionPress={handleVoiceSelectionPress}
-          handleVoicePreviewPress={handleVoicePreviewPress}
-        />
+      <VoiceSettingsSection
+        ui={ui}
+        styles={styles}
+        isAnonymous={isAnonymous}
+        hasProAccess={hasProAccess}
+        selectedVoice={selectedVoice}
+        previewPlayback={previewPlayback}
+        previewError={previewError}
+        handleVoiceSelectionPress={handleVoiceSelectionPress}
+        handleVoicePreviewPress={handleVoicePreviewPress}
+      />
 
-        <TrustLegalSection ui={ui} />
+      <TrustLegalSection ui={ui} />
 
-        <StorageSection
-          ui={ui}
-          styles={styles}
-          isClearingDownloads={isClearingDownloads}
-          handleClearAllDownloadsPress={handleClearAllDownloadsPress}
-        />
-      </View>
+      <StorageSection
+        ui={ui}
+        styles={styles}
+        isClearingDownloads={isClearingDownloads}
+        handleClearAllDownloadsPress={handleClearAllDownloadsPress}
+      />
     </ScrollView>
   );
 }

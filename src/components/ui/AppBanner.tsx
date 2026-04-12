@@ -29,10 +29,12 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
   }
 
   const dismissTextColor = getDismissTextColor(bannerType);
+  const dismissButtonRight = insets.right + spacing.lg;
+  const containerPaddingRight = dismissButtonRight + 32;
 
   return (
     <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
-      <View style={[styles.container, { paddingRight: Math.max(spacing.md, insets.right + spacing.md) }]}>
+      <View style={[styles.container, { paddingRight: containerPaddingRight }]} testID="app-banner-container">
         <Banner message={bannerMessage} type={bannerType} />
         <Pressable
           accessibilityRole="button"
@@ -41,7 +43,7 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
           onPress={() => {
             setDismissedBannerKey(bannerKey);
           }}
-          style={[styles.dismissButton, { right: Math.max(spacing.md, insets.right + spacing.sm) }]}
+          style={[styles.dismissButton, { right: dismissButtonRight }]}
           testID="app-banner-dismiss"
         >
           <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
@@ -78,10 +80,11 @@ const styles = StyleSheet.create({
   },
   dismissButton: {
     alignItems: "center",
+    bottom: 0,
     height: 32,
     justifyContent: "center",
     position: "absolute",
-    top: 12,
+    top: 0,
     width: 32,
   },
   dismissText: {

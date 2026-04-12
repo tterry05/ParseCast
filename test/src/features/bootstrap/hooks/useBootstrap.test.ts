@@ -60,7 +60,6 @@ const profile: UserProfile = {
   updatedAt: "2026-04-01T00:00:00.000Z",
   trialGenerationsRemaining: 3,
   subscriptionCredits: 0,
-  creditBalance: 0,
   isPremium: false,
   premiumExpiresAt: null,
   rewardedGrantCount: 0,

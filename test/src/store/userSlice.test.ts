@@ -28,7 +28,6 @@ const freeProfile: UserProfile = {
   updatedAt: "2026-02-01T01:00:00.000Z",
   trialGenerationsRemaining: 3,
   subscriptionCredits: 0,
-  creditBalance: 0,
   isPremium: false,
   premiumExpiresAt: null,
   rewardedGrantCount: 0,
@@ -56,7 +55,6 @@ const proProfile: UserProfile = {
   adRewardCounter: 1,
   trialGenerationsRemaining: 0,
   subscriptionCredits: 25,
-  creditBalance: 10,
   isPremium: true,
   premiumExpiresAt: "2026-03-01T00:00:00.000Z",
   rewardedGrantCount: 1,
@@ -91,7 +89,6 @@ describe("userSlice", () => {
     expect(sessionState.monetization.entitlements.proAccess).toBe("active");
     expect(sessionState.monetization.entitlements.isPremium).toBe(true);
     expect(sessionState.monetization.entitlements.subscriptionCredits).toBe(25);
-    expect(sessionState.monetization.entitlements.creditBalance).toBe(10);
     expect(sessionState.monetization.entitlements.trialGenerationsRemaining).toBe(0);
     expect(sessionState.monetization.adPolicy.interstitialCounter).toBe(0);
     expect(sessionState.monetization.adPolicy.prerollCounter).toBe(0);
@@ -132,7 +129,6 @@ describe("userSlice", () => {
     expect(state.monetization.entitlements.proAccess).toBe("inactive");
     expect(state.monetization.entitlements.isPremium).toBe(false);
     expect(state.monetization.entitlements.subscriptionCredits).toBe(0);
-    expect(state.monetization.entitlements.creditBalance).toBe(0);
     expect(state.monetization.entitlements.trialGenerationsRemaining).toBe(3);
     expect(state.monetization.adPolicy.interstitialCounter).toBe(6);
     expect(state.monetization.adPolicy.prerollDailyCount).toBe(3);

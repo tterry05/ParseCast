@@ -87,7 +87,6 @@ const authenticatedProfile: UserProfile = {
   },
   trialGenerationsRemaining: 0,
   subscriptionCredits: 0,
-  creditBalance: 0,
   isPremium: false,
   premiumExpiresAt: null,
   rewardedGrantCount: 0,
@@ -236,8 +235,10 @@ describe("hot stories filtering helpers", () => {
 
     // Both cards pass through - swearing filtering happens at app level via settings
     expect(filtered).toHaveLength(2);
-    expect(filtered[0]?.containsSwearing).toBe(false);
-    expect(filtered[1]?.containsSwearing).toBe(true);
+    const safeCard = filtered.find((card) => card.key === "safe");
+    const flaggedCard = filtered.find((card) => card.key === "flagged");
+    expect(safeCard?.containsSwearing).toBe(false);
+    expect(flaggedCard?.containsSwearing).toBe(true);
   });
 
   it("sorts by trending and newest as expected", () => {

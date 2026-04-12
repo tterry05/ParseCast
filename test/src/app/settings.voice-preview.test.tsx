@@ -349,4 +349,12 @@ describe("Settings voice preview playback state", () => {
 
     expect(setBlockBadLanguageEnabled).toHaveBeenCalledWith(true);
   });
+
+  it("does not render the retired Trust and Legal review prompt copy", () => {
+    render(<SettingsScreen />);
+
+    expect(screen.queryByText(/review parsecast legal policies/i)).toBeNull();
+    expect(screen.getByText("Open Privacy Policy")).toBeTruthy();
+    expect(screen.getByText("Open Terms & Conditions")).toBeTruthy();
+  });
 });
