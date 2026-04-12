@@ -7,6 +7,13 @@ import { useAppStore } from "@/src/store";
 import type { UserProfile } from "@/src/types";
 import { act, renderHook, waitFor } from "@testing-library/react-native";
 
+let mockHotStoriesLogger: {
+  debug: jest.Mock;
+  info: jest.Mock;
+  warn: jest.Mock;
+  error: jest.Mock;
+};
+
 jest.mock("@/src/services", () => ({
   audioService: {
     getHotStories: jest.fn(),
@@ -17,6 +24,20 @@ jest.mock("@/src/services", () => ({
     getCachedIconUrl: jest.fn(),
   },
   hasActiveSupabaseSession: jest.fn(),
+}));
+
+jest.mock("@/src/utils/client-logger", () => ({
+  createClientLogger: jest.fn(() => {
+    if (!mockHotStoriesLogger) {
+      mockHotStoriesLogger = {
+        debug: jest.fn(),
+        info: jest.fn(),
+        warn: jest.fn(),
+        error: jest.fn(),
+      };
+    }
+    return mockHotStoriesLogger;
+  }),
 }));
 
 function makeCard(overrides: Partial<HotStoryCardModel>): HotStoryCardModel {
@@ -159,6 +180,10 @@ async function runPendingTimers(iterations = 8): Promise<void> {
       await Promise.resolve();
     });
   }
+}
+
+function getEventCalls(method: jest.Mock, eventName: string): unknown[][] {
+  return method.mock.calls.filter(([event]) => event === eventName);
 }
 
 describe("hot stories filtering helpers", () => {
@@ -525,6 +550,69 @@ describe("useHotStoriesFeed cache behavior", () => {
     expect(audioService.getHotStories).toHaveBeenCalledWith(request);
   });
 
+  it("emits fetch.start once when concurrent callers join an in-flight request", async () => {
+    const request = {
+      sort: "trending" as const,
+      window: "7d" as const,
+      limit: 9,
+    };
+    const responseDeferred = createDeferred<ReturnType<typeof makeHotStoriesResponse>>();
+    (audioService.getHotStories as jest.Mock).mockImplementation(() => responseDeferred.promise);
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    let firstRefetchPromise: Promise<void> | undefined;
+    let secondRefetchPromise: Promise<void> | undefined;
+    act(() => {
+      firstRefetchPromise = result.current.refetch("manual", request);
+      secondRefetchPromise = result.current.refetch("manual", request);
+    });
+
+    if (!firstRefetchPromise || !secondRefetchPromise) {
+      throw new Error("Expected both refetch promises to be created.");
+    }
+
+    await act(async () => {
+      responseDeferred.resolve(makeHotStoriesResponse());
+      await Promise.all([firstRefetchPromise, secondRefetchPromise]);
+    });
+
+    expect(audioService.getHotStories).toHaveBeenCalledTimes(1);
+    expect(getEventCalls(mockHotStoriesLogger.debug, "hot-stories.fetch.start")).toHaveLength(1);
+    expect(getEventCalls(mockHotStoriesLogger.debug, "hot-stories.fetch.join-inflight")).toHaveLength(1);
+  });
+
+  it("deduplicates bootstrap-not-ready warnings for repeated auto refetch attempts", async () => {
+    useAppStore.getState().setBootstrapStatus("loading");
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+    const request = {
+      sort: "newest" as const,
+      window: "24h" as const,
+      limit: 4,
+    };
+
+    let mountRefetchPromise: Promise<void> | undefined;
+    let focusRefetchPromise: Promise<void> | undefined;
+    act(() => {
+      mountRefetchPromise = result.current.refetch("mount", request);
+      focusRefetchPromise = result.current.refetch("focus", request);
+    });
+
+    if (!mountRefetchPromise || !focusRefetchPromise) {
+      throw new Error("Expected both refetch promises to be created.");
+    }
+
+    await act(async () => {
+      jest.advanceTimersByTime(6500);
+      await Promise.all([mountRefetchPromise, focusRefetchPromise]);
+    });
+
+    expect(audioService.getHotStories).not.toHaveBeenCalled();
+    expect(getEventCalls(mockHotStoriesLogger.warn, "hot-stories.fetch.skipped.bootstrap-not-ready")).toHaveLength(1);
+    expect(getEventCalls(mockHotStoriesLogger.debug, "hot-stories.fetch.start")).toHaveLength(0);
+  });
+
   it("waits for auth session token before auto refetching", async () => {
     const request = {
       sort: "most_liked" as const,
@@ -602,6 +690,31 @@ describe("useHotStoriesFeed cache behavior", () => {
     });
     expect(audioService.getHotStories).toHaveBeenCalledTimes(2);
     expect(result.current.errorMessage).toBeNull();
+  });
+
+  it("keeps failed-fetch warnings for real error responses", async () => {
+    (audioService.getHotStories as jest.Mock).mockResolvedValue({
+      data: null,
+      error: {
+        type: "about:blank",
+        title: "Server error",
+        status: 500,
+        detail: "Temporary outage",
+      },
+    });
+
+    const { result } = renderHook(() => useHotStoriesFeed());
+
+    await act(async () => {
+      await result.current.refetch("manual", {
+        sort: "popular",
+        window: "all",
+      });
+    });
+
+    expect(result.current.status).toBe("error");
+    expect(result.current.errorMessage).toBe("Temporary outage");
+    expect(getEventCalls(mockHotStoriesLogger.warn, "hot-stories.fetch.failed")).toHaveLength(1);
   });
 
   it("optimistically toggles likes before the server response resolves", async () => {
