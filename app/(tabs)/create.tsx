@@ -14,7 +14,6 @@ import {
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
-import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
 import { Banner } from "@/src/components/ui/Banner";
@@ -115,9 +114,6 @@ export default function HomeScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
-  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
-  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
   const hasPremiumAccess =
     planTier === "pro" || entitlements.proAccess === "active";
@@ -254,10 +250,6 @@ export default function HomeScreen() {
           ui={ui}
         />
 
-        {isAnonymous && !readOnlyModeEnabled && (
-          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
-        )}
-
         {processingNotice ? (
           <View style={styles.processingNotice}>
             <Banner message={processingNotice} type="info" />
@@ -280,18 +272,6 @@ export default function HomeScreen() {
         <ActiveJobsSection activeJobs={activeJobs} ui={ui} />
       </ScrollView>
     </KeyboardAvoidingView>
-  );
-}
-
-function AuthCtaCard({ accountRoute, ui }: any) {
-  return (
-    <View style={ui.card} testID="create-auth-cta-card">
-      <Text style={ui.sectionTitle}>Sync your library</Text>
-      <Text style={ui.bodyText}>Sign in to access your episodes on any device.</Text>
-      <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
-        <Text style={ui.primaryButtonText}>Sign In</Text>
-      </Pressable>
-    </View>
   );
 }
 
