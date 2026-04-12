@@ -707,7 +707,7 @@ function VoiceSettingsSection({
 }) {
   return (
     <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Voice Settings (New Generations Only)</Text>
+      <Text style={ui.sectionTitle}>Voice Settings For New Generations</Text>
       <Text style={ui.bodyText}>
         Select the voice used when you generate new episodes. Note: This does not affect playback of existing episodes in your library or hot stories.
       </Text>

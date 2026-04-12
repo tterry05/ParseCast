@@ -173,6 +173,13 @@ describe("Settings voice preview playback state", () => {
     expect(screen.queryByText(/api key/i)).toBeNull();
   });
 
+  it("shows the correct voice settings header", () => {
+    render(<SettingsScreen />);
+
+    expect(screen.getByText("Voice Settings For New Generations")).toBeTruthy();
+    expect(screen.queryByText(/new generations only/i)).toBeNull();
+  });
+
   it("keeps preview interaction responsive without flashing loading for fast start", async () => {
     render(<SettingsScreen />);
 
