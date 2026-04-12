@@ -143,3 +143,19 @@ alter function public.<function_signature> set search_path = public;
 ### Generated types include unexpected text
 
 Ensure commands are run with `npx --yes supabase ...` so no interactive install prompt text is piped into `src/types/supabase.generated.ts`.
+
+## Deterministic non-config data wipe
+
+When test automation needs a clean data state without dropping schema objects, run:
+
+```bash
+npm run supabase:wipe:non-config-data -- --dry-run
+npm run supabase:wipe:non-config-data
+```
+
+This workflow uses SQL functions in migrations to:
+
+- preserve `public.app_control_config` (runtime defaults)
+- null `app_control_config.updated_by` before truncating `public.profiles`
+- truncate all other non-extension `public` tables in one transactional pass
+- verify that post-wipe row counts are zero for non-config tables

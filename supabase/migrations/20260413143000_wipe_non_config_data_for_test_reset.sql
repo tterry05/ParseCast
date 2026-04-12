@@ -1,0 +1,86 @@
+begin;
+
+create or replace function public.inspect_non_config_application_table_counts()
+returns table(table_name text, row_count bigint)
+language plpgsql
+security definer
+set search_path = public, pg_catalog
+as $$
+declare
+  candidate record;
+begin
+  for candidate in
+    select relation.relname as table_name
+    from pg_class relation
+    join pg_namespace namespace
+      on namespace.oid = relation.relnamespace
+    left join pg_depend extension_dependency
+      on extension_dependency.classid = 'pg_class'::regclass
+     and extension_dependency.objid = relation.oid
+     and extension_dependency.deptype = 'e'
+    where namespace.nspname = 'public'
+      and relation.relkind in ('r', 'p')
+      and extension_dependency.objid is null
+      and relation.relname <> 'app_control_config'
+    order by relation.relname
+  loop
+    execute format('select count(*)::bigint from %I.%I', 'public', candidate.table_name)
+      into row_count;
+
+    table_name := candidate.table_name;
+    return next;
+  end loop;
+end;
+$$;
+
+create or replace function public.wipe_non_config_application_data()
+returns table(table_name text, row_count bigint)
+language plpgsql
+security definer
+set search_path = public, pg_catalog
+as $$
+declare
+  target_tables text[];
+begin
+  if to_regclass('public.app_control_config') is null then
+    raise exception 'Missing required remote config table public.app_control_config';
+  end if;
+
+  update public.app_control_config
+  set updated_by = null
+  where updated_by is not null;
+
+  select coalesce(
+    array_agg(format('%I.%I', namespace.nspname, relation.relname) order by relation.relname),
+    array[]::text[]
+  )
+  into target_tables
+  from pg_class relation
+  join pg_namespace namespace
+    on namespace.oid = relation.relnamespace
+  left join pg_depend extension_dependency
+    on extension_dependency.classid = 'pg_class'::regclass
+   and extension_dependency.objid = relation.oid
+   and extension_dependency.deptype = 'e'
+  where namespace.nspname = 'public'
+    and relation.relkind in ('r', 'p')
+    and extension_dependency.objid is null
+    and relation.relname <> 'app_control_config';
+
+  if coalesce(array_length(target_tables, 1), 0) > 0 then
+    execute 'truncate table ' || array_to_string(target_tables, ', ') || ' restart identity';
+  end if;
+
+  return query
+  select counts.table_name, counts.row_count
+  from public.inspect_non_config_application_table_counts() as counts;
+end;
+$$;
+
+revoke all on function public.inspect_non_config_application_table_counts() from public, anon, authenticated;
+grant execute on function public.inspect_non_config_application_table_counts() to service_role;
+
+revoke all on function public.wipe_non_config_application_data() from public, anon, authenticated;
+grant execute on function public.wipe_non_config_application_data() to service_role;
+
+commit;
