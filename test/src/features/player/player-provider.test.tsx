@@ -23,6 +23,9 @@ jest.mock("@/src/services", () => ({
         reason: "not_eligible",
         ad: null,
         policy: {
+          cooldownSeconds: 120,
+          frequencyCap: 1,
+          dailyCap: 8,
           timeoutMs: 2500,
         },
       },
@@ -31,6 +34,12 @@ jest.mock("@/src/services", () => ({
     trackPlaybackAdEvent: jest.fn(async () => ({
       data: null,
       error: null,
+    })),
+    showPlaybackVideoAd: jest.fn(async () => ({
+      completed: true,
+      adNetwork: "admob",
+      adUnitId: "test-interstitial",
+      durationSeconds: 30,
     })),
   },
 }));

@@ -15,6 +15,7 @@ import type {
   PlaybackAdDecisionResponse,
   PlaybackAdEventRequest,
   PlaybackAdEventResponse,
+  PlaybackVideoAdOutcome,
   PrerollDecisionRequest,
   ProblemDetails,
 } from "@/src/types";
@@ -23,6 +24,7 @@ import {
   mapFunctionError as mapSharedFunctionError,
   mapProblem,
 } from "@/src/services/edge-function.service";
+import { showPlaybackVideoAd } from "@/src/services/monetization/ads.service";
 import { PRO_TRIAL_GENERATION_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
 
 function parseFiniteNumber(value: unknown): number | null {
@@ -625,6 +627,7 @@ export interface IMonetizationService {
   ): Promise<ApiResult<GrantRewardedGenerationResponse>>;
   requestPlaybackAdDecision(request: PrerollDecisionRequest): Promise<ApiResult<PlaybackAdDecisionResponse>>;
   trackPlaybackAdEvent(request: PlaybackAdEventRequest): Promise<ApiResult<PlaybackAdEventResponse>>;
+  showPlaybackVideoAd(): Promise<PlaybackVideoAdOutcome>;
   claimGenerationReward(request: {
     rewardRequestId: string;
     rewardChars: number;
@@ -811,6 +814,10 @@ export class MonetizationService implements IMonetizationService {
     }
 
     return { data: normalized, error: null };
+  }
+
+  async showPlaybackVideoAd(): Promise<PlaybackVideoAdOutcome> {
+    return showPlaybackVideoAd();
   }
 
   async claimGenerationReward(request: {
