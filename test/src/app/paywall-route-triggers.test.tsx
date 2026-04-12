@@ -402,8 +402,16 @@ describe("paywall route trigger points", () => {
   it("shows the settings voice upgrade copy for free users", () => {
     render(<SettingsScreen />);
 
-    expect(screen.getByText("Upgrade to Premium to select Pro voices.")).toBeTruthy();
-    expect(screen.getAllByText("Upgrade to Premium to select this Pro voice.").length).toBeGreaterThan(0);
+    expect(screen.getByText("Pro voices are included with Premium. Tap a Pro voice to upgrade.")).toBeTruthy();
+    expect(screen.getAllByText("Pro-only voice. Upgrade to Premium to unlock this voice.").length).toBeGreaterThan(0);
+  });
+
+  it("opens paywall when tapping a gated Pro voice in settings", () => {
+    render(<SettingsScreen />);
+
+    fireEvent.press(screen.getByLabelText("Kore voice. Pro only. Upgrade to Premium to unlock this voice."));
+
+    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/paywall");
   });
 
   it("does not open paywall when selecting Create podcast mode for free users", () => {
