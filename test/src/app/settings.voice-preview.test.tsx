@@ -228,14 +228,16 @@ describe("Settings voice preview playback state", () => {
     expect(screen.getByLabelText("Stop Puck preview")).toBeTruthy();
   });
 
-  it("keeps long voice labels and badges visible", () => {
+  it("keeps long voice labels and pro-only upgrade guidance visible", () => {
     render(<SettingsScreen />);
 
     const longVoiceLabel = screen.getByText("Pulcherrima");
     const voiceLabelStyle = StyleSheet.flatten(longVoiceLabel.props.style);
     expect(voiceLabelStyle.flexShrink).toBe(1);
     expect(screen.getAllByText("PRO").length).toBeGreaterThan(0);
-    expect(screen.getAllByText("LOCKED").length).toBeGreaterThan(0);
+    expect(screen.queryByText("LOCKED")).toBeNull();
+    expect(screen.getAllByText("Pro-only voice. Upgrade to Premium to unlock this voice.").length).toBeGreaterThan(0);
+    expect(screen.getByLabelText("Kore voice. Pro only. Upgrade to Premium to unlock this voice.")).toBeTruthy();
   });
 
   it("does not overlap streams when switching previews quickly", async () => {

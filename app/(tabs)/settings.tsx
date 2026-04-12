@@ -20,7 +20,7 @@ import type { VoiceId } from "@/src/types";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import { createClientLogger } from "@/src/utils/client-logger";
 import { PRIVACY_POLICY_URL, TERMS_AND_CONDITIONS_URL } from "@/src/features/trust";
-import { isAccountTabAvailable, resolveAccountEntryRoute } from "@/src/features/auth";
+import { resolveAccountEntryRoute } from "@/src/features/auth";
 
 interface VoiceOptionConfig {
   id: VoiceId;
@@ -65,6 +65,7 @@ const premiumVoices: VoiceId[] = ["Kore", "Iapetus", "Sulafat", "Umbriel", "Laom
 const PREVIEW_UNAVAILABLE_MESSAGE =
   "Voice preview isn't available in this app build yet. Rebuild the native app to include expo-audio support.";
 const PREVIEW_PLAYBACK_FAILED_MESSAGE = "Couldn't play this voice preview right now. Please try again.";
+const SETTINGS_PAYWALL_ROUTE = "/(modals)/paywall";
 const logger = createClientLogger("settings-screen");
 
 async function openExternalUrl(url: string, label: string): Promise<void> {
@@ -183,10 +184,18 @@ export default function SettingsScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const themePreference = useSystemStore((state) => state.themePreference);
   const setThemePreference = useSystemStore((state) => state.setThemePreference);
-  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountEntryRoute = resolveAccountEntryRoute(accountTabEnabled);
   const isPremiumUser = useUserStore((state) => state.profile?.planTier === "pro");
+  const monetizationPlanIsPro = useUserStore((state) => state.monetization?.planTier === "pro");
+  const monetizationHasProAccess = useUserStore((state) => state.monetization?.entitlements?.proAccess === "active");
   const profileRole = useUserStore((state) => state.profile?.role ?? "user");
-  const hasProAccess = isPremiumUser || profileRole === "admin" || profileRole === "owner";
+  const hasProAccess =
+    isPremiumUser ||
+    monetizationPlanIsPro ||
+    monetizationHasProAccess ||
+    profileRole === "admin" ||
+    profileRole === "owner";
 
   const [previewPlayback, setPreviewPlayback] = useState<VoicePreviewPlaybackState>(idlePreviewPlaybackState);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -356,14 +365,20 @@ export default function SettingsScreen() {
 
   const handleVoiceSelectionPress = useCallback(
     (voiceOption: VoiceOptionConfig) => {
-      if (isAnonymous && voiceOption.isPremium) {
+      if (voiceOption.isPremium && !hasProAccess) {
+        if (isAnonymous) {
+          router.push(accountEntryRoute as never);
+          return;
+        }
+
+        router.push(SETTINGS_PAYWALL_ROUTE as never);
         return;
       }
 
       setPreviewError(null);
       setVoicePreference(voiceOption.id);
     },
-    [isAnonymous, setVoicePreference]
+    [accountEntryRoute, hasProAccess, isAnonymous, setVoicePreference]
   );
 
   const handleVoicePreviewPress = useCallback(async (voiceOption: VoiceOptionConfig) => {
@@ -712,7 +727,11 @@ function VoiceSettingsSection({
         Select the voice used when you generate new episodes. Note: This does not affect playback of existing episodes in your library or hot stories.
       </Text>
       <Text style={ui.bodyText}>
-        {isAnonymous ? "Sign in to select Pro voices." : !hasProAccess ? "Upgrade to Premium to select Pro voices." : "Tap Play to hear a sample."}
+        {isAnonymous
+          ? "Pro voices are included with Premium. Sign in to upgrade and unlock them."
+          : !hasProAccess
+            ? "Pro voices are included with Premium. Tap a Pro voice to upgrade."
+            : "Tap Play to hear a sample."}
       </Text>
       {voiceOptions.map((voice) => {
         const isSelected = voice.id === selectedVoice;
@@ -723,6 +742,18 @@ function VoiceSettingsSection({
         const isLockedForUser = !hasProAccess && voice.isPremium;
         const isPreviewDisabled = voice.sampleAsset === null;
         const previewButtonLabel = isPreviewLoading ? "Loading..." : isCurrentPreviewVoice ? "Stop" : "Play";
+        const lockedVoiceActionCopy = isAnonymous
+          ? "Sign in to upgrade and unlock this voice."
+          : "Upgrade to Premium to unlock this voice.";
+        const lockedVoiceHintCopy = `Pro-only voice. ${lockedVoiceActionCopy}`;
+        const voiceSelectionAccessibilityLabel = isLockedForUser
+          ? `${voice.label} voice. Pro only. ${lockedVoiceActionCopy}`
+          : `${voice.label} voice`;
+        const voiceSelectionAccessibilityHint = isLockedForUser
+          ? isAnonymous
+            ? "Opens account or settings options so you can sign in and upgrade."
+            : "Opens the Premium upgrade screen."
+          : "Select this voice for new generations.";
         return (
           <View
             key={voice.id}
@@ -735,8 +766,9 @@ function VoiceSettingsSection({
             <View style={styles.voiceRow}>
               <Pressable
                 accessibilityRole="button"
-                accessibilityState={{ selected: isSelected, disabled: isLockedForUser }}
-                disabled={isLockedForUser}
+                accessibilityState={{ selected: isSelected }}
+                accessibilityLabel={voiceSelectionAccessibilityLabel}
+                accessibilityHint={voiceSelectionAccessibilityHint}
                 onPress={() => handleVoiceSelectionPress(voice)}
                 style={[styles.voiceSelectArea, isLockedForUser ? styles.voiceSelectAreaDisabled : null]}
               >
@@ -750,10 +782,7 @@ function VoiceSettingsSection({
                 <View style={styles.voiceTextBlock}>
                   <View style={styles.voiceHeader}>
                     <Text style={[styles.voiceLabel, isSelected ? styles.voiceLabelSelected : null]}>{voice.label}</Text>
-                    <View style={styles.voiceBadges}>
-                      {voice.isPremium ? <Text style={styles.premiumChip}>PRO</Text> : null}
-                      {isLockedForUser ? <Text style={styles.lockedChip}>LOCKED</Text> : null}
-                    </View>
+                    <View style={styles.voiceBadges}>{voice.isPremium ? <Text style={styles.premiumChip}>PRO</Text> : null}</View>
                   </View>
                   <Text style={styles.voiceDescription}>{voice.description}</Text>
                 </View>
@@ -784,7 +813,7 @@ function VoiceSettingsSection({
             </View>
             {isLockedForUser ? (
               <Text style={styles.lockedVoiceHint}>
-                {isAnonymous ? "Sign in to select this Pro voice." : "Upgrade to Premium to select this Pro voice."}
+                {lockedVoiceHintCopy}
               </Text>
             ) : null}
           </View>
@@ -968,18 +997,6 @@ const createStyles = (palette: AppPalette) =>
       borderRadius: 999,
       color: palette.accent,
       fontSize: 12,
-      fontWeight: "700",
-      overflow: "hidden",
-      paddingHorizontal: spacing.sm,
-      paddingVertical: spacing.xxs,
-    },
-    lockedChip: {
-      backgroundColor: palette.surface,
-      borderColor: palette.border,
-      borderRadius: 999,
-      borderWidth: 1,
-      color: palette.textMuted,
-      fontSize: 11,
       fontWeight: "700",
       overflow: "hidden",
       paddingHorizontal: spacing.sm,
