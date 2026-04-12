@@ -10,6 +10,7 @@ function parseArgs(argv) {
   const flags = new Set(argv.slice(2));
   return {
     dryRun: flags.has("--dry-run"),
+    confirm: flags.has("--confirm"),
     help: flags.has("--help") || flags.has("-h"),
   };
 }
@@ -69,11 +70,14 @@ async function requireRemoteConfigRow(supabase) {
 }
 
 async function main() {
-  const { dryRun, help } = parseArgs(process.argv);
+  const { dryRun, confirm, help } = parseArgs(process.argv);
   if (help) {
     process.stdout.write(
-      "Usage: node scripts/wipe-non-config-supabase-data.js [--dry-run]\n\n" +
-        "Safely wipes all non-config public application tables while preserving app_control_config.\n"
+      "Usage: node scripts/wipe-non-config-supabase-data.js [--dry-run] [--confirm]\n\n" +
+        "Safely wipes all non-config public application tables while preserving app_control_config.\n\n" +
+        "Flags:\n" +
+        "  --dry-run   Inspect table counts and verify config row without mutating any data.\n" +
+        "  --confirm   Required to execute the actual wipe. Omitting this flag aborts the wipe.\n"
     );
     return;
   }
@@ -99,6 +103,13 @@ async function main() {
       `Dry run complete. ${REMOTE_CONFIG_TABLE} id=${beforeConfig.id} version=${beforeConfig.version} preserved.\n`
     );
     return;
+  }
+
+  if (!confirm) {
+    process.stderr.write(
+      "Aborting: destructive wipe requires --confirm flag. Re-run with --confirm to proceed.\n"
+    );
+    process.exit(1);
   }
 
   const { data: afterCountsRaw, error: wipeError } = await supabase.rpc(WIPE_RPC);

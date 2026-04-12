@@ -150,14 +150,14 @@ When test automation needs a clean data state without dropping schema objects, r
 
 ```bash
 npm run supabase:wipe:non-config-data -- --dry-run
-npm run supabase:wipe:non-config-data
+npm run supabase:wipe:non-config-data -- --confirm
 ```
 
 This workflow uses SQL functions in migrations to:
 
 - preserve `public.app_control_config` (runtime defaults)
-- null `app_control_config.updated_by` before truncating `public.profiles`
-- truncate all other non-extension `public` tables in one transactional pass
+- null `app_control_config.updated_by` before removing rows from `public.profiles`
+- clear all other non-extension `public` tables in one transactional TRUNCATE pass
 - verify that post-wipe row counts are zero for non-config tables
 
 The wipe transaction is committed server-side inside the SQL function. The Node

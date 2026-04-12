@@ -52,6 +52,10 @@ begin
   set updated_by = null
   where updated_by is not null;
 
+  -- public.profiles is excluded from the TRUNCATE list because app_control_config has a
+  -- foreign key referencing profiles(id). PostgreSQL forbids TRUNCATE on a table that is
+  -- referenced by a FK from a non-truncated table, even when the referencing column is
+  -- already NULL. profiles rows are removed with DELETE after updated_by is nulled above.
   select coalesce(
     array_agg(format('%I.%I', namespace.nspname, relation.relname) order by relation.relname),
     array[]::text[]
@@ -69,11 +73,15 @@ begin
     -- to avoid redundant parent/child entries in the truncate list.
     and relation.relkind in ('r', 'p')
     and extension_dependency.objid is null
-    and relation.relname <> 'app_control_config';
+    and relation.relname not in ('app_control_config', 'profiles');
 
   if coalesce(array_length(target_tables, 1), 0) > 0 then
     execute 'truncate table ' || array_to_string(target_tables, ', ') || ' restart identity';
   end if;
+
+  -- Delete profiles rows after all FK references from other tables are gone.
+  -- Cannot TRUNCATE profiles because app_control_config has a FK to profiles(id).
+  delete from public.profiles;
 
   return query
   select counts.table_name, counts.row_count
