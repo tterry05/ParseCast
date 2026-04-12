@@ -416,7 +416,7 @@ describe("paywall route trigger points", () => {
     expect(mockRouterPush).not.toHaveBeenCalledWith("/(modals)/paywall");
   });
 
-  it("shows anonymous sync copy and removes search/recent blocks on Create", () => {
+  it("keeps Create focused for anonymous users and removes search/recent blocks", () => {
     mockStores({
       user: {
         isAnonymous: true,
@@ -426,8 +426,10 @@ describe("paywall route trigger points", () => {
 
     render(<CreateScreen />);
 
-    expect(screen.getByText("Sync your library")).toBeTruthy();
-    expect(screen.getByText("Sign in to access your episodes on any device.")).toBeTruthy();
+    expect(screen.queryByText("Sync your library")).toBeNull();
+    expect(screen.queryByText("Sign in to access your episodes on any device.")).toBeNull();
+    expect(screen.getByText("Generation balance")).toBeTruthy();
+    expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
     expect(screen.queryByText("Search stories")).toBeNull();
     expect(screen.queryByText("Recently Saved")).toBeNull();
   });

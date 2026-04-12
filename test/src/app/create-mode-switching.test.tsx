@@ -160,14 +160,15 @@ describe("Create mode switching", () => {
     jest.clearAllMocks();
   });
 
-  it("renders the Reddit card first and removes the greeting header", () => {
+  it("renders only the Reddit card and removes greeting/sync cards", () => {
     renderCreateScreen({
       isAnonymous: true,
     });
 
     const cards = screen.getAllByTestId(/^create-.*-card$/);
     expect(within(cards[0]!).getByText("Reddit Link")).toBeTruthy();
-    expect(within(cards[1]!).getByText("Sync your library")).toBeTruthy();
+    expect(cards).toHaveLength(1);
+    expect(screen.queryByText("Sync your library")).toBeNull();
     expect(screen.queryByText(/^Good (morning|afternoon|evening|night)/)).toBeNull();
   });
 
@@ -401,6 +402,19 @@ describe("Create mode switching", () => {
     const redditCard = screen.getByTestId("create-reddit-card");
     expect(within(redditCard).queryByTestId("create-inline-generation-balance")).toBeNull();
     expect(within(redditCard).queryByText("Generation balance")).toBeNull();
+  });
+
+  it("removes the sync library card while keeping create sections visible for anonymous users", () => {
+    renderCreateScreen({
+      isAnonymous: true,
+      profile: null,
+    });
+
+    expect(screen.queryByText("Sync your library")).toBeNull();
+    expect(screen.queryByText("Sign in to access your episodes on any device.")).toBeNull();
+    expect(screen.getByText("Generation balance")).toBeTruthy();
+    expect(screen.getByText("Reddit Link")).toBeTruthy();
+    expect(screen.getByText("Generate Episode")).toBeTruthy();
   });
 
   it("shows a processing notice while the request is submitting", () => {
