@@ -1,3 +1,4 @@
+export const SIGNUP_BONUS_GENERATIONS = 3;
 export const PRO_TRIAL_DAYS = 3;
 export const PRO_TRIAL_GENERATION_CAP = 50;
 
