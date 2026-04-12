@@ -80,7 +80,19 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
   };
 }
 
-function mergeProfileWithQuota(profile: ProfileRow, quota: UserQuotaRow | null): ProfileRow {
+type ProfileQuotaSnapshot = Pick<
+  UserQuotaRow,
+  | "daily_chars_used"
+  | "daily_char_limit"
+  | "ad_reward_chars"
+  | "ad_reward_counter"
+  | "last_reset_at"
+  | "trial_generations_remaining"
+  | "subscription_credits"
+  | "rewarded_grant_count"
+>;
+
+function mergeProfileWithQuota(profile: ProfileRow, quota: ProfileQuotaSnapshot | null): ProfileRow {
   if (!quota) {
     return profile;
   }
@@ -94,7 +106,6 @@ function mergeProfileWithQuota(profile: ProfileRow, quota: UserQuotaRow | null):
     last_reset_at: quota.last_reset_at,
     trial_generations_remaining: quota.trial_generations_remaining,
     subscription_credits: quota.subscription_credits,
-    credit_balance: quota.credit_balance,
     rewarded_grant_count: quota.rewarded_grant_count,
   };
 }
@@ -1066,11 +1077,11 @@ export class ProfileService implements IProfileService {
     const { data: quota, error: quotaError } = await supabase
       .from("user_quotas")
       .select(
-        "user_id, daily_chars_used, daily_char_limit, ad_reward_chars, ad_reward_counter, last_reset_at, trial_generations_remaining, subscription_credits, credit_balance, rewarded_grant_count, created_at, updated_at"
+        "daily_chars_used, daily_char_limit, ad_reward_chars, ad_reward_counter, last_reset_at, trial_generations_remaining, subscription_credits, rewarded_grant_count"
       )
       .eq("user_id", userId)
       .limit(1)
-      .maybeSingle<UserQuotaRow>();
+      .maybeSingle<ProfileQuotaSnapshot>();
 
     if (quotaError) {
       if (isUserQuotaAccessDeniedError(quotaError)) {

@@ -78,7 +78,6 @@ const baseMonetizationState: MonetizationState = {
     generationAccess: "unknown",
     trialGenerationsRemaining: 3,
     subscriptionCredits: 0,
-    creditBalance: 0,
     rewardedGrantCount: 0,
     isPremium: false,
     premiumExpiresAt: null,
@@ -230,6 +229,80 @@ describe("Create mode switching", () => {
     await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith(expect.stringMatching(/^\/\(tabs\)\/library\?generationQueuedSync=\d+$/)));
   });
 
+  it("queues a podcast request with user-selected non-default host and guest voices", async () => {
+    renderCreateScreen();
+    mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
+
+    act(() => {
+      fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
+    });
+
+    await waitFor(() => expect(screen.getByTestId("host-voice-Kore")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("guest-voice-Puck")).toBeTruthy());
+
+    act(() => {
+      fireEvent.press(screen.getByTestId("host-voice-Kore"));
+      fireEvent.press(screen.getByTestId("guest-voice-Puck"));
+    });
+
+    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mockGenerateAudio).toHaveBeenCalledWith(
+        expect.objectContaining({
+          redditUrl,
+          voiceId: "Kore",
+          mode: "podcast",
+          podcastHostVoiceId: "Kore",
+          podcastGuestVoiceId: "Puck",
+        })
+      )
+    );
+  });
+
+  it("allows selecting the same voice for podcast host and speaker", async () => {
+    renderCreateScreen();
+    mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
+
+    act(() => {
+      fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
+    });
+
+    await waitFor(() => expect(screen.getByTestId("host-voice-Puck")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("guest-voice-Puck")).toBeTruthy());
+
+    act(() => {
+      fireEvent.press(screen.getByTestId("host-voice-Puck"));
+      fireEvent.press(screen.getByTestId("guest-voice-Puck"));
+    });
+
+    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    await waitFor(() =>
+      expect(mockGenerateAudio).toHaveBeenCalledWith(
+        expect.objectContaining({
+          redditUrl,
+          voiceId: "Puck",
+          mode: "podcast",
+          podcastHostVoiceId: "Puck",
+          podcastGuestVoiceId: "Puck",
+        })
+      )
+    );
+  });
+
   it("shows cache reuse without navigating away", async () => {
     renderCreateScreen();
     mockGenerateAudio.mockResolvedValue(
@@ -288,14 +361,13 @@ describe("Create mode switching", () => {
           ...baseMonetizationState.entitlements,
           trialGenerationsRemaining: 2,
           subscriptionCredits: 1,
-          creditBalance: 0,
         },
       },
     });
 
     expect(screen.getByText("Generation balance")).toBeTruthy();
     expect(screen.getByText("3 generations remaining")).toBeTruthy();
-    expect(screen.getByText("Trial 2 • Subscription credits 1 • Purchased credits 0")).toBeTruthy();
+    expect(screen.getByText("Trial 2 • Subscription credits 1")).toBeTruthy();
     expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
   });
 

@@ -14,7 +14,6 @@ const defaultMonetizationState = {
     generationAccess: "unknown" as const,
     trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
     subscriptionCredits: 0,
-    creditBalance: 0,
     rewardedGrantCount: 0,
     isPremium: false,
     premiumExpiresAt: null,

@@ -11,13 +11,15 @@ jest.mock("@/src/store", () => ({
   useUserStore: jest.fn(),
 }));
 
+const mockSafeAreaInsets = {
+  top: 0,
+  bottom: 0,
+  left: 0,
+  right: 0,
+};
+
 jest.mock("react-native-safe-area-context", () => ({
-  useSafeAreaInsets: () => ({
-    top: 0,
-    bottom: 0,
-    left: 0,
-    right: 0,
-  }),
+  useSafeAreaInsets: () => mockSafeAreaInsets,
 }));
 
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
@@ -48,6 +50,10 @@ describe("AppBanner", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setBannerState(null, null);
+    mockSafeAreaInsets.top = 0;
+    mockSafeAreaInsets.bottom = 0;
+    mockSafeAreaInsets.left = 0;
+    mockSafeAreaInsets.right = 0;
     mockUseUserStore.mockImplementation((selector) => selector(currentState));
   });
 
@@ -103,6 +109,27 @@ describe("AppBanner", () => {
     expect(screen.getByText("Maintenance complete")).toBeTruthy();
   });
 
+  it("respects right safe-area inset when positioning dismiss control", () => {
+    mockSafeAreaInsets.right = 18;
+    setBannerState("Maintenance tonight", "warning");
+
+    render(<AppBanner topInset={12} />);
+
+    const containerStyle = StyleSheet.flatten(screen.getByTestId("app-banner-container").props.style) as {
+      paddingRight?: number;
+    };
+    const dismissStyle = StyleSheet.flatten(screen.getByTestId("app-banner-dismiss").props.style) as {
+      right?: number;
+      top?: number;
+      bottom?: number;
+    };
+
+    expect(containerStyle.paddingRight).toBe(spacing.lg + mockSafeAreaInsets.right + 32);
+    expect(dismissStyle.right).toBe(spacing.lg + mockSafeAreaInsets.right);
+    expect(dismissStyle.top).toBe(0);
+    expect(dismissStyle.bottom).toBe(0);
+  });
+
   it("renders nothing when banner is disabled", () => {
     setBannerState(null, null);
 
@@ -133,7 +160,7 @@ describe("AppBanner", () => {
     expect(flattenedStyle.width).toBe(32);
     expect(flattenedStyle.height).toBe(32);
     expect(flattenedStyle.right).toBeGreaterThanOrEqual(spacing.md);
-    expect(flattenedStyle.top).toBe(12);
+    expect(flattenedStyle.top).toBe(0);
     expect(flattenedStyle.alignItems).toBe("center");
     expect(flattenedStyle.justifyContent).toBe("center");
   });

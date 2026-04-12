@@ -149,13 +149,11 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
   const requiredCreditsCandidate = entitlementRecord.requiredCredits ?? entitlementRecord.required_credits;
   const subscriptionCreditsCandidate = entitlementRecord.subscriptionCredits ?? entitlementRecord.subscription_credits;
   const trialRemainingCandidate = entitlementRecord.trialRemaining ?? entitlementRecord.trial_remaining;
-  const creditBalanceCandidate = entitlementRecord.creditBalance ?? entitlementRecord.credit_balance;
   const rewardedGrantCountCandidate = entitlementRecord.rewardedGrantCount ?? entitlementRecord.rewarded_grant_count;
   const premiumRequiredCandidate = entitlementRecord.premiumRequired ?? entitlementRecord.premium_required;
   const requiredCredits = parseFiniteNumber(requiredCreditsCandidate);
   const subscriptionCredits = parseFiniteNumber(subscriptionCreditsCandidate);
   const trialRemaining = parseFiniteNumber(trialRemainingCandidate);
-  const creditBalance = parseFiniteNumber(creditBalanceCandidate);
   const rewardedGrantCount = parseFiniteNumber(rewardedGrantCountCandidate);
 
   return {
@@ -163,7 +161,6 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
     ...(requiredCredits !== null ? { requiredCredits } : {}),
     ...(subscriptionCredits !== null ? { subscriptionCredits } : {}),
     ...(trialRemaining !== null ? { trialRemaining } : {}),
-    ...(creditBalance !== null ? { creditBalance } : {}),
     ...(rewardedGrantCount !== null ? { rewardedGrantCount } : {}),
     ...(typeof premiumRequiredCandidate === "boolean" ? { premiumRequired: premiumRequiredCandidate } : {}),
   };

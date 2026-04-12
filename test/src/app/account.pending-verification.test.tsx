@@ -116,7 +116,6 @@ const baseUserState: AccountUserState = {
       generationAccess: "unknown",
       trialGenerationsRemaining: 0,
       subscriptionCredits: 0,
-      creditBalance: 0,
       rewardedGrantCount: 0,
       isPremium: false,
       premiumExpiresAt: null,

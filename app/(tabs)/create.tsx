@@ -67,10 +67,6 @@ const generationModeOptions: Array<{ value: GenerationMode; label: string }> = [
   { value: "podcast", label: "Podcast Mode (Experimental)" },
 ];
 
-function resolveFallbackPodcastGuestVoice(hostVoice: VoiceId): VoiceId {
-  return hostVoice === "Kore" ? "Puck" : "Kore";
-}
-
 function toNonNegativeInt(value: unknown): number {
   if (typeof value !== "number" || !Number.isFinite(value)) {
     return 0;
@@ -89,7 +85,12 @@ function resolveGenerationBalance(entitlements: Entitlements) {
   };
 }
 
-function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, guestVoiceId: VoiceId): { label: string; body: string } {
+function describeGenerationMode(
+  mode: GenerationMode,
+  narrationVoiceId: VoiceId,
+  hostVoiceId: VoiceId,
+  guestVoiceId: VoiceId
+): { label: string; body: string } {
   if (mode === "podcast") {
     return {
       label: "Podcast ready",
@@ -99,7 +100,7 @@ function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, gues
 
   return {
     label: "Narration ready",
-    body: `Narration mode will queue a single-voice episode using ${hostVoiceId}.`,
+    body: `Narration mode will queue a single-voice episode using ${narrationVoiceId}.`,
   };
 }
 
@@ -216,12 +217,6 @@ export default function HomeScreen() {
     }
     const isPodcastMode = state.generationMode === "podcast";
     
-    // Validate podcast mode voice requirements
-    if (isPodcastMode && state.podcastHostVoiceId === state.podcastGuestVoiceId) {
-      dispatch({ type: "SET_ERROR_MESSAGE", payload: "Host and speaker voices must be different in podcast mode." });
-      return;
-    }
-    
     const requestPayload: GenerateAudioRequest = {
       redditUrl: cleanUrl,
       voiceId: isPodcastMode ? state.podcastHostVoiceId : voicePreference,
@@ -246,34 +241,34 @@ export default function HomeScreen() {
       >
         <GreetingHeader profile={profile} ui={ui} insets={insets} />
 
-        <View style={{ paddingHorizontal: spacing.md }}>
-          <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
+        <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
 
-          {isAnonymous && !readOnlyModeEnabled && (
-            <AuthCtaCard accountRoute={accountRoute} ui={ui} />
-          )}
+        {isAnonymous && !readOnlyModeEnabled && (
+          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
+        )}
 
-          {processingNotice ? (
-            <View style={styles.processingNotice}>
-              <Banner message={processingNotice} type="info" />
-            </View>
-          ) : null}
+        {processingNotice ? (
+          <View style={styles.processingNotice}>
+            <Banner message={processingNotice} type="info" />
+          </View>
+        ) : null}
 
-          <GenerationForm
-            redditUrl={state.redditUrl}
-            setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
-            isGenerating={isGenerating}
-            onGenerate={handleGeneratePress}
-            errorMessage={state.errorMessage}
-            generationMode={state.generationMode}
-            setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
-            podcastHostVoiceId={state.podcastHostVoiceId}
-            setHostVoice={(val: VoiceId) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
-            podcastGuestVoiceId={state.podcastGuestVoiceId}
-            setGuestVoice={(val: VoiceId) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
-            palette={palette}
-            ui={ui}
-          />
+        <GenerationForm
+          redditUrl={state.redditUrl}
+          setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
+          isGenerating={isGenerating}
+          onGenerate={handleGeneratePress}
+          errorMessage={state.errorMessage}
+          generationMode={state.generationMode}
+          setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
+          voicePreference={voicePreference}
+          podcastHostVoiceId={state.podcastHostVoiceId}
+          setHostVoice={(val: VoiceId) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
+          podcastGuestVoiceId={state.podcastGuestVoiceId}
+          setGuestVoice={(val: VoiceId) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
+          palette={palette}
+          ui={ui}
+        />
 
         {state.cacheReuseNotice && (
           <CacheReuseNotice
@@ -289,7 +284,6 @@ export default function HomeScreen() {
         )}
 
         <ActiveJobsSection activeJobs={activeJobs} ui={ui} />
-        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -335,8 +329,8 @@ function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
   );
 }
 
-function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
-  const modePreview = describeGenerationMode(generationMode, podcastHostVoiceId, podcastGuestVoiceId);
+function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, voicePreference, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
+  const modePreview = describeGenerationMode(generationMode, voicePreference, podcastHostVoiceId, podcastGuestVoiceId);
   const supportedVoices = getSupportedVoices();
 
   return (
@@ -381,11 +375,10 @@ function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, err
                   {
                     backgroundColor: podcastHostVoiceId === voice ? palette.accent : palette.border,
                     borderColor: palette.border,
-                    opacity: voice === podcastGuestVoiceId && voice !== podcastHostVoiceId ? 0.6 : 1,
                   },
                 ]}
                 onPress={() => setHostVoice(voice)}
-                disabled={voice === podcastGuestVoiceId && voice !== podcastHostVoiceId}
+                testID={`host-voice-${voice}`}
               >
                 <Text
                   style={[
@@ -409,11 +402,10 @@ function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, err
                   {
                     backgroundColor: podcastGuestVoiceId === voice ? palette.accent : palette.border,
                     borderColor: palette.border,
-                    opacity: voice === podcastHostVoiceId && voice !== podcastGuestVoiceId ? 0.6 : 1,
                   },
                 ]}
                 onPress={() => setGuestVoice(voice)}
-                disabled={voice === podcastHostVoiceId && voice !== podcastGuestVoiceId}
+                testID={`guest-voice-${voice}`}
               >
                 <Text
                   style={[

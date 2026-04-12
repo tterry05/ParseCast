@@ -136,7 +136,6 @@ const samplePremiumProfile: NonNullable<LibraryUserState["profile"]> = {
   },
   trialGenerationsRemaining: 0,
   subscriptionCredits: 0,
-  creditBalance: 0,
   isPremium: true,
   premiumExpiresAt: null,
   rewardedGrantCount: 0,
