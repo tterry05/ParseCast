@@ -7,6 +7,8 @@ import { ACCOUNT_DELETE_URL } from "@/src/features/trust/constants";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
+const DELETE_ACCOUNT_ACTION_LABEL = "Delete Account or Account Data";
+
 type MockProfileService = {
   signUpWithEmail: jest.Mock;
   signInWithEmail: jest.Mock;
@@ -149,13 +151,13 @@ describe("Account deletion public link", () => {
   it("shows delete account or data link for signed-in users", () => {
     render(<AccountScreen />);
 
-    expect(screen.getByText(`Delete account or data at ${ACCOUNT_DELETE_URL.replace("https://", "")}`)).toBeTruthy();
+    expect(screen.getByText(DELETE_ACCOUNT_ACTION_LABEL)).toBeTruthy();
   });
 
   it("opens the public delete page when the link is pressed", async () => {
     render(<AccountScreen />);
 
-    fireEvent.press(screen.getByText(`Delete account or data at ${ACCOUNT_DELETE_URL.replace("https://", "")}`));
+    fireEvent.press(screen.getByText(DELETE_ACCOUNT_ACTION_LABEL));
 
     await waitFor(() => {
       expect(Linking.openURL).toHaveBeenCalledWith(ACCOUNT_DELETE_URL);

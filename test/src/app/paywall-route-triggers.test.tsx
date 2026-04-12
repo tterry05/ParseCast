@@ -386,10 +386,10 @@ describe("paywall route trigger points", () => {
   it("renders the account profile with premium action controls", () => {
     render(<AccountScreen />);
 
-    expect(screen.getByText("Profile")).toBeTruthy();
+    expect(screen.getByText("Account Overview")).toBeTruthy();
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Sign Out")).toBeTruthy();
-    expect(screen.getByText("Delete Account")).toBeTruthy();
+    expect(screen.getByText("Delete Account or Account Data")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
   });
 
