@@ -159,3 +159,7 @@ This workflow uses SQL functions in migrations to:
 - null `app_control_config.updated_by` before truncating `public.profiles`
 - truncate all other non-extension `public` tables in one transactional pass
 - verify that post-wipe row counts are zero for non-config tables
+
+The wipe transaction is committed server-side inside the SQL function. The Node
+script runs post-wipe assertions after that commit to surface anomalies, but it
+does not roll back an already applied wipe.

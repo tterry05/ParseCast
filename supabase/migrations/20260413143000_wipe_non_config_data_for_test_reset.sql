@@ -19,6 +19,8 @@ begin
      and extension_dependency.objid = relation.oid
      and extension_dependency.deptype = 'e'
     where namespace.nspname = 'public'
+      -- If partitioned tables are introduced later, exclude pg_inherits child tables
+      -- here to avoid duplicate parent/child counting.
       and relation.relkind in ('r', 'p')
       and extension_dependency.objid is null
       and relation.relname <> 'app_control_config'
@@ -63,6 +65,8 @@ begin
    and extension_dependency.objid = relation.oid
    and extension_dependency.deptype = 'e'
   where namespace.nspname = 'public'
+    -- If partitioned tables are introduced later, exclude pg_inherits child tables
+    -- to avoid redundant parent/child entries in the truncate list.
     and relation.relkind in ('r', 'p')
     and extension_dependency.objid is null
     and relation.relname <> 'app_control_config';

@@ -115,6 +115,8 @@ async function main() {
   }
 
   const afterConfig = await requireRemoteConfigRow(supabase);
+  // wipe_non_config_application_data() always nulls updated_by before truncating
+  // profiles; keep this check as an explicit regression guard.
   if (afterConfig.updatedBy !== null) {
     throw new Error(
       `Post-wipe sanity check failed; expected ${REMOTE_CONFIG_TABLE}.updated_by to be null to avoid orphaned profile references.`
