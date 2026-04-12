@@ -396,189 +396,199 @@ describe("usePlayer loading reliability", () => {
   });
 
   it("triggers interval playback ads during long listening sessions", async () => {
-    const controlledPlayer = createControlledPlayer(
-      createStatus({
-        id: "player-interval-ad",
-        currentTime: 0,
-        duration: 180,
-        isLoaded: true,
-      })
-    );
-    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+    jest.useFakeTimers();
 
-    const mockRequestPlaybackAdDecision = monetizationService.requestPlaybackAdDecision as jest.MockedFunction<
-      typeof monetizationService.requestPlaybackAdDecision
-    >;
-    const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
-      typeof monetizationService.trackPlaybackAdEvent
-    >;
-    const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
-      typeof monetizationService.showPlaybackVideoAd
-    >;
+    try {
+      const controlledPlayer = createControlledPlayer(
+        createStatus({
+          id: "player-interval-ad",
+          currentTime: 0,
+          duration: 180,
+          isLoaded: true,
+        })
+      );
+      createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
 
-    useAppStore.getState().setSafetyToggles({ adsEnabled: true });
-    useAppStore.getState().setMonetizationState({
-      ...useAppStore.getState().monetization,
-      planTier: "free",
-      entitlements: {
-        ...useAppStore.getState().monetization.entitlements,
-        proAccess: "inactive",
-      },
-      adPolicy: {
-        ...useAppStore.getState().monetization.adPolicy,
-        prerollCooldownSeconds: 2,
-        prerollTimeoutMs: 2500,
-      },
-    });
+      const mockRequestPlaybackAdDecision = monetizationService.requestPlaybackAdDecision as jest.MockedFunction<
+        typeof monetizationService.requestPlaybackAdDecision
+      >;
+      const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
+        typeof monetizationService.trackPlaybackAdEvent
+      >;
+      const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
+        typeof monetizationService.showPlaybackVideoAd
+      >;
 
-    mockRequestPlaybackAdDecision.mockResolvedValue({
-      data: {
-        requestId: "interval-ad-request",
-        shouldPlayPreroll: true,
-        reason: "eligible",
-        ad: null,
-        policy: {
-          cooldownSeconds: 2,
-          frequencyCap: 1,
-          dailyCap: 8,
-          timeoutMs: 2500,
+      useAppStore.getState().setSafetyToggles({ adsEnabled: true });
+      useAppStore.getState().setMonetizationState({
+        ...useAppStore.getState().monetization,
+        planTier: "free",
+        entitlements: {
+          ...useAppStore.getState().monetization.entitlements,
+          proAccess: "inactive",
         },
-      },
-      error: null,
-    });
-    mockShowPlaybackVideoAd.mockResolvedValue({
-      completed: true,
-      adNetwork: "admob",
-      adUnitId: "test-interstitial",
-      durationSeconds: 30,
-    });
-
-    const { result } = renderHook(() => usePlayer());
-
-    await act(async () => {
-      await result.current.togglePlayback();
-    });
-
-    await waitFor(() => {
-      expect(useAppStore.getState().status).toBe("playing");
-    });
-
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 2200);
+        adPolicy: {
+          ...useAppStore.getState().monetization.adPolicy,
+          prerollCooldownSeconds: 2,
+          prerollTimeoutMs: 2500,
+        },
       });
-    });
 
-    await waitFor(() => {
-      expect(mockRequestPlaybackAdDecision).toHaveBeenCalledTimes(1);
-      expect(mockShowPlaybackVideoAd).toHaveBeenCalledTimes(1);
-    });
+      mockRequestPlaybackAdDecision.mockResolvedValue({
+        data: {
+          requestId: "interval-ad-request",
+          shouldPlayPreroll: true,
+          reason: "eligible",
+          ad: null,
+          policy: {
+            cooldownSeconds: 2,
+            frequencyCap: 1,
+            dailyCap: 8,
+            timeoutMs: 2500,
+          },
+        },
+        error: null,
+      });
+      mockShowPlaybackVideoAd.mockResolvedValue({
+        completed: true,
+        adNetwork: "admob",
+        adUnitId: "test-interstitial",
+        durationSeconds: 30,
+      });
 
-    expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventName: "preroll_requested",
-        episodeId: episodeFixture.id,
-        reason: "listening_interval",
-      })
-    );
-    expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventName: "preroll_played",
-        episodeId: episodeFixture.id,
-        reason: "listening_interval",
-      })
-    );
-    expect(useAppStore.getState().status).toBe("playing");
+      const { result } = renderHook(() => usePlayer());
+
+      await act(async () => {
+        await result.current.togglePlayback();
+      });
+
+      await waitFor(() => {
+        expect(useAppStore.getState().status).toBe("playing");
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(mockRequestPlaybackAdDecision).toHaveBeenCalledTimes(1);
+        expect(mockShowPlaybackVideoAd).toHaveBeenCalledTimes(1);
+      });
+
+      expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: "preroll_requested",
+          episodeId: episodeFixture.id,
+          reason: "listening_interval",
+        })
+      );
+      expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: "preroll_played",
+          episodeId: episodeFixture.id,
+          reason: "listening_interval",
+        })
+      );
+      expect(useAppStore.getState().status).toBe("playing");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 
   it("resumes playback when interval video ads fail", async () => {
-    const controlledPlayer = createControlledPlayer(
-      createStatus({
-        id: "player-interval-ad-failure",
-        currentTime: 0,
-        duration: 180,
-        isLoaded: true,
-      })
-    );
-    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+    jest.useFakeTimers();
 
-    const mockRequestPlaybackAdDecision = monetizationService.requestPlaybackAdDecision as jest.MockedFunction<
-      typeof monetizationService.requestPlaybackAdDecision
-    >;
-    const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
-      typeof monetizationService.trackPlaybackAdEvent
-    >;
-    const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
-      typeof monetizationService.showPlaybackVideoAd
-    >;
+    try {
+      const controlledPlayer = createControlledPlayer(
+        createStatus({
+          id: "player-interval-ad-failure",
+          currentTime: 0,
+          duration: 180,
+          isLoaded: true,
+        })
+      );
+      createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
 
-    useAppStore.getState().setSafetyToggles({ adsEnabled: true });
-    useAppStore.getState().setMonetizationState({
-      ...useAppStore.getState().monetization,
-      planTier: "free",
-      entitlements: {
-        ...useAppStore.getState().monetization.entitlements,
-        proAccess: "inactive",
-      },
-      adPolicy: {
-        ...useAppStore.getState().monetization.adPolicy,
-        prerollCooldownSeconds: 2,
-        prerollTimeoutMs: 2500,
-      },
-    });
+      const mockRequestPlaybackAdDecision = monetizationService.requestPlaybackAdDecision as jest.MockedFunction<
+        typeof monetizationService.requestPlaybackAdDecision
+      >;
+      const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
+        typeof monetizationService.trackPlaybackAdEvent
+      >;
+      const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
+        typeof monetizationService.showPlaybackVideoAd
+      >;
 
-    mockRequestPlaybackAdDecision.mockResolvedValue({
-      data: {
-        requestId: "interval-ad-failure-request",
-        shouldPlayPreroll: true,
-        reason: "eligible",
-        ad: null,
-        policy: {
-          cooldownSeconds: 2,
-          frequencyCap: 1,
-          dailyCap: 8,
-          timeoutMs: 2500,
+      useAppStore.getState().setSafetyToggles({ adsEnabled: true });
+      useAppStore.getState().setMonetizationState({
+        ...useAppStore.getState().monetization,
+        planTier: "free",
+        entitlements: {
+          ...useAppStore.getState().monetization.entitlements,
+          proAccess: "inactive",
         },
-      },
-      error: null,
-    });
-    mockShowPlaybackVideoAd.mockResolvedValue({
-      completed: false,
-      adNetwork: "admob",
-      adUnitId: "test-interstitial",
-      durationSeconds: 30,
-      errorReason: "No fill",
-    });
-
-    const { result } = renderHook(() => usePlayer());
-
-    await act(async () => {
-      await result.current.togglePlayback();
-    });
-
-    await waitFor(() => {
-      expect(useAppStore.getState().status).toBe("playing");
-    });
-
-    await act(async () => {
-      await new Promise((resolve) => {
-        setTimeout(resolve, 2200);
+        adPolicy: {
+          ...useAppStore.getState().monetization.adPolicy,
+          prerollCooldownSeconds: 2,
+          prerollTimeoutMs: 2500,
+        },
       });
-    });
 
-    await waitFor(() => {
-      expect(mockShowPlaybackVideoAd).toHaveBeenCalledTimes(1);
-    });
+      mockRequestPlaybackAdDecision.mockResolvedValue({
+        data: {
+          requestId: "interval-ad-failure-request",
+          shouldPlayPreroll: true,
+          reason: "eligible",
+          ad: null,
+          policy: {
+            cooldownSeconds: 2,
+            frequencyCap: 1,
+            dailyCap: 8,
+            timeoutMs: 2500,
+          },
+        },
+        error: null,
+      });
+      mockShowPlaybackVideoAd.mockResolvedValue({
+        completed: false,
+        adNetwork: "admob",
+        adUnitId: "test-interstitial",
+        durationSeconds: 30,
+        errorReason: "No fill",
+      });
 
-    expect(controlledPlayer.pauseSpy).toHaveBeenCalledTimes(1);
-    expect(controlledPlayer.playSpy).toHaveBeenCalledTimes(2);
-    expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
-      expect.objectContaining({
-        eventName: "preroll_failed",
-        episodeId: episodeFixture.id,
-        reason: "No fill",
-      })
-    );
-    expect(useAppStore.getState().status).toBe("playing");
+      const { result } = renderHook(() => usePlayer());
+
+      await act(async () => {
+        await result.current.togglePlayback();
+      });
+
+      await waitFor(() => {
+        expect(useAppStore.getState().status).toBe("playing");
+      });
+
+      await act(async () => {
+        jest.advanceTimersByTime(2200);
+        await Promise.resolve();
+      });
+
+      await waitFor(() => {
+        expect(mockShowPlaybackVideoAd).toHaveBeenCalledTimes(1);
+      });
+
+      expect(controlledPlayer.pauseSpy).toHaveBeenCalledTimes(1);
+      expect(controlledPlayer.playSpy).toHaveBeenCalledTimes(2);
+      expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
+        expect.objectContaining({
+          eventName: "preroll_failed",
+          episodeId: episodeFixture.id,
+          reason: "No fill",
+        })
+      );
+      expect(useAppStore.getState().status).toBe("playing");
+    } finally {
+      jest.useRealTimers();
+    }
   });
 });

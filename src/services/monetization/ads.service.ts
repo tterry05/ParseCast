@@ -168,7 +168,19 @@ const PLAYBACK_VIDEO_AD_DURATION_SECONDS = 30 as const;
 export async function showPlaybackVideoAd(): Promise<PlaybackVideoAdOutcome> {
   const adUnitId = getInterstitialUnitId();
 
-  const initialization = await initializeAds();
+  let initialization: Awaited<ReturnType<typeof initializeAds>>;
+  try {
+    initialization = await initializeAds();
+  } catch (error) {
+    return {
+      completed: false,
+      adNetwork: "admob",
+      adUnitId,
+      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+      errorReason: error instanceof Error ? error.message : "AdMob initialization failed.",
+    };
+  }
+
   if (!initialization.initialized) {
     return {
       completed: false,

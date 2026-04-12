@@ -660,6 +660,12 @@ export function usePlayer(): PlayerState {
 
       const decisionTimeoutMs = prerollPolicyRef.current.timeoutMs;
       let shouldResumeContentPlayback = false;
+      const scheduleNextIntervalAfterFailure = (): void => {
+        const listenedMs = effectiveListenMsByEpisodeRef.current.get(episodeId) ?? triggerAtMs;
+        const nextTrigger = listenedMs + prerollPolicyRef.current.intervalMs;
+        const currentScheduledTrigger = nextAdTriggerListenMsByEpisodeRef.current.get(episodeId) ?? 0;
+        nextAdTriggerListenMsByEpisodeRef.current.set(episodeId, Math.max(currentScheduledTrigger, nextTrigger));
+      };
 
       try {
         const decisionResult = await withTimeout(
@@ -676,6 +682,7 @@ export function usePlayer(): PlayerState {
         );
 
         if (decisionResult.error) {
+          scheduleNextIntervalAfterFailure();
           void emitPlaybackAdEvent({
             requestId,
             eventName: "preroll_failed",
@@ -737,6 +744,7 @@ export function usePlayer(): PlayerState {
           });
         }
       } catch (error) {
+        scheduleNextIntervalAfterFailure();
         void emitPlaybackAdEvent({
           requestId,
           eventName: "preroll_failed",
