@@ -316,6 +316,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
   const inFlightByRequestKeyRef = useRef(new Map<string, Promise<void>>());
   const requestSequenceRef = useRef(0);
   const activeRequestRef = useRef<HotStoriesRequest | undefined>(undefined);
+  const bootstrapSkipWarningKeyRef = useRef<string | null>(null);
 
   const waitForBootstrapReady = useCallback(async (): Promise<boolean> => {
     const startedAt = Date.now();
@@ -397,23 +398,22 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         return;
       }
 
-      hotStoriesLogger.debug("hot-stories.fetch.start", {
-        reason,
-        requestKey,
-        isAutoReason,
-        bootstrapStatus,
-      });
-
       if (isAutoReason && bootstrapStatus !== "ready") {
         const readyForFetch = await waitForBootstrapReady();
         if (!readyForFetch) {
-          hotStoriesLogger.warn("hot-stories.fetch.skipped.bootstrap-not-ready", {
-            reason,
-            requestKey,
-            bootstrapStatus: useAppStore.getState().bootstrapStatus,
-          });
+          const currentBootstrapStatus = useAppStore.getState().bootstrapStatus;
+          const warningKey = `${requestKey}:${currentBootstrapStatus}`;
+          if (bootstrapSkipWarningKeyRef.current !== warningKey) {
+            bootstrapSkipWarningKeyRef.current = warningKey;
+            hotStoriesLogger.warn("hot-stories.fetch.skipped.bootstrap-not-ready", {
+              reason,
+              requestKey,
+              bootstrapStatus: currentBootstrapStatus,
+            });
+          }
           return;
         }
+        bootstrapSkipWarningKeyRef.current = null;
       }
       if (isAutoReason && shouldSkipHotStoriesAutoRefetch(state.lastSuccessfulFetchAt, nowMs)) {
         hotStoriesLogger.debug("hot-stories.fetch.skipped.cooldown", {
@@ -444,6 +444,13 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
         await inFlightForRequest;
         return;
       }
+
+      hotStoriesLogger.debug("hot-stories.fetch.start", {
+        reason,
+        requestKey,
+        isAutoReason,
+        bootstrapStatus: useAppStore.getState().bootstrapStatus,
+      });
 
       const requestSequence = requestSequenceRef.current + 1;
       requestSequenceRef.current = requestSequence;
