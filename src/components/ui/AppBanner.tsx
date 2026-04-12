@@ -10,6 +10,8 @@ interface AppBannerProps {
   topInset?: number;
 }
 
+const DISMISS_BUTTON_SIZE = 32;
+
 export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
   const insets = useSafeAreaInsets();
   const bannerMessage = useUserStore((state) => state.safetyToggles.bannerMessage);
@@ -30,7 +32,7 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
 
   const dismissTextColor = getDismissTextColor(bannerType);
   const dismissButtonRight = insets.right + spacing.lg;
-  const containerPaddingRight = dismissButtonRight + 32;
+  const containerPaddingRight = dismissButtonRight + DISMISS_BUTTON_SIZE;
 
   return (
     <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
@@ -81,11 +83,11 @@ const styles = StyleSheet.create({
   dismissButton: {
     alignItems: "center",
     bottom: 0,
-    height: 32,
+    height: DISMISS_BUTTON_SIZE,
     justifyContent: "center",
     position: "absolute",
     top: 0,
-    width: 32,
+    width: DISMISS_BUTTON_SIZE,
   },
   dismissText: {
     fontSize: 22,

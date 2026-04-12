@@ -2,7 +2,7 @@
 
 ## Scope
 - This repository is the Expo/React Native mobile app only.
-- Do not edit files outside `ParseCast/` from this repo context.
+- Treat the repository root as the scope boundary for this app and keep changes within app-owned files (`app/`, `src/`, `supabase/`, `test/`, and related root config).
 
 ## Architecture anchors
 - Expo Router routes live in `app/`.
