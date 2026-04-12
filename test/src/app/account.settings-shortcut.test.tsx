@@ -1,6 +1,6 @@
 import React from "react";
-import { render, screen } from "@testing-library/react-native";
-import { Platform } from "react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
+import { Linking, Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
@@ -301,7 +301,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Manage Subscription")).toBeNull();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
   });
@@ -365,8 +365,54 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
+  });
+
+  it("opens the app store subscription page from the remaining manage subscription action", async () => {
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: true,
+          premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+          subscriptionCredits: 25,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "active",
+            generationAccess: "allowed",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 25,
+            rewardedGrantCount: 0,
+            isPremium: true,
+            premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+          },
+        }),
+      },
+    });
+    const expectedUrl =
+      Platform.OS === "ios"
+        ? "https://apps.apple.com/account/subscriptions"
+        : "https://play.google.com/store/account/subscriptions";
+    const canOpenUrlSpy = jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
+    const openUrlSpy = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+
+    try {
+      render(<AccountScreen />);
+
+      fireEvent.press(screen.getByText("Manage Subscription"));
+
+      await waitFor(() => {
+        expect(canOpenUrlSpy).toHaveBeenCalledWith(expectedUrl);
+        expect(openUrlSpy).toHaveBeenCalledWith(expectedUrl);
+      });
+    } finally {
+      canOpenUrlSpy.mockRestore();
+      openUrlSpy.mockRestore();
+    }
   });
 
   it("treats owner/admin accounts as active premium when entitlement payload is missing", () => {
@@ -396,7 +442,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
@@ -427,7 +473,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
@@ -458,6 +504,6 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Plan status unavailable")).toBeTruthy();
     expect(screen.getByText("View Premium Plans")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
+    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
   });
 });
