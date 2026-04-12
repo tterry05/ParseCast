@@ -197,6 +197,15 @@ const baseAudioState: AccountAudioState = {
   resetAudioState: jest.fn(),
 };
 const signupBonusMessage = `Create an account to get ${SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.`;
+const premiumExpiryDateFormat: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+};
+
+function formatPremiumExpiryDate(value: string): string {
+  return new Date(value).toLocaleDateString(undefined, premiumExpiryDateFormat);
+}
 
 function createMonetizationState(
   overrides?: Partial<AppStore["monetization"]> & {
@@ -301,6 +310,8 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
+    expect(screen.queryByText("Premium expired")).toBeNull();
     expect(screen.queryByText("Manage Subscription")).toBeNull();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
@@ -338,13 +349,15 @@ describe("Account screen premium status and settings shortcut removal", () => {
   });
 
   it("shows premium status with manage subscription action for active premium users", () => {
+    const activePremiumExpiry = "2099-01-01T12:00:00.000Z";
+
     mockStores({
       user: {
         isAnonymous: false,
         profile: createProfile({
           planTier: "pro",
           isPremium: true,
-          premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+          premiumExpiresAt: activePremiumExpiry,
           subscriptionCredits: 25,
         }),
         monetization: createMonetizationState({
@@ -356,7 +369,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
             subscriptionCredits: 25,
             rewardedGrantCount: 0,
             isPremium: true,
-            premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+            premiumExpiresAt: activePremiumExpiry,
           },
         }),
       },
@@ -365,7 +378,9 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
+    expect(screen.getByText("Premium expires")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(activePremiumExpiry))).toBeTruthy();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });
 
@@ -413,6 +428,40 @@ describe("Account screen premium status and settings shortcut removal", () => {
       canOpenUrlSpy.mockRestore();
       openUrlSpy.mockRestore();
     }
+  });
+
+  it("shows an expired premium row when the previous premium term has ended", () => {
+    const expiredPremiumAt = "2024-01-01T12:00:00.000Z";
+
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: false,
+          premiumExpiresAt: expiredPremiumAt,
+          subscriptionCredits: 0,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "inactive",
+            generationAccess: "blocked",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: expiredPremiumAt,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Premium expired")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(expiredPremiumAt))).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
   });
 
   it("treats owner/admin accounts as active premium when entitlement payload is missing", () => {

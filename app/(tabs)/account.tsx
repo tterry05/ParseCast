@@ -30,9 +30,20 @@ const ACCOUNT_PAYWALL_ROUTE = "/(modals)/paywall";
 const APPLE_SUBSCRIPTION_MANAGE_URL = "https://apps.apple.com/account/subscriptions";
 const GOOGLE_SUBSCRIPTION_MANAGE_URL = "https://play.google.com/store/account/subscriptions";
 const SIGNUP_BONUS_MESSAGE = `Create an account to get ${SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.`;
+const PREMIUM_EXPIRY_DATE_FORMAT: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+};
 
 type AuthMode = "signin" | "signup";
 type AuthStep = "credentials" | "verify-email";
+
+interface PremiumExpirationMetadata {
+  state: "active" | "expired";
+  label: "Premium expires" | "Premium expired";
+  formattedDate: string;
+}
 
 interface AuthState {
   email: string;
@@ -137,6 +148,24 @@ function formatIsoDate(value: unknown): string | null {
   }
 
   return parsed.toLocaleDateString();
+}
+
+function resolvePremiumExpirationMetadata(value: string | null | undefined): PremiumExpirationMetadata | null {
+  if (!value) {
+    return null;
+  }
+
+  const parsed = new Date(value);
+  if (Number.isNaN(parsed.getTime())) {
+    return null;
+  }
+
+  const state: PremiumExpirationMetadata["state"] = parsed.getTime() < Date.now() ? "expired" : "active";
+  return {
+    state,
+    label: state === "expired" ? "Premium expired" : "Premium expires",
+    formattedDate: parsed.toLocaleDateString(undefined, PREMIUM_EXPIRY_DATE_FORMAT),
+  };
 }
 
 function toNonNegativeInt(value: unknown): number {
@@ -479,6 +508,9 @@ export default function AccountScreen() {
         entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining
       ),
     };
+    const premiumExpiration = resolvePremiumExpirationMetadata(
+      entitlements?.premiumExpiresAt ?? accountProfile.premiumExpiresAt
+    );
 
     return (
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: 0 }]}>
@@ -490,6 +522,7 @@ export default function AccountScreen() {
         <UserProfileSection
           profile={accountProfile}
           premiumSummary={premiumSummary}
+          premiumExpiration={premiumExpiration}
           membershipBalances={membershipBalances}
           onOpenPremiumPlans={handleOpenPremiumPlans}
           onManageSubscription={handleManageSubscription}
@@ -588,6 +621,7 @@ export default function AccountScreen() {
 interface UserProfileSectionProps {
   profile: AccountProfile;
   premiumSummary: PremiumAccountSummary | null;
+  premiumExpiration: PremiumExpirationMetadata | null;
   membershipBalances: {
     subscriptionCredits: number;
     trialGenerationsRemaining: number;
@@ -634,6 +668,7 @@ function resolveStatusBadgeStyle(
 function UserProfileSection({
   profile,
   premiumSummary,
+  premiumExpiration,
   membershipBalances,
   onOpenPremiumPlans,
   onManageSubscription,
@@ -688,6 +723,19 @@ function UserProfileSection({
         </View>
         <Text style={ui.bodyText}>{summary.statusDetail}</Text>
         <Text style={[ui.bodyText, styles.membershipEntitlementDetail]}>{summary.entitlementDetail}</Text>
+        {premiumExpiration ? (
+          <View style={styles.membershipMetricRow}>
+            <Text style={[ui.bodyText, styles.membershipMetricLabel]}>{premiumExpiration.label}</Text>
+            <Text
+              style={[
+                styles.membershipMetricValue,
+                premiumExpiration.state === "expired" ? styles.membershipMetricValueExpired : null,
+              ]}
+            >
+              {premiumExpiration.formattedDate}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
           <Text style={styles.membershipMetricValue}>{membershipBalances.subscriptionCredits}</Text>
@@ -895,6 +943,9 @@ const createStyles = (palette: AppPalette) => StyleSheet.create({
     color: palette.textPrimary,
     fontSize: 15,
     fontWeight: "700",
+  },
+  membershipMetricValueExpired: {
+    color: palette.danger,
   },
   membershipPrimaryAction: {
     marginTop: spacing.lg,
