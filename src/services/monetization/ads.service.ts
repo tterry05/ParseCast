@@ -1,4 +1,5 @@
 import { runtimeConfig } from "@/src/config/runtime";
+import type { PlaybackVideoAdOutcome } from "@/src/types";
 
 type GoogleMobileAdsModule = typeof import("react-native-google-mobile-ads");
 type InterstitialAd = import("react-native-google-mobile-ads").InterstitialAd;
@@ -161,6 +162,139 @@ export interface RewardedAdOutcome {
 }
 
 const REWARDED_AD_TIMEOUT_MS = 60000;
+const PLAYBACK_VIDEO_AD_TIMEOUT_MS = 60000;
+const PLAYBACK_VIDEO_AD_DURATION_SECONDS = 30 as const;
+
+export async function showPlaybackVideoAd(): Promise<PlaybackVideoAdOutcome> {
+  const adUnitId = getInterstitialUnitId();
+
+  let initialization: Awaited<ReturnType<typeof initializeAds>>;
+  try {
+    initialization = await initializeAds();
+  } catch (error) {
+    return {
+      completed: false,
+      adNetwork: "admob",
+      adUnitId,
+      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+      errorReason: error instanceof Error ? error.message : "AdMob initialization failed.",
+    };
+  }
+
+  if (!initialization.initialized) {
+    return {
+      completed: false,
+      adNetwork: "admob",
+      adUnitId,
+      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+      errorReason: initialization.reason ?? "AdMob initialization failed.",
+    };
+  }
+
+  const loaded = loadGoogleMobileAdsModule();
+  if (!loaded.module) {
+    return {
+      completed: false,
+      adNetwork: "admob",
+      adUnitId,
+      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+      errorReason: loaded.reason ?? NATIVE_ADS_UNAVAILABLE_PREFIX,
+    };
+  }
+
+  let interstitial: InterstitialAd;
+  try {
+    interstitial = loaded.module.InterstitialAd.createForAdRequest(adUnitId);
+  } catch (error) {
+    return {
+      completed: false,
+      adNetwork: "admob",
+      adUnitId,
+      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+      errorReason: error instanceof Error ? error.message : "Failed to create interstitial ad.",
+    };
+  }
+
+  const adEventType = loaded.module.AdEventType;
+
+  return await new Promise<PlaybackVideoAdOutcome>((resolve) => {
+    let settled = false;
+    let didOpen = false;
+
+    const cleanupFns: Array<() => void> = [];
+    const settle = (outcome: PlaybackVideoAdOutcome): void => {
+      if (settled) {
+        return;
+      }
+
+      settled = true;
+      clearTimeout(timeoutId);
+      for (const cleanup of cleanupFns) {
+        cleanup();
+      }
+      resolve(outcome);
+    };
+
+    const timeoutId = setTimeout(() => {
+      settle({
+        completed: false,
+        adNetwork: "admob",
+        adUnitId,
+        durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+        errorReason: "Playback video ad timed out.",
+      });
+    }, PLAYBACK_VIDEO_AD_TIMEOUT_MS);
+
+    cleanupFns.push(
+      interstitial.addAdEventListener(adEventType.LOADED, () => {
+        try {
+          interstitial.show();
+        } catch (error) {
+          settle({
+            completed: false,
+            adNetwork: "admob",
+            adUnitId,
+            durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+            errorReason: error instanceof Error ? error.message : "Failed to show playback video ad.",
+          });
+        }
+      }),
+      interstitial.addAdEventListener(adEventType.OPENED, () => {
+        didOpen = true;
+      }),
+      interstitial.addAdEventListener(adEventType.ERROR, (error) => {
+        settle({
+          completed: false,
+          adNetwork: "admob",
+          adUnitId,
+          durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+          errorReason: error instanceof Error ? error.message : "Playback video ad failed.",
+        });
+      }),
+      interstitial.addAdEventListener(adEventType.CLOSED, () => {
+        settle({
+          completed: didOpen,
+          adNetwork: "admob",
+          adUnitId,
+          durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+          ...(didOpen ? {} : { errorReason: "Playback video ad closed before playback started." }),
+        });
+      })
+    );
+
+    try {
+      interstitial.load();
+    } catch (error) {
+      settle({
+        completed: false,
+        adNetwork: "admob",
+        adUnitId,
+        durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+        errorReason: error instanceof Error ? error.message : "Failed to load playback video ad.",
+      });
+    }
+  });
+}
 
 export async function showRewardedAd(): Promise<RewardedAdOutcome> {
   const rewarded = createRewardedAd();

@@ -376,6 +376,14 @@ export interface PlaybackAdEventResponse {
   quota?: UsageQuotaResponse;
 }
 
+export interface PlaybackVideoAdOutcome {
+  completed: boolean;
+  adNetwork: "admob";
+  adUnitId: string;
+  durationSeconds: 30;
+  errorReason?: string;
+}
+
 export interface HotStoryItem {
   rank: number;
   title: string;
