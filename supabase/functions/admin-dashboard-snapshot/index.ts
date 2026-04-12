@@ -22,6 +22,15 @@ interface AdminLockdownRow {
   updated_by: string | null;
 }
 
+interface ReportedIssueRow {
+  id: string;
+  source: string;
+  issue_details: string;
+  status: string;
+  metadata: unknown;
+  created_at: string;
+}
+
 initSentry();
 
 serveWithSentry("admin-dashboard-snapshot", async (request) => {
@@ -46,7 +55,7 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
     return context;
   }
 
-  const [configSnapshot, auditLogResult, ownerRoleResult] = await Promise.all([
+  const [configSnapshot, auditLogResult, reportedIssuesResult, ownerRoleResult] = await Promise.all([
     readConfigSnapshot(context.serviceClient),
     context.serviceClient
       .from("admin_audit_log")
@@ -54,6 +63,12 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
       .order("created_at", { ascending: false })
       .limit(50)
       .returns<Array<AdminAuditLogRow>>(),
+    context.serviceClient
+      .from("reported_issues")
+      .select("id, source, issue_details, status, metadata, created_at")
+      .order("created_at", { ascending: false })
+      .limit(100)
+      .returns<Array<ReportedIssueRow>>(),
     context.authClient.rpc("is_owner_user").returns<boolean>(),
   ]);
 
@@ -73,6 +88,16 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
       title: "Admin dashboard snapshot failed",
       status: 500,
       detail: `Could not load audit log: ${auditLogResult.error.message}`,
+      instance: `urn:parsecast:req:${requestId}`,
+    }, request);
+  }
+
+  if (reportedIssuesResult.error) {
+    return problem({
+      type: "urn:parsecast:problems:admin-dashboard-snapshot-failed",
+      title: "Admin dashboard snapshot failed",
+      status: 500,
+      detail: `Could not load reported issues: ${reportedIssuesResult.error.message}`,
       instance: `urn:parsecast:req:${requestId}`,
     }, request);
   }
@@ -127,6 +152,7 @@ serveWithSentry("admin-dashboard-snapshot", async (request) => {
       fetchedAt: new Date().toISOString(),
       remoteConfig,
       auditLog: auditLogResult.data ?? [],
+      reportedIssues: reportedIssuesResult.data ?? [],
       lockdown,
     },
     200,
