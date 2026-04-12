@@ -120,13 +120,7 @@ export default function HomeScreen() {
   const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
   const hasPremiumAccess =
-    planTier === "pro" ||
-    entitlements.proAccess === "active" ||
-    entitlements.isPremium ||
-    profile?.planTier === "pro" ||
-    profile?.isPremium === true ||
-    profile?.role === "admin" ||
-    profile?.role === "owner";
+    planTier === "pro" || entitlements.proAccess === "active";
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
