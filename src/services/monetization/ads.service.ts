@@ -179,19 +179,6 @@ export async function showPlaybackVideoAd(): Promise<PlaybackVideoAdOutcome> {
     };
   }
 
-  let interstitial: InterstitialAd;
-  try {
-    interstitial = createInterstitialAd();
-  } catch (error) {
-    return {
-      completed: false,
-      adNetwork: "admob",
-      adUnitId,
-      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
-      errorReason: error instanceof Error ? error.message : "Failed to create interstitial ad.",
-    };
-  }
-
   const loaded = loadGoogleMobileAdsModule();
   if (!loaded.module) {
     return {
@@ -200,6 +187,19 @@ export async function showPlaybackVideoAd(): Promise<PlaybackVideoAdOutcome> {
       adUnitId,
       durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
       errorReason: loaded.reason ?? NATIVE_ADS_UNAVAILABLE_PREFIX,
+    };
+  }
+
+  let interstitial: InterstitialAd;
+  try {
+    interstitial = loaded.module.InterstitialAd.createForAdRequest(adUnitId);
+  } catch (error) {
+    return {
+      completed: false,
+      adNetwork: "admob",
+      adUnitId,
+      durationSeconds: PLAYBACK_VIDEO_AD_DURATION_SECONDS,
+      errorReason: error instanceof Error ? error.message : "Failed to create interstitial ad.",
     };
   }
 
