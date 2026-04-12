@@ -9,7 +9,7 @@ export type PrerollProvider = "admob_test" | "house";
 
 /**
  * LC-01 canonical naming decisions:
- * - Removed aliases: legacy storage bucket alias, cache_presidence, session_dianostics.
+ * - Removed aliases: legacy storage bucket alias, cache_precedence, session_diagnostics.
  * - Runtime-backed keys retained for explicit implementation: storage_bucket,
  *   storage_probe_enabled, ad_reward_char_increment, and preroll_* controls.
  *
