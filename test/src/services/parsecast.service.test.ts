@@ -1308,6 +1308,32 @@ describe("ProfileService bootstrap logging", () => {
     });
   });
 
+  it("logs missing-session repairs at info level without warning churn", async () => {
+    const service = new ProfileService();
+    const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});
+    const warnSpy = jest.spyOn(console, "warn").mockImplementation(() => {});
+
+    mockSupabase.auth.refreshSession.mockResolvedValue({
+      data: { session: null, user: null },
+      error: { message: "Auth session missing." },
+    });
+
+    const repairResult = await service.repairSession(2);
+
+    expect(repairResult).toEqual({
+      attempts: 1,
+      success: false,
+      forcedReauthRequired: false,
+      guidanceMessage: null,
+      failureReason: "Auth session missing.",
+      recoveredUser: null,
+    });
+
+    expect(findLogCall(infoSpy, "[ProfileService] repairSession.completed.missingSession")).toBeDefined();
+    expect(findLogCall(warnSpy, "[ProfileService] repairSession.attempt.failed")).toBeUndefined();
+    expect(findLogCall(warnSpy, "[ProfileService] repairSession.completed.missingSession")).toBeUndefined();
+  });
+
   it("flags forced reauth with bounded repair attempts and logs guidance details", async () => {
     const service = new ProfileService();
     const infoSpy = jest.spyOn(console, "info").mockImplementation(() => {});

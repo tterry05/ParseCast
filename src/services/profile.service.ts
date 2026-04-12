@@ -581,14 +581,11 @@ export class ProfileService implements IProfileService {
         });
       } else {
         failureReason = error.message;
-        logProfileService("warn", "repairSession.attempt.failed", {
-          attempt: attempts,
-          errorMessage: error.message,
-          isMissingSessionError: isMissingSessionError(error.message),
-          isSessionRepairableError: isSessionRepairableError(error.message),
-        });
-        if (isMissingSessionError(error.message)) {
-          logProfileService("warn", "repairSession.completed.missingSession", {
+        const missingSessionError = isMissingSessionError(error.message);
+        const sessionRepairableError = isSessionRepairableError(error.message);
+
+        if (missingSessionError) {
+          logProfileService("info", "repairSession.completed.missingSession", {
             attempts,
             failureReason,
           });
@@ -602,7 +599,13 @@ export class ProfileService implements IProfileService {
           };
         }
 
-        if (!isSessionRepairableError(error.message)) {
+        logProfileService("warn", "repairSession.attempt.failed", {
+          attempt: attempts,
+          errorMessage: error.message,
+          isMissingSessionError: false,
+          isSessionRepairableError: sessionRepairableError,
+        });
+        if (!sessionRepairableError) {
           logProfileService("error", "repairSession.completed.unrepairableError", {
             attempts,
             failureReason,
