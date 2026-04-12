@@ -505,10 +505,7 @@ export default function AccountScreen() {
         )}
         <View style={ui.card}>
           <Text style={ui.sectionTitle}>Account Actions</Text>
-          <Pressable style={ui.secondaryButton} onPress={handleManageSubscription} disabled={state.loading}>
-            <Text style={ui.secondaryButtonText}>Manage Subscription</Text>
-          </Pressable>
-          <Pressable style={[ui.secondaryButton, styles.accountActionButton]} onPress={handleSignOut} disabled={state.loading}>
+          <Pressable style={ui.secondaryButton} onPress={handleSignOut} disabled={state.loading}>
             <Text style={ui.secondaryButtonText}>Sign Out</Text>
           </Pressable>
           <Pressable
