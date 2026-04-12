@@ -13,6 +13,7 @@ jest.mock("@/src/services", () => ({
   monetizationService: {
     requestPlaybackAdDecision: jest.fn(),
     trackPlaybackAdEvent: jest.fn(),
+    showPlaybackVideoAd: jest.fn(),
   },
 }));
 
@@ -160,6 +161,9 @@ describe("usePlayer skip seek timeline stability", () => {
     const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
       typeof monetizationService.trackPlaybackAdEvent
     >;
+    const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
+      typeof monetizationService.showPlaybackVideoAd
+    >;
     const mockRecordPlay = audioService.recordPlay as jest.MockedFunction<typeof audioService.recordPlay>;
 
     mockRequestPlaybackAdDecision.mockResolvedValue({
@@ -183,6 +187,12 @@ describe("usePlayer skip seek timeline stability", () => {
         accepted: true,
       },
       error: null,
+    });
+    mockShowPlaybackVideoAd.mockResolvedValue({
+      completed: true,
+      adNetwork: "admob",
+      adUnitId: "test-interstitial",
+      durationSeconds: 30,
     });
     mockRecordPlay.mockResolvedValue({
       data: {
