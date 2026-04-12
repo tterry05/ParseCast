@@ -10,7 +10,6 @@ import { normalizeRedditUrl } from "../src/utils/reddit-url";
 
 type ListingSort = "hot" | "new" | "top" | "rising";
 type ListingTimeRange = "hour" | "day" | "week" | "month" | "year" | "all";
-type StorageTier = "hot" | "warm" | "archive";
 
 type DbClient = SupabaseClient<Database>;
 type EpisodeInsert = Database["public"]["Tables"]["episodes"]["Insert"];
@@ -20,7 +19,6 @@ interface ScriptConfig {
   supabaseSecretKey: string;
   supabaseUrl: string;
   storageBucket: string;
-  storageTier: StorageTier;
   promptVersion: string;
   geminiTextModel: string;
   geminiTtsModel: string;
@@ -234,6 +232,7 @@ const DEFAULT_GEMINI_TTS_RPM_LIMIT = 3;
 const DEFAULT_GEMINI_TTS_TPM_LIMIT = 10000;
 const DEFAULT_PROMPT_VERSION = "v2";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
+const STORAGE_PATH_PREFIX = "hot";
 const HASH_LOOKUP_BATCH_SIZE = 200;
 const WAV_HEADER_BYTE_LENGTH = 44;
 const DEFAULT_STORY_MIN_WORD_COUNT = 1050; // ~7 minutes at 150 wpm
@@ -443,18 +442,6 @@ function parseListingTimeRange(value: string | undefined): ListingTimeRange {
   return "month";
 }
 
-function parseStorageTier(value: string | undefined): StorageTier {
-  const normalized = value?.trim().toLowerCase();
-  if (
-    normalized === "hot" ||
-    normalized === "warm" ||
-    normalized === "archive"
-  ) {
-    return normalized;
-  }
-  return "hot";
-}
-
 function parseSubreddits(value: string | undefined): string[] {
   const source = value?.trim().length ? value : DEFAULT_SUBREDDITS.join(",");
   const subreddits = source
@@ -574,7 +561,6 @@ function getScriptConfig(): ScriptConfig {
     supabaseUrl: requireFirstEnv(["SUPABASE_URL", "EXPO_PUBLIC_SUPABASE_URL"]),
     storageBucket:
       process.env.DAILY_SEED_STORAGE_BUCKET?.trim() || DEFAULT_STORAGE_BUCKET,
-    storageTier: parseStorageTier(process.env.DAILY_SEED_STORAGE_TIER),
     promptVersion:
       process.env.DAILY_SEED_PROMPT_VERSION?.trim() || DEFAULT_PROMPT_VERSION,
     geminiTextModel,
@@ -1907,7 +1893,6 @@ function sanitizeStorageToken(value: string): string {
 }
 
 function buildStoragePath(params: {
-  storageTier: StorageTier;
   redditUrlHash: string;
   voiceId: string;
   generationMode: GenerationMode;
@@ -1928,7 +1913,7 @@ function buildStoragePath(params: {
       : ["narration", sanitizeStorageToken(params.voiceId)].join("-");
 
   return [
-    sanitizeStorageToken(params.storageTier),
+    STORAGE_PATH_PREFIX,
     params.redditUrlHash,
     `${voiceComponent}-${sanitizeStorageToken(params.modelId)}-${sanitizeStorageToken(
       params.promptVersion,
@@ -2107,7 +2092,6 @@ async function seedDailyEpisodes(): Promise<void> {
       const generationModelId = `${generation.textModel}+${generation.ttsModel}`;
       const extension = extensionForMimeType(audioData.mimeType);
       const storagePath = buildStoragePath({
-        storageTier: config.storageTier,
         redditUrlHash: candidate.redditUrlHash,
         voiceId: voiceSelection.voiceId,
         generationMode: mode,
@@ -2157,7 +2141,6 @@ async function seedDailyEpisodes(): Promise<void> {
         generation_prompt_version: config.promptVersion,
         content_fingerprint:
           `${candidate.redditUrlHash}:${mode}:${voiceSelection.voiceId}:${voiceSelection.podcastHostVoiceId ?? "none"}:${voiceSelection.podcastGuestVoiceId ?? "none"}:${generation.textModel}:${generation.ttsModel}:${config.promptVersion}`,
-        storage_tier: config.storageTier,
         storage_bucket: config.storageBucket,
         storage_path: storagePath,
         cache_provenance: "canonical_generated",

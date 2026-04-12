@@ -4,14 +4,13 @@ export type CachePrecedenceMode =
   | "return_cached_any_voice"
   | "match_requested_voice"
   | "prefer_requested_voice_with_budget_guard";
-export type StorageTier = "hot" | "warm" | "archive";
 export type BannerType = "info" | "warning" | "error";
 export type PrerollProvider = "admob_test" | "house";
 
 /**
  * LC-01 canonical naming decisions:
- * - Removed aliases: storage_tier_bucket, cache_presidence, session_dianostics.
- * - Runtime-backed keys retained for explicit implementation: storage_generation_tier,
+ * - Removed aliases: legacy storage bucket alias, cache_precedence, session_diagnostics.
+ * - Runtime-backed keys retained for explicit implementation: storage_bucket,
  *   storage_probe_enabled, ad_reward_char_increment, and preroll_* controls.
  *
  * LC-13 control-plane persistence decisions:
@@ -42,10 +41,7 @@ export interface AppControlConfigRow {
   nsfw_allowed: boolean;
   gemini_text_model: string;
   gemini_tts_model: string;
-  storage_generation_tier: StorageTier;
-  storage_tier_hot_bucket: string;
-  storage_tier_warm_bucket: string;
-  storage_tier_archive_bucket: string;
+  storage_bucket: string;
   storage_probe_timeout_ms: number;
   free_post_char_cap: number;
   pro_post_char_cap: number;
@@ -128,12 +124,9 @@ const APP_CONTROL_CONFIG_KEYS = [
   "read_only_mode_enabled",
   "requested_voice_variant_generation_enabled",
   "session_diagnostics_enabled",
-  "storage_generation_tier",
+  "storage_bucket",
   "storage_probe_enabled",
   "storage_probe_timeout_ms",
-  "storage_tier_archive_bucket",
-  "storage_tier_hot_bucket",
-  "storage_tier_warm_bucket",
   "voice_generation_allowed_on_cache_hit",
   "voice_generation_pro_only",
 ] as const satisfies readonly AppControlConfigKey[];

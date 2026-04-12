@@ -257,7 +257,6 @@ export type Database = {
           model_used: string | null
           reddit_url_hash: string
           request_id: string | null
-          storage_tier: string
         }
         Insert: {
           cache_provenance?: string
@@ -270,7 +269,6 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash: string
           request_id?: string | null
-          storage_tier?: string
         }
         Update: {
           cache_provenance?: string
@@ -283,7 +281,6 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash?: string
           request_id?: string | null
-          storage_tier?: string
         }
         Relationships: [
           {
@@ -370,12 +367,9 @@ export type Database = {
           read_only_mode_enabled: boolean
           requested_voice_variant_generation_enabled: boolean
           session_diagnostics_enabled: boolean
-          storage_generation_tier: string
+          storage_bucket: string
           storage_probe_enabled: boolean
           storage_probe_timeout_ms: number
-          storage_tier_archive_bucket: string
-          storage_tier_hot_bucket: string
-          storage_tier_warm_bucket: string
           updated_at: string
           updated_by: string | null
           version: number
@@ -417,12 +411,9 @@ export type Database = {
           read_only_mode_enabled?: boolean
           requested_voice_variant_generation_enabled?: boolean
           session_diagnostics_enabled?: boolean
-          storage_generation_tier?: string
+          storage_bucket?: string
           storage_probe_enabled?: boolean
           storage_probe_timeout_ms?: number
-          storage_tier_archive_bucket?: string
-          storage_tier_hot_bucket?: string
-          storage_tier_warm_bucket?: string
           updated_at?: string
           updated_by?: string | null
           version?: number
@@ -464,12 +455,9 @@ export type Database = {
           read_only_mode_enabled?: boolean
           requested_voice_variant_generation_enabled?: boolean
           session_diagnostics_enabled?: boolean
-          storage_generation_tier?: string
+          storage_bucket?: string
           storage_probe_enabled?: boolean
           storage_probe_timeout_ms?: number
-          storage_tier_archive_bucket?: string
-          storage_tier_hot_bucket?: string
-          storage_tier_warm_bucket?: string
           updated_at?: string
           updated_by?: string | null
           version?: number
@@ -636,7 +624,6 @@ export type Database = {
           source_post_id: string | null
           storage_bucket: string
           storage_path: string | null
-          storage_tier: string
           subreddit: string
           title: string
           user_id: string | null
@@ -670,7 +657,6 @@ export type Database = {
           source_post_id?: string | null
           storage_bucket?: string
           storage_path?: string | null
-          storage_tier?: string
           subreddit: string
           title: string
           user_id?: string | null
@@ -704,7 +690,6 @@ export type Database = {
           source_post_id?: string | null
           storage_bucket?: string
           storage_path?: string | null
-          storage_tier?: string
           subreddit?: string
           title?: string
           user_id?: string | null
@@ -799,7 +784,6 @@ export type Database = {
           model_used: string | null
           reddit_url_hash: string
           request_id: string | null
-          storage_tier: string
           user_id: string
         }
         Insert: {
@@ -817,7 +801,6 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash: string
           request_id?: string | null
-          storage_tier?: string
           user_id: string
         }
         Update: {
@@ -835,7 +818,6 @@ export type Database = {
           model_used?: string | null
           reddit_url_hash?: string
           request_id?: string | null
-          storage_tier?: string
           user_id?: string
         }
         Relationships: [
