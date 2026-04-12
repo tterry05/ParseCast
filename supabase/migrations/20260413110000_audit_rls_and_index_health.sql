@@ -14,9 +14,6 @@ create index if not exists idx_ad_reward_events_anonymous_device_id
 create index if not exists idx_ad_reward_events_user_id
   on public.ad_reward_events(user_id);
 
-create index if not exists idx_app_control_config_updated_by
-  on public.app_control_config(updated_by);
-
 create index if not exists idx_generation_jobs_anonymous_device_id
   on public.generation_jobs(anonymous_device_id);
 
@@ -54,13 +51,14 @@ revoke all on table public.episode_likes from anon;
 grant select, insert, delete on table public.episode_likes to authenticated;
 
 drop policy if exists "episode_likes_select_public" on public.episode_likes;
-create policy "episode_likes_select_public"
+drop policy if exists "episode_likes_select_own" on public.episode_likes;
+create policy "episode_likes_select_own"
   on public.episode_likes
   for select
   to authenticated
   using (
-    coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) is false
-    and (select auth.uid()) = user_id
+    coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) is false
+    and auth.uid() = user_id
   );
 
 drop policy if exists "app_control_config_admin_read" on public.app_control_config;
@@ -69,8 +67,8 @@ create policy "app_control_config_admin_read"
   for select
   to authenticated
   using (
-    coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) is false
-    and (select public.is_admin_user())
+    coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) is false
+    and public.is_admin_user()
   );
 
 drop policy if exists "app_control_config_admin_update" on public.app_control_config;
@@ -79,15 +77,15 @@ create policy "app_control_config_admin_update"
   for update
   to authenticated
   using (
-    coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) is false
-    and (select public.is_admin_user())
+    coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) is false
+    and public.is_admin_user()
     and id = 1
   )
   with check (
-    coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) is false
-    and (select public.is_admin_user())
+    coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) is false
+    and public.is_admin_user()
     and id = 1
-    and updated_by = (select auth.uid())
+    and updated_by = auth.uid()
   );
 
 drop policy if exists "admin_audit_log_admin_insert" on public.admin_audit_log;
@@ -96,9 +94,9 @@ create policy "admin_audit_log_admin_insert"
   for insert
   to authenticated
   with check (
-    coalesce(((select auth.jwt()) ->> 'is_anonymous')::boolean, false) is false
-    and (select public.is_admin_user())
-    and actor_user_id = (select auth.uid())
+    coalesce((auth.jwt() ->> 'is_anonymous')::boolean, false) is false
+    and public.is_admin_user()
+    and actor_user_id = auth.uid()
   );
 
 commit;
