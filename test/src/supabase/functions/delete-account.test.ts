@@ -278,7 +278,7 @@ describe("supabase/functions/delete-account", () => {
     );
   });
 
-  it("returns 500 when account hard delete fails", async () => {
+  it("falls back to soft delete when account hard delete fails", async () => {
     const serviceClient = createServiceClient();
     serviceClient.auth.admin.deleteUser.mockResolvedValueOnce({
       error: {
@@ -296,13 +296,53 @@ describe("supabase/functions/delete-account", () => {
     const response = await handler(createRequest("POST", { mode: "account" }));
     const body = (await response.json()) as Record<string, unknown>;
 
+    expect(response.status).toBe(200);
+    expect(serviceClient.auth.admin.deleteUser).toHaveBeenNthCalledWith(1, "user-1", false);
+    expect(serviceClient.auth.admin.deleteUser).toHaveBeenNthCalledWith(2, "user-1", true);
+    expect(body).toEqual(
+      expect.objectContaining({
+        deleted: true,
+        userId: "user-1",
+        mode: "account",
+        cleanupSummary: null,
+      })
+    );
+  });
+
+  it("returns 500 when account hard delete and soft-delete fallback both fail", async () => {
+    const serviceClient = createServiceClient();
+    serviceClient.auth.admin.deleteUser
+      .mockResolvedValueOnce({
+        error: {
+          message: "delete user failed",
+          code: "auth_failed",
+        },
+      })
+      .mockResolvedValueOnce({
+        error: {
+          message: "soft delete failed",
+          code: "auth_soft_failed",
+        },
+      });
+    mockRequireAuthContext.mockResolvedValueOnce({
+      serviceClient,
+      userId: "user-1",
+      isAnonymous: false,
+    });
+
+    const handler = loadHandler();
+    const response = await handler(createRequest("POST", { mode: "account" }));
+    const body = (await response.json()) as Record<string, unknown>;
+
     expect(response.status).toBe(500);
+    expect(serviceClient.auth.admin.deleteUser).toHaveBeenNthCalledWith(1, "user-1", false);
+    expect(serviceClient.auth.admin.deleteUser).toHaveBeenNthCalledWith(2, "user-1", true);
     expect(body).toEqual(
       expect.objectContaining({
         type: "urn:parsecast:problems:delete-account-failed",
         title: "Account deletion failed",
         status: 500,
-        detail: "delete user failed",
+        detail: "soft delete failed",
       })
     );
   });
@@ -382,6 +422,79 @@ describe("supabase/functions/delete-account", () => {
           deletedListeningSessions: 2,
           cleanedProfile: true,
           cleanedUserQuota: true,
+          softDeletedAuthUser: true,
+        }),
+      })
+    );
+  });
+
+  it("continues data deletion when listening_sessions table is missing", async () => {
+    const serviceClient = createServiceClient();
+    const playlistsTable = createDeleteTableWithSelect({
+      data: [{ id: "playlist-1" }],
+      error: null,
+    });
+    const userLibraryTable = createDeleteTableWithSelect({
+      data: [{ episode_id: "episode-1" }],
+      error: null,
+    });
+    const downloadedEpisodesTable = createDeleteTableWithSelect({
+      data: [{ id: "download-1" }],
+      error: null,
+    });
+    const listeningSessionsTable = createDeleteTableWithSelect({
+      data: null,
+      error: {
+        message: "Could not find the table 'public.listening_sessions' in the schema cache",
+        code: "PGRST205",
+      },
+    });
+    const profileTable = createUpdateTableWithSelect({
+      data: [{ id: "user-1" }],
+      error: null,
+    });
+    const userQuotasTable = createDeleteTableWithoutSelect({
+      error: null,
+    });
+
+    serviceClient.from.mockImplementation((table) => {
+      switch (table) {
+        case "playlists":
+          return playlistsTable;
+        case "user_library":
+          return userLibraryTable;
+        case "downloaded_episodes":
+          return downloadedEpisodesTable;
+        case "listening_sessions":
+          return listeningSessionsTable;
+        case "profiles":
+          return profileTable;
+        case "user_quotas":
+          return userQuotasTable;
+        default:
+          throw new Error(`Unexpected table: ${table}`);
+      }
+    });
+
+    mockRequireAuthContext.mockResolvedValueOnce({
+      serviceClient,
+      userId: "user-1",
+      isAnonymous: false,
+    });
+
+    const handler = loadHandler();
+    const response = await handler(createRequest("POST", { mode: "data" }));
+    const body = (await response.json()) as Record<string, unknown>;
+
+    expect(response.status).toBe(200);
+    expect(serviceClient.auth.admin.deleteUser).toHaveBeenCalledWith("user-1", true);
+    expect(body).toEqual(
+      expect.objectContaining({
+        deleted: true,
+        userId: "user-1",
+        mode: "data",
+        cleanupSummary: expect.objectContaining({
+          deletedListeningSessions: 0,
           softDeletedAuthUser: true,
         }),
       })

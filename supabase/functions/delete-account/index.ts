@@ -54,6 +54,32 @@ function normalizeDeleteMode(value: string): DeleteMode | null {
   return null;
 }
 
+function isMissingRelationError(
+  error: {
+    message: string;
+    code?: string | null;
+  },
+  relationName: string
+): boolean {
+  const normalizedRelation = relationName.trim().toLowerCase();
+  const normalizedMessage = error.message.trim().toLowerCase();
+  const mentionsRelation =
+    normalizedMessage.includes(`'public.${normalizedRelation}'`) ||
+    normalizedMessage.includes(`public.${normalizedRelation}`) ||
+    normalizedMessage.includes(normalizedRelation);
+
+  if (!mentionsRelation) {
+    return false;
+  }
+
+  return (
+    error.code === "42P01" ||
+    error.code === "PGRST205" ||
+    normalizedMessage.includes("could not find the table") ||
+    normalizedMessage.includes("relation does not exist")
+  );
+}
+
 async function readDeleteMode(request: Request, requestId: string, logger: RequestLogger): Promise<DeleteMode | Response> {
   const rawBody = await request.text();
   if (rawBody.trim().length === 0) {
@@ -222,29 +248,38 @@ async function deleteUserData(
     .delete()
     .eq("user_id", authContext.userId)
     .select("id");
+  let deletedListeningSessions = 0;
   if (listeningDeleteError) {
-    logger.error("delete-account.delete-data.listening.failed", {
+    if (isMissingRelationError(listeningDeleteError, "listening_sessions")) {
+      logger.warn("delete-account.delete-data.listening.skipped-missing-table", {
+        userId: authContext.userId,
+        errorMessage: listeningDeleteError.message,
+        errorCode: listeningDeleteError.code ?? null,
+      });
+    } else {
+      logger.error("delete-account.delete-data.listening.failed", {
+        userId: authContext.userId,
+        errorMessage: listeningDeleteError.message,
+        errorCode: listeningDeleteError.code ?? null,
+      });
+      return problem(
+        {
+          type: "urn:parsecast:problems:delete-data-failed",
+          title: "Data deletion failed",
+          status: 500,
+          detail: listeningDeleteError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+  } else {
+    deletedListeningSessions = Array.isArray(deletedListeningRows) ? deletedListeningRows.length : 0;
+    logger.info("delete-account.delete-data.listening.deleted", {
       userId: authContext.userId,
-      errorMessage: listeningDeleteError.message,
-      errorCode: listeningDeleteError.code ?? null,
+      deletedListeningSessions,
     });
-    return problem(
-      {
-        type: "urn:parsecast:problems:delete-data-failed",
-        title: "Data deletion failed",
-        status: 500,
-        detail: listeningDeleteError.message,
-        instance: `urn:parsecast:req:${requestId}`,
-      },
-      request
-    );
   }
-
-  const deletedListeningSessions = Array.isArray(deletedListeningRows) ? deletedListeningRows.length : 0;
-  logger.info("delete-account.delete-data.listening.deleted", {
-    userId: authContext.userId,
-    deletedListeningSessions,
-  });
 
   const { data: updatedProfileRows, error: profileUpdateError } = await authContext.serviceClient
     .from("profiles")
@@ -401,23 +436,38 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   } else {
     const { error } = await authContext.serviceClient.auth.admin.deleteUser(authContext.userId, false);
     if (error) {
-      logger.error("delete-account.failed", {
+      logger.warn("delete-account.hard-delete.failed-soft-delete-fallback", {
         userId: authContext.userId,
         mode: deleteMode,
         errorMessage: error.message,
         errorCode: error.code ?? null,
-        durationMs: elapsedMs(startedAt),
       });
-      return problem(
-        {
-          type: "urn:parsecast:problems:delete-account-failed",
-          title: "Account deletion failed",
-          status: 500,
-          detail: error.message,
-          instance: `urn:parsecast:req:${requestId}`,
-        },
-        request
-      );
+
+      const { error: softDeleteError } = await authContext.serviceClient.auth.admin.deleteUser(authContext.userId, true);
+      if (softDeleteError) {
+        logger.error("delete-account.failed", {
+          userId: authContext.userId,
+          mode: deleteMode,
+          errorMessage: softDeleteError.message,
+          errorCode: softDeleteError.code ?? null,
+          durationMs: elapsedMs(startedAt),
+        });
+        return problem(
+          {
+            type: "urn:parsecast:problems:delete-account-failed",
+            title: "Account deletion failed",
+            status: 500,
+            detail: softDeleteError.message,
+            instance: `urn:parsecast:req:${requestId}`,
+          },
+          request
+        );
+      }
+
+      logger.info("delete-account.soft-delete-fallback.succeeded", {
+        userId: authContext.userId,
+        mode: deleteMode,
+      });
     }
   }
 
