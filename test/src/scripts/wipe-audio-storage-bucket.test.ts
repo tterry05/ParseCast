@@ -114,9 +114,11 @@ describe("wipe-audio-storage-bucket helpers", () => {
   });
 
   describe("listObjectsUnderPrefix", () => {
-    function makeListStub(
-      pages: Record<string, StorageListEntry[][]>
-    ): (bucket: string) => { list: (prefix: string, opts: { offset: number }) => Promise<{ data: StorageListEntry[]; error: null }> } {
+    type StorageBucketStub = (bucket: string) => {
+      list: (prefix: string, opts: { offset: number }) => Promise<{ data: StorageListEntry[]; error: null }>;
+    };
+
+    function makeListStub(pages: Record<string, StorageListEntry[][]>): StorageBucketStub {
       return () => ({
         list: async (prefix: string, opts: { offset: number }) => {
           const bucketPages = pages[prefix] ?? [[]];

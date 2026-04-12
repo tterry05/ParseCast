@@ -322,10 +322,10 @@ export async function listObjectsUnderPrefix(supabase: DbClient, bucket: string,
   const visitedPrefixes = new Set<string>();
   const objectPaths = new Set<string>();
 
-  let queueIndex = 0;
-  while (queueIndex < queue.length) {
-    const currentPrefix = queue[queueIndex];
-    queueIndex += 1;
+  let readIndex = 0;
+  while (readIndex < queue.length) {
+    const currentPrefix = queue[readIndex];
+    readIndex += 1;
     if (!currentPrefix || visitedPrefixes.has(currentPrefix)) {
       continue;
     }
