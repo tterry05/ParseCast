@@ -187,8 +187,15 @@ export default function SettingsScreen() {
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountEntryRoute = resolveAccountEntryRoute(accountTabEnabled);
   const isPremiumUser = useUserStore((state) => state.profile?.planTier === "pro");
+  const monetizationPlanIsPro = useUserStore((state) => state.monetization?.planTier === "pro");
+  const monetizationHasProAccess = useUserStore((state) => state.monetization?.entitlements?.proAccess === "active");
   const profileRole = useUserStore((state) => state.profile?.role ?? "user");
-  const hasProAccess = isPremiumUser || profileRole === "admin" || profileRole === "owner";
+  const hasProAccess =
+    isPremiumUser ||
+    monetizationPlanIsPro ||
+    monetizationHasProAccess ||
+    profileRole === "admin" ||
+    profileRole === "owner";
 
   const [previewPlayback, setPreviewPlayback] = useState<VoicePreviewPlaybackState>(idlePreviewPlaybackState);
   const [previewError, setPreviewError] = useState<string | null>(null);
@@ -744,7 +751,7 @@ function VoiceSettingsSection({
           : `${voice.label} voice`;
         const voiceSelectionAccessibilityHint = isLockedForUser
           ? isAnonymous
-            ? "Opens account options so you can sign in and upgrade."
+            ? "Opens account or settings options so you can sign in and upgrade."
             : "Opens the Premium upgrade screen."
           : "Select this voice for new generations.";
         return (
