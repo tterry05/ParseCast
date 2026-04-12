@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { Linking, Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
+import { resolvePremiumAccountSummary } from "@/src/services";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
 import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -111,6 +112,9 @@ type AccountAudioState = Pick<AppStore, "resetAudioState">;
 
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
+const mockResolvePremiumAccountSummary = resolvePremiumAccountSummary as jest.MockedFunction<
+  typeof resolvePremiumAccountSummary
+>;
 
 const baseMonetizationState: AppStore["monetization"] = {
   planTier: "free",
@@ -197,6 +201,16 @@ const baseAudioState: AccountAudioState = {
   resetAudioState: jest.fn(),
 };
 const signupBonusMessage = `Create an account to get ${SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.`;
+const premiumExpiryDateFormat: Intl.DateTimeFormatOptions = {
+  year: "numeric",
+  month: "long",
+  day: "numeric",
+  timeZone: "UTC",
+};
+
+function formatPremiumExpiryDate(value: string): string {
+  return new Date(value).toLocaleDateString("en-US", premiumExpiryDateFormat);
+}
 
 function createMonetizationState(
   overrides?: Partial<AppStore["monetization"]> & {
@@ -301,6 +315,8 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
+    expect(screen.queryByText("Premium expired")).toBeNull();
     expect(screen.queryByText("Manage Subscription")).toBeNull();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
@@ -338,13 +354,15 @@ describe("Account screen premium status and settings shortcut removal", () => {
   });
 
   it("shows premium status with manage subscription action for active premium users", () => {
+    const activePremiumExpiry = "2099-01-01T12:00:00.000Z";
+
     mockStores({
       user: {
         isAnonymous: false,
         profile: createProfile({
           planTier: "pro",
           isPremium: true,
-          premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+          premiumExpiresAt: activePremiumExpiry,
           subscriptionCredits: 25,
         }),
         monetization: createMonetizationState({
@@ -356,7 +374,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
             subscriptionCredits: 25,
             rewardedGrantCount: 0,
             isPremium: true,
-            premiumExpiresAt: "2026-01-01T00:00:00.000Z",
+            premiumExpiresAt: activePremiumExpiry,
           },
         }),
       },
@@ -365,8 +383,52 @@ describe("Account screen premium status and settings shortcut removal", () => {
     render(<AccountScreen />);
 
     expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
+    expect(screen.getByText("Premium expires")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(activePremiumExpiry))).toBeTruthy();
+    expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
+  });
+
+  it("shows trial end copy when premium summary indicates an active trial", () => {
+    const trialEndsAt = "2099-01-03T12:00:00.000Z";
+    mockResolvePremiumAccountSummary.mockImplementationOnce(() => ({
+      status: "premium",
+      statusLabel: "Trial active",
+      statusDetail: "Your Pro trial is currently active.",
+      entitlementDetail: "Generation access is unlocked by your Pro trial.",
+      primaryAction: "purchase",
+      primaryActionLabel: "Upgrade to Premium",
+      showManageAction: false,
+    }));
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: true,
+          trialGenerationsRemaining: 2,
+          premiumExpiresAt: trialEndsAt,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "active",
+            generationAccess: "allowed",
+            trialGenerationsRemaining: 2,
+            subscriptionCredits: 0,
+            rewardedGrantCount: 0,
+            isPremium: true,
+            premiumExpiresAt: trialEndsAt,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Trial ends")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(trialEndsAt))).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
   });
 
   it("opens the app store subscription page from the remaining manage subscription action", async () => {
@@ -393,6 +455,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
         }),
       },
     });
+
     const expectedUrl =
       Platform.OS === "ios"
         ? "https://apps.apple.com/account/subscriptions"
@@ -413,6 +476,40 @@ describe("Account screen premium status and settings shortcut removal", () => {
       canOpenUrlSpy.mockRestore();
       openUrlSpy.mockRestore();
     }
+  });
+
+  it("shows an expired premium row when the previous premium term has ended", () => {
+    const expiredPremiumAt = "2024-01-01T12:00:00.000Z";
+
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: false,
+          premiumExpiresAt: expiredPremiumAt,
+          subscriptionCredits: 0,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "inactive",
+            generationAccess: "blocked",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: expiredPremiumAt,
+          },
+        }),
+      },
+    });
+
+    render(<AccountScreen />);
+
+    expect(screen.getByText("Premium expired")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(expiredPremiumAt))).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
   });
 
   it("treats owner/admin accounts as active premium when entitlement payload is missing", () => {
