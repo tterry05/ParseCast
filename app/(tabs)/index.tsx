@@ -12,6 +12,7 @@ import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { DownloadProgress, Episode } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
+import { formatAvailableVoices } from "@/src/utils/episode-voices";
 
 const logger = createClientLogger("hot-stories-screen");
 const SEARCH_DELAY_MS = 500;
@@ -128,6 +129,23 @@ function formatGenerationModeLabel(mode: HotStoriesFilterState["generationMode"]
   }
 
   return "All modes";
+}
+
+/**
+ * Get the voice display label for a hot story card.
+ * For narration: shows single voice (e.g., "Puck")
+ * For podcast with multiple distinct voices: shows "voice1 & voice2"
+ * Otherwise: shows single voice or voice ID
+ */
+function getHotStoryVoiceDisplay(card: HotStoryCardModel): string {
+  if (card.generationMode === "podcast") {
+    const hostVoice = card.podcastHostVoiceId || card.voiceId;
+    const guestVoice = card.podcastGuestVoiceId || card.voiceId;
+    if (hostVoice && guestVoice && hostVoice !== guestVoice) {
+      return `${hostVoice} & ${guestVoice}`;
+    }
+  }
+  return card.voiceId ?? "Unknown voice";
 }
 
 function mapHotStoryCardToEpisode(pick: HotStoryCardModel): Episode {
@@ -727,7 +745,7 @@ function StoryCard({ pick, isAnonymous, isDownloaded, downloadProgress, onPlay, 
             <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{formatSubredditLabel(pick.subreddit)}</Text>
           </View>
           <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
-            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{pick.voiceId ?? "Unknown voice"}</Text>
+            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{getHotStoryVoiceDisplay(pick)}</Text>
           </View>
           <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
             <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{formatGenerationModeLabel(pick.generationMode)}</Text>

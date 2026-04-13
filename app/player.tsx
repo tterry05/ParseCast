@@ -10,6 +10,7 @@ import { usePlaylists } from "@/src/features/library";
 import { usePlayer } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { SafeSymbolIcon } from "@/src/components/ui/SafeSymbolIcon";
+import { VoiceSelector } from "@/src/components/ui/VoiceSelector";
 import { subredditIconService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
@@ -377,6 +378,9 @@ export default function PlayerScreen() {
             </View>
           ) : null}
         </View>
+
+        {/* Voice Selector for multi-voice episodes */}
+        {episode && <VoiceSelector episode={episode} palette={palette} />}
 
         {/* Progress */}
         <View style={styles.progressContainer}>
