@@ -328,6 +328,16 @@ function GenerationForm({
         editable={!isGenerating}
       />
       {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
+      <Pressable
+        onPress={() => router.push("/(modals)/reddit-link-help" as never)}
+        style={[styles.helperButton, { borderColor: palette.accent }]}
+        accessible={true}
+        accessibilityLabel="How do I get this link? Help and instructions"
+      >
+        <Text style={[styles.helperButtonText, { color: palette.accent }]}>
+          ? How do I get this link?
+        </Text>
+      </Pressable>
       
       <View style={{ marginTop: spacing.md }}>
         <Text style={ui.sectionTitle}>Mode</Text>
@@ -571,5 +581,18 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: "600",
     textAlign: "center",
+  },
+  helperButton: {
+    marginTop: spacing.md,
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  helperButtonText: {
+    fontSize: 14,
+    fontWeight: "500",
   },
 });
