@@ -53,4 +53,47 @@ npm run ios
 # or npm run android
 ```
 
+## 6) Dev Client Setup (for native testing)
+
+For features requiring native integration (background playback, advanced audio libraries), use the Expo Dev Client:
+
+### Prerequisites
+
+- Install [EAS CLI](https://docs.expo.dev/eas/install/): `npm install -g eas-cli`
+- Ensure you have Apple Developer or Google Play credentials (for device builds)
+- Have a physical device or emulator connected
+
+### Building a Dev Client
+
+**Android (APK):**
+```bash
+# Cloud build via EAS
+npm run build:dev:android
+
+# Local build (faster, if you have Android build tools)
+npm run build:dev:android:local
+```
+
+**iOS (Physical device only):**
+```bash
+npm run build:dev:ios
+```
+
+### Running the Dev Client
+
+1. Install the built dev client on your device/emulator
+2. Start the Metro bundler with dev client support:
+   ```bash
+   npm run start:dev-client
+   ```
+3. The app will auto-connect and load the latest bundle
+4. Native modules and debug features are now available
+
+### Notes
+
+- Dev builds use the `development` profile in `eas.json` with `developmentClient: true`
+- Each rebuild includes the Expo modules required for native integration
+- For persistent testing, leave `npm run start:dev-client` running while iterating
+- See [official docs](https://docs.expo.dev/develop/development-builds/introduction/) for troubleshooting
+
 See [docs index](./README.md), [key & secret setup](./keys-setup-guide.md), and [Supabase update quickstart](./supabase/QUICKSTART.md) for full setup details.
