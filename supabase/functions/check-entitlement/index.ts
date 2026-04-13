@@ -449,11 +449,16 @@ async function consumeRewardedGrant(
 async function tryConsumeSubscriptionCredits(
   authContext: AuthContext,
   profile: ProfileEntitlementRow,
+  availableSubscriptionCredits: number,
   requiredCredits: 1 | 2,
   requestId: string,
   request: Request
 ): Promise<boolean | Response> {
-  const nextSubscriptionCredits = profile.subscription_credits - requiredCredits;
+  const cappedAvailableCredits = Math.min(
+    toNonNegativeWholeNumber(profile.subscription_credits),
+    Math.max(Math.floor(availableSubscriptionCredits), 0)
+  );
+  const nextSubscriptionCredits = cappedAvailableCredits - requiredCredits;
   const nextProGenerationsUsed = toNonNegativeWholeNumber(profile.pro_generations_used) + requiredCredits;
   if (nextSubscriptionCredits < 0) {
     return false;
@@ -941,6 +946,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       const consumed = await tryConsumeSubscriptionCredits(
         authContext,
         profile,
+        proGenerationSnapshot.remaining,
         requiredCredits,
         requestId,
         request
