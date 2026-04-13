@@ -176,10 +176,12 @@ npm run supabase:wipe:audio-storage-bucket -- --confirm
 
 This workflow uses `scripts/wipe-audio-storage-bucket.ts` to:
 
-- resolve the active bucket from `app_control_config.storage_bucket` (or
-  `--bucket`)
-- target generated prefixes (`hot` by default plus prefixes inferred from
-  `episodes.storage_path`)
+- resolve the Supabase URL from `EXPO_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, or
+  `SUPABASE_PROJECT_URL`
+- resolve the active bucket from `app_control_config.storage_bucket`,
+  `AUDIO_WIPE_STORAGE_BUCKET`, or `--bucket`
+- target generated prefixes (`hot` by default, `AUDIO_WIPE_PREFIXES`, plus
+  prefixes inferred from `episodes.storage_path`)
 - delete only generated audio files (`.mp3`, `.wav`, `.ogg`) in controlled
   batches
 - verify no audio objects remain in the target prefixes
