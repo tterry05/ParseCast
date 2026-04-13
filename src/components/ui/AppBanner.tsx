@@ -90,9 +90,8 @@ const styles = StyleSheet.create({
     width: DISMISS_BUTTON_SIZE,
   },
   dismissText: {
-    fontSize: 22,
+    fontSize: 28,
     fontWeight: "700",
-    lineHeight: 22,
   },
 });
 
