@@ -1084,6 +1084,7 @@ async function updateJobFailed(params: {
   jobId: string;
   message: string;
   retryable: boolean;
+  requestId?: string;
 }): Promise<void> {
   const boundedErrorMessage = toBoundedErrorMessage(params.message);
   const { error: updateError } = await params.authContext.serviceClient
@@ -1112,6 +1113,26 @@ async function updateJobFailed(params: {
     jobId: params.jobId,
     retryable: params.retryable,
   });
+
+  // Attempt to refund reserved credits on failure for idempotent error handling
+  if (params.requestId) {
+    try {
+      const refundResult = await refundConsumedEntitlement(params.authContext, params.requestId);
+      params.logger.info("job-failure-refund-attempted", {
+        jobId: params.jobId,
+        requestId: params.requestId,
+        refunded: refundResult.refunded,
+        reason: refundResult.reason,
+        message: describeEntitlementRefundResult(refundResult),
+      });
+    } catch (refundError) {
+      params.logger.warn("job-failure-refund-failed", {
+        jobId: params.jobId,
+        requestId: params.requestId,
+        errorMessage: refundError instanceof Error ? refundError.message : "Unknown refund error",
+      });
+    }
+  }
 }
 
 function normalizeUsageQuotaSnapshot(row: UsageQuotaCounterRow | null): GenerationQuotaSnapshot | null {
@@ -2440,6 +2461,7 @@ async function processGenerationJob(params: {
       jobId: runningJob.id,
       message: classified.detail,
       retryable: classified.retryable,
+      requestId: params.requestId,
     });
     logger.error("job-processing-exception", {
       jobId: runningJob.id,
