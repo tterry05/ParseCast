@@ -6,6 +6,7 @@ import { useAudioStore, useUserStore } from "@/src/store";
 import type { PlaybackStatus } from "@/src/types/audio";
 import type { PlaybackAdEventRequest } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
+import { preloadNextEpisodeAudio, resetPreloadState } from "@/src/utils/preload-next-episode";
 
 type AudioStatus = import("expo-audio").AudioStatus;
 type ExpoAudioModule = typeof import("expo-audio");
@@ -1226,6 +1227,28 @@ export function usePlayer(): PlayerState {
       source: "toggle",
     });
   }, [currentEpisode, loading, playCurrentEpisode, playbackStatus, setAudioError, setPendingPlayIntent, setStatus]);
+
+  // Preload the next episode's remote audio earlier to reduce transition latency.
+  useEffect(() => {
+    if (!currentEpisode || queue.length < 2) {
+      resetPreloadState();
+      return;
+    }
+
+    const currentIndex = queue.findIndex((episode) => episode.id === currentEpisode.id);
+    if (currentIndex === -1) {
+      resetPreloadState();
+      return;
+    }
+
+    const nextEpisode = currentIndex < queue.length - 1 ? queue[currentIndex + 1] ?? null : null;
+
+    void preloadNextEpisodeAudio({
+      currentEpisodeId: currentEpisode.id,
+      nextEpisode,
+      isPlaying: playbackStatus === "playing",
+    });
+  }, [currentEpisode, queue, playbackStatus]);
 
   const skipToAdjacentEpisode = useCallback(
     (direction: "next" | "previous"): void => {
