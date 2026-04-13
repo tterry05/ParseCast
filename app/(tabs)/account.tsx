@@ -563,7 +563,7 @@ export default function AccountScreen() {
             onPress={handleOpenDeletePage}
             disabled={state.loading}
           >
-            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>Delete Account or Account Data</Text>
+            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>Delete Account/Account Data</Text>
           </Pressable>
         </View>
       </ScrollView>
