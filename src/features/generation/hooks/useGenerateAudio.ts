@@ -60,7 +60,6 @@ export function useGenerateAudio(): GenerationState {
   const [problem, setProblem] = useState<ProblemDetails | null>(null);
   const [statusMessage, setStatusMessage] = useState("Ready to queue your first episode.");
   const activeGenerateRequest = useRef<string | null>(null);
-  const setStatus = useAudioStore((state) => state.setStatus);
   const setAudioError = useAudioStore((state) => state.setAudioError);
 
   const generate = useCallback(
@@ -95,7 +94,6 @@ export function useGenerateAudio(): GenerationState {
       activeGenerateRequest.current = requestKey;
       setLoading(true);
       setProblem(null);
-      setStatus("loading");
       setAudioError(null);
       setStatusMessage("Submitting to the queue...");
 
@@ -130,8 +128,6 @@ export function useGenerateAudio(): GenerationState {
             errorKind: presentation.kind,
           });
           setProblem(result.error);
-          setAudioError(presentation.message);
-          setStatus("error");
           setStatusMessage(presentation.title);
           return {
             outcome: "error",
@@ -151,7 +147,6 @@ export function useGenerateAudio(): GenerationState {
           });
           setProblem(null);
           setAudioError(null);
-          setStatus("idle");
           setStatusMessage(describeCacheReuseResponse(result.data));
           return {
             outcome: result.data.outcome,
@@ -168,7 +163,6 @@ export function useGenerateAudio(): GenerationState {
           });
           setProblem(null);
           setAudioError(null);
-          setStatus("idle");
           setStatusMessage("Confirm to generate a new voice variant for this story.");
           return {
             outcome: result.data.outcome,
@@ -188,7 +182,6 @@ export function useGenerateAudio(): GenerationState {
           jobId: result.data.job.id,
           mode: result.data.job.generationMode,
         });
-        setStatus("idle");
         setStatusMessage("Submitted successfully. Track progress in Library.");
         return {
           outcome: result.data.outcome,
@@ -206,8 +199,6 @@ export function useGenerateAudio(): GenerationState {
         };
         const presentation = presentGenerationProblem(problemDetail);
         setProblem(problemDetail);
-        setAudioError(presentation.message);
-        setStatus("error");
         setStatusMessage(presentation.title);
         return {
           outcome: "error",
@@ -218,7 +209,7 @@ export function useGenerateAudio(): GenerationState {
         setLoading(false);
       }
     },
-    [setAudioError, setStatus]
+    [setAudioError]
   );
 
   return useMemo(

@@ -89,7 +89,6 @@ describe("useGenerateAudio", () => {
     });
 
     expect(response.outcome).toBe("queued");
-    expect(setStatus).toHaveBeenCalledWith("idle");
   });
 
   it("returns cache_reused outcome without setting an error", async () => {
@@ -148,7 +147,6 @@ describe("useGenerateAudio", () => {
     });
 
     expect(response.outcome).toBe("cache_reused");
-    expect(setStatus).toHaveBeenCalledWith("idle");
     expect(setAudioError).toHaveBeenCalledWith(null);
     expect(result.current.statusMessage).toBe("Cached episode reused for this voice. Credit refunded. Episode saved to your library.");
   });
@@ -199,7 +197,6 @@ describe("useGenerateAudio", () => {
     });
 
     expect(response.outcome).toBe("voice_variant_confirmation_required");
-    expect(setStatus).toHaveBeenCalledWith("idle");
     expect(setAudioError).toHaveBeenCalledWith(null);
   });
 });
