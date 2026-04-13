@@ -149,11 +149,18 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
   const requiredCreditsCandidate = entitlementRecord.requiredCredits ?? entitlementRecord.required_credits;
   const subscriptionCreditsCandidate = entitlementRecord.subscriptionCredits ?? entitlementRecord.subscription_credits;
   const trialRemainingCandidate = entitlementRecord.trialRemaining ?? entitlementRecord.trial_remaining;
+  const proGenerationsRemainingCandidate =
+    entitlementRecord.proGenerationsRemaining ?? entitlementRecord.pro_generations_remaining;
+  const proGenerationsUsedCandidate = entitlementRecord.proGenerationsUsed ?? entitlementRecord.pro_generations_used;
+  const proGenerationsCapCandidate = entitlementRecord.proGenerationsCap ?? entitlementRecord.pro_generations_cap;
   const rewardedGrantCountCandidate = entitlementRecord.rewardedGrantCount ?? entitlementRecord.rewarded_grant_count;
   const premiumRequiredCandidate = entitlementRecord.premiumRequired ?? entitlementRecord.premium_required;
   const requiredCredits = parseFiniteNumber(requiredCreditsCandidate);
   const subscriptionCredits = parseFiniteNumber(subscriptionCreditsCandidate);
   const trialRemaining = parseFiniteNumber(trialRemainingCandidate);
+  const proGenerationsRemaining = parseFiniteNumber(proGenerationsRemainingCandidate);
+  const proGenerationsUsed = parseFiniteNumber(proGenerationsUsedCandidate);
+  const proGenerationsCap = parseFiniteNumber(proGenerationsCapCandidate);
   const rewardedGrantCount = parseFiniteNumber(rewardedGrantCountCandidate);
 
   return {
@@ -161,6 +168,9 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
     ...(requiredCredits !== null ? { requiredCredits } : {}),
     ...(subscriptionCredits !== null ? { subscriptionCredits } : {}),
     ...(trialRemaining !== null ? { trialRemaining } : {}),
+    ...(proGenerationsRemaining !== null ? { proGenerationsRemaining } : {}),
+    ...(proGenerationsUsed !== null ? { proGenerationsUsed } : {}),
+    ...(proGenerationsCap !== null ? { proGenerationsCap } : {}),
     ...(rewardedGrantCount !== null ? { rewardedGrantCount } : {}),
     ...(typeof premiumRequiredCandidate === "boolean" ? { premiumRequired: premiumRequiredCandidate } : {}),
   };

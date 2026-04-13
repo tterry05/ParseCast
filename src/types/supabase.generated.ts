@@ -1272,6 +1272,7 @@ export type Database = {
           daily_char_limit: number
           daily_chars_used: number
           last_reset_at: string
+          pro_generations_used: number
           rewarded_grant_count: number
           subscription_credits: number
           trial_generations_remaining: number
@@ -1286,6 +1287,7 @@ export type Database = {
           daily_char_limit?: number
           daily_chars_used?: number
           last_reset_at?: string
+          pro_generations_used?: number
           rewarded_grant_count?: number
           subscription_credits?: number
           trial_generations_remaining?: number
@@ -1300,6 +1302,7 @@ export type Database = {
           daily_char_limit?: number
           daily_chars_used?: number
           last_reset_at?: string
+          pro_generations_used?: number
           rewarded_grant_count?: number
           subscription_credits?: number
           trial_generations_remaining?: number
@@ -1332,6 +1335,7 @@ export type Database = {
           daily_char_limit: number
           daily_chars_used: number
           last_reset_at: string
+          pro_generations_used: number
           rewarded_grant_count: number
           subscription_credits: number
           trial_generations_remaining: number

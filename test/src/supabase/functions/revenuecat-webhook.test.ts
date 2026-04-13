@@ -60,6 +60,7 @@ function createServiceClient(results: {
     credit_balance: number;
     subscription_credits: number;
     trial_generations_remaining: number;
+    pro_generations_used?: number;
   }>;
   userQuotaUpdate?: QueryResult<{ user_id: string }>;
   userQuotaInsert?: QueryResult<any>;
@@ -521,7 +522,8 @@ describe("supabase/functions/revenuecat-webhook", () => {
       );
       expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
         expect.objectContaining({
-          subscription_credits: 100,
+          subscription_credits: 75,
+          pro_generations_used: 0,
         })
       );
     });
@@ -577,6 +579,7 @@ describe("supabase/functions/revenuecat-webhook", () => {
         expect.objectContaining({
           subscription_credits: 0,
           trial_generations_remaining: 50,
+          pro_generations_used: 0,
         })
       );
     });
@@ -636,7 +639,8 @@ describe("supabase/functions/revenuecat-webhook", () => {
       );
       expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
         expect.objectContaining({
-          subscription_credits: 100,
+          subscription_credits: 75,
+          pro_generations_used: 0,
         })
       );
     });

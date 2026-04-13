@@ -23,6 +23,7 @@ interface ProfileEntitlementRow {
   subscription_credits: number;
   trial_generations_remaining: number;
   credit_balance: number;
+  pro_generations_used: number;
   is_premium: boolean;
   premium_expires_at: string | null;
 }
@@ -32,6 +33,7 @@ interface UserQuotaEntitlementRow {
   subscription_credits: number;
   trial_generations_remaining: number;
   credit_balance: number;
+  pro_generations_used: number;
 }
 
 interface ProfilePremiumRow {
@@ -60,6 +62,9 @@ interface EntitlementAllowedResponse {
   required_credits: 1 | 2;
   subscription_credits: number;
   trial_remaining: number;
+  pro_generations_remaining: number;
+  pro_generations_used: number;
+  pro_generations_cap: number;
   credit_balance: number;
   is_premium: boolean;
   premium_expires_at: string | null;
@@ -71,6 +76,9 @@ interface EntitlementDeniedResponse {
   required_credits: 1 | 2;
   subscription_credits: number;
   trial_remaining: number;
+  pro_generations_remaining: number;
+  pro_generations_used: number;
+  pro_generations_cap: number;
   credit_balance: number;
   is_premium: boolean;
   premium_expires_at: string | null;
@@ -85,6 +93,7 @@ const IDEMPOTENCY_ALLOWED_PREFIX = "allowed:";
 const ENTITLEMENT_LEDGER_REDDIT_URL_HASH = "entitlement-check";
 const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
 const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
+const PRO_GENERATIONS_CAP = 75;
 
 function parseRequiredCredits(value: unknown): 1 | 2 | null {
   if (value === 1 || value === 2) {
@@ -144,17 +153,55 @@ function isPremiumActive(profile: ProfileEntitlementRow, nowMs: number): boolean
   return expiresAtMs > nowMs;
 }
 
+function toNonNegativeWholeNumber(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  return Math.max(Math.floor(value), 0);
+}
+
+function resolveProGenerationSnapshot(
+  profile: ProfileEntitlementRow,
+  nowMs: number
+): { remaining: number; used: number; cap: number } {
+  const hasActivePremium = isPremiumActive(profile, nowMs);
+  const hasTrialCredits = toNonNegativeWholeNumber(profile.trial_generations_remaining) > 0;
+  if (!hasActivePremium || hasTrialCredits) {
+    return {
+      remaining: 0,
+      used: 0,
+      cap: PRO_GENERATIONS_CAP,
+    };
+  }
+
+  const remaining = Math.min(toNonNegativeWholeNumber(profile.subscription_credits), PRO_GENERATIONS_CAP);
+  const usedFromCounter = toNonNegativeWholeNumber(profile.pro_generations_used);
+  const used = Math.min(Math.max(usedFromCounter, PRO_GENERATIONS_CAP - remaining), PRO_GENERATIONS_CAP);
+
+  return {
+    remaining,
+    used,
+    cap: PRO_GENERATIONS_CAP,
+  };
+}
+
 function toAllowedResponse(
   profile: ProfileEntitlementRow,
   source: EntitlementSource,
-  requiredCredits: 1 | 2
+  requiredCredits: 1 | 2,
+  nowMs = Date.now()
 ): EntitlementAllowedResponse {
+  const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
   return {
     allowed: true,
     source,
     required_credits: requiredCredits,
-    subscription_credits: profile.subscription_credits,
+    subscription_credits: proGenerationSnapshot.remaining,
     trial_remaining: profile.trial_generations_remaining,
+    pro_generations_remaining: proGenerationSnapshot.remaining,
+    pro_generations_used: proGenerationSnapshot.used,
+    pro_generations_cap: proGenerationSnapshot.cap,
     credit_balance: profile.credit_balance,
     is_premium: profile.is_premium,
     premium_expires_at: profile.premium_expires_at,
@@ -164,14 +211,19 @@ function toAllowedResponse(
 function toDeniedResponse(
   profile: ProfileEntitlementRow,
   reason: EntitlementDenyReason,
-  requiredCredits: 1 | 2
+  requiredCredits: 1 | 2,
+  nowMs = Date.now()
 ): EntitlementDeniedResponse {
+  const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
   return {
     allowed: false,
     reason,
     required_credits: requiredCredits,
-    subscription_credits: profile.subscription_credits,
+    subscription_credits: proGenerationSnapshot.remaining,
     trial_remaining: profile.trial_generations_remaining,
+    pro_generations_remaining: proGenerationSnapshot.remaining,
+    pro_generations_used: proGenerationSnapshot.used,
+    pro_generations_cap: proGenerationSnapshot.cap,
     credit_balance: profile.credit_balance,
     is_premium: profile.is_premium,
     premium_expires_at: profile.premium_expires_at,
@@ -183,17 +235,18 @@ function resolveDenyReason(
   requiredCredits: 1 | 2,
   nowMs: number
 ): EntitlementDenyReason {
+  const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
   if (
     requiredCredits === 2 &&
     !isPremiumActive(profile, nowMs) &&
-    profile.subscription_credits < requiredCredits &&
+    proGenerationSnapshot.remaining < requiredCredits &&
     profile.trial_generations_remaining <= 0 &&
     profile.credit_balance < requiredCredits
   ) {
     return "not_premium";
   }
 
-  if (profile.subscription_credits <= 0 && profile.trial_generations_remaining <= 0 && profile.credit_balance <= 0) {
+  if (proGenerationSnapshot.remaining <= 0 && profile.trial_generations_remaining <= 0 && profile.credit_balance <= 0) {
     return "no_trial";
   }
 
@@ -207,7 +260,7 @@ async function loadProfile(
 ): Promise<ProfileEntitlementRow | Response> {
   const { data: quota, error: quotaError } = await authContext.serviceClient
     .from("user_quotas")
-    .select("user_id, subscription_credits, trial_generations_remaining, credit_balance")
+    .select("user_id, subscription_credits, trial_generations_remaining, credit_balance, pro_generations_used")
     .eq("user_id", authContext.userId)
     .limit(1)
     .maybeSingle<UserQuotaEntitlementRow>();
@@ -276,6 +329,7 @@ async function loadProfile(
     subscription_credits: quota.subscription_credits,
     trial_generations_remaining: quota.trial_generations_remaining,
     credit_balance: quota.credit_balance,
+    pro_generations_used: quota.pro_generations_used,
     is_premium: data?.is_premium ?? false,
     premium_expires_at: data?.premium_expires_at ?? null,
   };
@@ -400,6 +454,7 @@ async function tryConsumeSubscriptionCredits(
   request: Request
 ): Promise<boolean | Response> {
   const nextSubscriptionCredits = profile.subscription_credits - requiredCredits;
+  const nextProGenerationsUsed = toNonNegativeWholeNumber(profile.pro_generations_used) + requiredCredits;
   if (nextSubscriptionCredits < 0) {
     return false;
   }
@@ -408,9 +463,11 @@ async function tryConsumeSubscriptionCredits(
     .from("user_quotas")
     .update({
       subscription_credits: nextSubscriptionCredits,
+      pro_generations_used: nextProGenerationsUsed,
     })
     .eq("user_id", authContext.userId)
     .eq("subscription_credits", profile.subscription_credits)
+    .eq("pro_generations_used", profile.pro_generations_used)
     .select("user_id")
     .limit(1)
     .maybeSingle<{ user_id: string }>();
@@ -878,8 +935,9 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     }
     const profile = profileResult;
     const nowMs = Date.now();
+    const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
 
-    if (profile.subscription_credits >= requiredCredits) {
+    if (proGenerationSnapshot.remaining >= requiredCredits) {
       const consumed = await tryConsumeSubscriptionCredits(
         authContext,
         profile,
@@ -913,7 +971,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
 
     if (profile.trial_generations_remaining > 0) {
       if (!deviceId) {
-        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits);
+        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits, nowMs);
         return await finalizeResult(denied);
       }
 
@@ -923,7 +981,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       }
 
       if (deviceGate === "device_trial_exhausted") {
-        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits);
+        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits, nowMs);
         logger.info("entitlement-denied", {
           reason: denied.reason,
           requiredCredits,
@@ -1008,11 +1066,11 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     }
 
     if (requiredCredits === 2 && !isPremiumActive(profile, nowMs)) {
-      const denied = toDeniedResponse(profile, "not_premium", requiredCredits);
+      const denied = toDeniedResponse(profile, "not_premium", requiredCredits, nowMs);
       return await finalizeResult(denied);
     }
 
-    const denied = toDeniedResponse(profile, resolveDenyReason(profile, requiredCredits, nowMs), requiredCredits);
+    const denied = toDeniedResponse(profile, resolveDenyReason(profile, requiredCredits, nowMs), requiredCredits, nowMs);
     logger.info("entitlement-denied", {
       reason: denied.reason,
       requiredCredits,

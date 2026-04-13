@@ -211,6 +211,9 @@ export interface ProblemDetails {
     requiredCredits?: number;
     subscriptionCredits?: number;
     trialRemaining?: number;
+    proGenerationsRemaining?: number;
+    proGenerationsUsed?: number;
+    proGenerationsCap?: number;
     rewardedGrantCount?: number;
     premiumRequired?: boolean;
   };
@@ -435,6 +438,9 @@ export type EntitlementDenialReason = "no_trial" | "no_credits" | "not_premium" 
 export interface EntitlementSnapshot {
   subscriptionCredits: number;
   trialRemaining: number;
+  proGenerationsRemaining: number;
+  proGenerationsUsed: number;
+  proGenerationsCap: number;
   rewardedGrantCount: number;
   isPremium: boolean;
   premiumExpiresAt: string | null;
