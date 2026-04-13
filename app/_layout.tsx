@@ -90,6 +90,13 @@ function RootStack() {
           }}
         />
         <Stack.Screen
+          name="(modals)/reddit-link-help"
+          options={{
+            headerShown: false,
+            presentation: "modal",
+          }}
+        />
+        <Stack.Screen
           name="privacy-policy"
           options={{
             title: "Privacy Policy",
