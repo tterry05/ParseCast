@@ -884,7 +884,7 @@ const createStyles = (palette: AppPalette) =>
   StyleSheet.create({
     playbackSpeedContainer: {
       flexDirection: "row",
-      flexWrap: "wrap",
+      flexWrap: "nowrap",
       gap: spacing.sm,
       marginTop: spacing.sm,
     },
@@ -894,10 +894,10 @@ const createStyles = (palette: AppPalette) =>
       borderColor: palette.border,
       borderRadius: 999,
       borderWidth: 1,
+      flex: 1,
       justifyContent: "center",
       minHeight: 40,
-      minWidth: 60,
-      paddingHorizontal: spacing.sm,
+      paddingHorizontal: spacing.xs,
     },
     speedOptionSelected: {
       backgroundColor: palette.accentMuted,
