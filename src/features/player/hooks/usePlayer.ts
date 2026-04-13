@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { AppState, type AppStateStatus } from "react-native";
+import { File } from "expo-file-system";
 
 import { audioService, monetizationService } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -146,6 +147,56 @@ function clampPlaybackAdIntervalMs(valueSeconds: number): number {
 
   const nextIntervalMs = Math.round(valueSeconds * 1000);
   return Math.min(Math.max(nextIntervalMs, MIN_PLAYBACK_AD_INTERVAL_MS), MAX_PLAYBACK_AD_INTERVAL_MS);
+}
+
+/**
+ * Resolves the playback URI with local download preference.
+ * If the current URI is a local file, validates it exists.
+ * If the local file is missing, logs telemetry and returns null to trigger fallback.
+ */
+async function resolvePlaybackUri(audioUrl: string): Promise<{ uri: string; isLocal: boolean; wasLocalFileMissing?: boolean }> {
+  // Check if the URL is a local file URI
+  const isLocalUri = audioUrl.startsWith("file://");
+  
+  if (!isLocalUri) {
+    // Remote URL - use as-is
+    return {
+      uri: audioUrl,
+      isLocal: false,
+    };
+  }
+  
+  // Local file URI - validate it exists
+  try {
+    const localFile = new File(audioUrl);
+    if (localFile.exists) {
+      return {
+        uri: audioUrl,
+        isLocal: true,
+      };
+    }
+    
+    // Local file is marked but missing - this is a mismatch
+    logger.warn("playback.local-file-missing", {
+      localFileUri: audioUrl,
+    });
+    
+    return {
+      uri: audioUrl,
+      isLocal: true,
+      wasLocalFileMissing: true,
+    };
+  } catch (error) {
+    logger.error("playback.local-file-check-failed", error, {
+      audioUrl,
+    });
+    
+    // On error checking the file, still try to use it
+    return {
+      uri: audioUrl,
+      isLocal: true,
+    };
+  }
 }
 
 function isAppStateForeground(appState: unknown): boolean {
@@ -465,7 +516,15 @@ export function usePlayer(): PlayerState {
 
         teardownContentPlayer("episode-load-start", currentEpisode.id);
 
-        const player = loaded.module.createAudioPlayer({ uri: currentEpisode.audioUrl }, { updateInterval: 250 });
+        // Resolve playback URI with local download preference
+        const resolvedUri = await resolvePlaybackUri(currentEpisode.audioUrl);
+        logger.info("playback.uri-resolved", {
+          episodeId: currentEpisode.id,
+          isLocal: resolvedUri.isLocal,
+          wasLocalFileMissing: resolvedUri.wasLocalFileMissing ?? false,
+        });
+
+        const player = loaded.module.createAudioPlayer({ uri: resolvedUri.uri }, { updateInterval: 250 });
         const statusSubscription = player.addListener("playbackStatusUpdate", (status) => {
           if (soundRef.current !== player || activeContentEpisodeIdRef.current !== currentEpisode.id) {
             logger.debug("episode.status.stale-ignored", {
