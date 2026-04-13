@@ -226,7 +226,7 @@ describe("mapProfileRow", () => {
       trial_generations_remaining: 1,
 
       is_premium: true,
-      premium_expires_at: "2026-02-01T00:00:00.000Z",
+      premium_expires_at: "2099-02-01T00:00:00.000Z",
       rewarded_grant_count: 2,
     });
 
@@ -249,7 +249,7 @@ describe("mapProfileRow", () => {
       subscriptionCredits: 6,
 
       isPremium: true,
-      premiumExpiresAt: "2026-02-01T00:00:00.000Z",
+      premiumExpiresAt: "2099-02-01T00:00:00.000Z",
       rewardedGrantCount: 2,
       libraryItemCount: row.library_item_count,
       preferredVoice: row.preferred_voice,
@@ -441,6 +441,9 @@ describe("AudioService edge behavior", () => {
         requiredCredits: 2,
         subscriptionCredits: 11,
         trialRemaining: 1,
+        proGenerationsRemaining: 11,
+        proGenerationsUsed: 64,
+        proGenerationsCap: 75,
 
         rewardedGrantCount: 0,
         isPremium: false,
@@ -518,6 +521,9 @@ describe("AudioService edge behavior", () => {
         grantId: "grant-1",
         subscriptionCredits: 4,
         trialRemaining: 0,
+        proGenerationsRemaining: 4,
+        proGenerationsUsed: 71,
+        proGenerationsCap: 75,
 
         rewardedGrantCount: 1,
         isPremium: false,

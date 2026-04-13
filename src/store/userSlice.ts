@@ -1,9 +1,44 @@
 import type { StateCreator } from "zustand";
 
 import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
-import { resolveTrialWindow, SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
+import { PRO_GENERATIONS_CAP, resolveTrialWindow, SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 import type { VoiceId } from "@/src/types";
+
+function toNonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return 0;
+  }
+
+  return Math.max(Math.floor(value), 0);
+}
+
+function resolveProGenerationSnapshot(params: {
+  subscriptionCredits: number;
+  trialGenerationsRemaining: number;
+  isPremium: boolean;
+  premiumExpiresAt: string | null;
+}): { remaining: number; used: number; cap: number } {
+  const premiumExpiresAtMs = Date.parse(params.premiumExpiresAt ?? "");
+  const hasActivePremium =
+    params.isPremium && Number.isFinite(premiumExpiresAtMs) && premiumExpiresAtMs > Date.now();
+  const hasTrialCredits = toNonNegativeInt(params.trialGenerationsRemaining) > 0;
+
+  if (!hasActivePremium || hasTrialCredits) {
+    return {
+      remaining: 0,
+      used: 0,
+      cap: PRO_GENERATIONS_CAP,
+    };
+  }
+
+  const remaining = Math.min(toNonNegativeInt(params.subscriptionCredits), PRO_GENERATIONS_CAP);
+  return {
+    remaining,
+    used: Math.max(PRO_GENERATIONS_CAP - remaining, 0),
+    cap: PRO_GENERATIONS_CAP,
+  };
+}
 
 const defaultMonetizationState = {
   planTier: "free" as const,
@@ -12,6 +47,9 @@ const defaultMonetizationState = {
     generationAccess: "unknown" as const,
     trialGenerationsRemaining: SIGNUP_BONUS_GENERATIONS,
     subscriptionCredits: 0,
+    proGenerationsRemaining: 0,
+    proGenerationsUsed: 0,
+    proGenerationsCap: PRO_GENERATIONS_CAP,
     rewardedGrantCount: 0,
     isPremium: false,
     premiumExpiresAt: null,
@@ -78,6 +116,12 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
       trialGenerationsRemaining: profile.trialGenerationsRemaining,
       premiumExpiresAt: profile.premiumExpiresAt,
     });
+    const proGenerationSnapshot = resolveProGenerationSnapshot({
+      subscriptionCredits: profile.subscriptionCredits,
+      trialGenerationsRemaining: profile.trialGenerationsRemaining,
+      isPremium: profile.isPremium,
+      premiumExpiresAt: profile.premiumExpiresAt,
+    });
 
     set({
       userId,
@@ -91,6 +135,9 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
           generationAccess: "unknown",
           trialGenerationsRemaining: profile.trialGenerationsRemaining,
           subscriptionCredits: profile.subscriptionCredits,
+          proGenerationsRemaining: proGenerationSnapshot.remaining,
+          proGenerationsUsed: proGenerationSnapshot.used,
+          proGenerationsCap: proGenerationSnapshot.cap,
           rewardedGrantCount: profile.rewardedGrantCount,
           isPremium: profile.isPremium,
           premiumExpiresAt: profile.premiumExpiresAt,
@@ -144,6 +191,18 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
         : profile.trialGenerationsRemaining;
       const resolvedIsPremium = preserveTrialWindow ? previousEntitlements.isPremium : profile.isPremium;
       const resolvedPremiumExpiresAt = preserveTrialWindow ? previousEntitlements.premiumExpiresAt : profile.premiumExpiresAt;
+      const resolvedProGenerationSnapshot = preserveTrialWindow
+        ? {
+            remaining: toNonNegativeInt(previousEntitlements.proGenerationsRemaining),
+            used: toNonNegativeInt(previousEntitlements.proGenerationsUsed),
+            cap: toNonNegativeInt(previousEntitlements.proGenerationsCap) || PRO_GENERATIONS_CAP,
+          }
+        : resolveProGenerationSnapshot({
+            subscriptionCredits: profile.subscriptionCredits,
+            trialGenerationsRemaining: resolvedTrialGenerations,
+            isPremium: resolvedIsPremium,
+            premiumExpiresAt: resolvedPremiumExpiresAt,
+          });
       const derivedProAccess =
         resolvedIsPremium || profile.planTier === "pro" || profile.role === "admin" || profile.role === "owner"
           ? "active"
@@ -159,6 +218,9 @@ export const createUserSlice: StateCreator<AppStore, [], [], UserSlice> = (set) 
             proAccess: preserveTrialWindow ? previousEntitlements.proAccess : derivedProAccess,
             trialGenerationsRemaining: resolvedTrialGenerations,
             subscriptionCredits: profile.subscriptionCredits,
+            proGenerationsRemaining: resolvedProGenerationSnapshot.remaining,
+            proGenerationsUsed: resolvedProGenerationSnapshot.used,
+            proGenerationsCap: resolvedProGenerationSnapshot.cap,
             rewardedGrantCount: profile.rewardedGrantCount,
             isPremium: resolvedIsPremium,
             premiumExpiresAt: resolvedPremiumExpiresAt,
