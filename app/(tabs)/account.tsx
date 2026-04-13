@@ -750,14 +750,6 @@ function UserProfileSection({
             </Text>
           </View>
         ) : null}
-        <View style={styles.membershipMetricRow}>
-          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
-          <Text style={styles.membershipMetricValue}>{membershipBalances.subscriptionCredits}</Text>
-        </View>
-        <View style={styles.membershipMetricRow}>
-          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Trial generations left</Text>
-          <Text style={styles.membershipMetricValue}>{membershipBalances.trialGenerationsRemaining}</Text>
-        </View>
         <Pressable
           style={[ui.primaryButton, styles.membershipPrimaryAction, loading && { opacity: 0.7 }]}
           onPress={primaryActionHandler}
