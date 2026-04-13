@@ -3,6 +3,7 @@ import { createStore } from "zustand/vanilla";
 import { createAudioSlice } from "@/src/store/audioSlice";
 import { createUserSlice } from "@/src/store/userSlice";
 import { createSystemSlice } from "@/src/store/systemSlice";
+import { INSTALL_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import type { AppStore } from "@/src/store/store.types";
 import type { UserProfile } from "@/src/types/profile";
 
@@ -99,14 +100,14 @@ describe("userSlice", () => {
     expect(clearedState.userId).toBeNull();
     expect(clearedState.isAnonymous).toBe(true);
     expect(clearedState.profile).toBeNull();
-    expect(clearedState.monetization.entitlements.trialGenerationsRemaining).toBe(3);
+    expect(clearedState.monetization.entitlements.trialGenerationsRemaining).toBe(INSTALL_BONUS_GENERATIONS);
   });
 
   it("defaults trial generations for anonymous bootstraps", () => {
     const store = createTestStore();
 
     expect(store.getState().isAnonymous).toBe(true);
-    expect(store.getState().monetization.entitlements.trialGenerationsRemaining).toBe(3);
+    expect(store.getState().monetization.entitlements.trialGenerationsRemaining).toBe(INSTALL_BONUS_GENERATIONS);
   });
 
   it("updates profile tier/entitlements while preserving other monetization fields", () => {
