@@ -478,19 +478,32 @@ export type Database = {
         Row: {
           created_at: string
           device_id: string
+          signup_bonus_awarded_at: string | null
+          signup_bonus_awarded_user_id: string | null
           user_id: string | null
         }
         Insert: {
           created_at?: string
           device_id: string
+          signup_bonus_awarded_at?: string | null
+          signup_bonus_awarded_user_id?: string | null
           user_id?: string | null
         }
         Update: {
           created_at?: string
           device_id?: string
+          signup_bonus_awarded_at?: string | null
+          signup_bonus_awarded_user_id?: string | null
           user_id?: string | null
         }
         Relationships: [
+          {
+            foreignKeyName: "device_trials_signup_bonus_awarded_user_id_fkey"
+            columns: ["signup_bonus_awarded_user_id"]
+            isOneToOne: false
+            referencedRelation: "profiles"
+            referencedColumns: ["id"]
+          },
           {
             foreignKeyName: "device_trials_user_id_fkey"
             columns: ["user_id"]

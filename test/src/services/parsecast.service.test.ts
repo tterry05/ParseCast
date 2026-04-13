@@ -39,6 +39,7 @@ jest.mock("@/src/services/anonymous-device.service", () => ({
 
 import { AudioService, getSupportedVoices, mapEpisodeRow } from "../../../src/services/audio.service";
 import { MonetizationService } from "../../../src/services/monetization/monetization.service";
+import { INSTALL_BONUS_GENERATIONS } from "../../../src/services/monetization/trial";
 import { ProfileService, mapProfileRow } from "../../../src/services/profile.service";
 import { LibraryService } from "../../../src/services/library.service";
 import { runtimeConfig } from "../../../src/config/runtime";
@@ -304,7 +305,7 @@ describe("mapProfileRow", () => {
       trial_generations_remaining: null,
     } as unknown as ProfileRow;
 
-    expect(mapProfileRow(row).trialGenerationsRemaining).toBe(3);
+    expect(mapProfileRow(row).trialGenerationsRemaining).toBe(INSTALL_BONUS_GENERATIONS);
   });
 });
 
@@ -1252,7 +1253,7 @@ describe("ProfileService bootstrap logging", () => {
     expect(bootstrap.profile).toMatchObject({
       id: "anon-user",
       planTier: "free",
-      trialGenerationsRemaining: 3,
+      trialGenerationsRemaining: INSTALL_BONUS_GENERATIONS,
 
       isPremium: false,
       premiumExpiresAt: null,

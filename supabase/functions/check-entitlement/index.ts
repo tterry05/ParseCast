@@ -43,6 +43,7 @@ interface ProfilePremiumRow {
 interface DeviceTrialRow {
   device_id: string;
   user_id: string | null;
+  signup_bonus_awarded_user_id: string | null;
 }
 
 interface RewardedGrantRow {
@@ -85,6 +86,8 @@ const IDEMPOTENCY_ALLOWED_PREFIX = "allowed:";
 const ENTITLEMENT_LEDGER_REDDIT_URL_HASH = "entitlement-check";
 const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
 const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
+const INSTALL_BONUS_GENERATIONS = 1;
+const SIGNUP_BONUS_GENERATIONS = 2;
 
 function parseRequiredCredits(value: unknown): 1 | 2 | null {
   if (value === 1 || value === 2) {
@@ -200,6 +203,235 @@ function resolveDenyReason(
   return "no_credits";
 }
 
+async function incrementTrialGenerations(
+  authContext: AuthContext,
+  incrementBy: number,
+  requestId: string,
+  request: Request
+): Promise<true | Response> {
+  if (incrementBy <= 0) {
+    return true;
+  }
+
+  const { data: quota, error: quotaError } = await authContext.serviceClient
+    .from("user_quotas")
+    .select("user_id, trial_generations_remaining")
+    .eq("user_id", authContext.userId)
+    .limit(1)
+    .maybeSingle<Pick<UserQuotaEntitlementRow, "user_id" | "trial_generations_remaining">>();
+
+  if (quotaError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-query-failed",
+        title: "User quota query failed",
+        status: 500,
+        detail: quotaError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!quota) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-not-found",
+        title: "User quota not found",
+        status: 404,
+        detail: "No user quota row exists for the authenticated user.",
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  const currentTrialRemaining = Math.max(Math.floor(quota.trial_generations_remaining), 0);
+  const nextTrialRemaining = currentTrialRemaining + incrementBy;
+  const { error: updateError } = await authContext.serviceClient
+    .from("user_quotas")
+    .update({
+      trial_generations_remaining: nextTrialRemaining,
+    })
+    .eq("user_id", authContext.userId)
+    .eq("trial_generations_remaining", quota.trial_generations_remaining);
+
+  if (updateError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-update-failed",
+        title: "User quota update failed",
+        status: 500,
+        detail: updateError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  return true;
+}
+
+async function clearSmallTrialBalance(
+  authContext: AuthContext,
+  requestId: string,
+  request: Request
+): Promise<true | Response> {
+  const { error: updateError } = await authContext.serviceClient
+    .from("user_quotas")
+    .update({
+      trial_generations_remaining: 0,
+    })
+    .eq("user_id", authContext.userId)
+    .lte("trial_generations_remaining", INSTALL_BONUS_GENERATIONS + SIGNUP_BONUS_GENERATIONS);
+
+  if (updateError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-update-failed",
+        title: "User quota update failed",
+        status: 500,
+        detail: updateError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  return true;
+}
+
+async function syncDeviceGenerationRewards(
+  authContext: AuthContext,
+  deviceId: string | null,
+  requestId: string,
+  request: Request
+): Promise<true | Response> {
+  if (!deviceId) {
+    return true;
+  }
+
+  const { data: deviceTrial, error: readError } = await authContext.serviceClient
+    .from("device_trials")
+    .select("device_id, user_id, signup_bonus_awarded_user_id")
+    .eq("device_id", deviceId)
+    .limit(1)
+    .maybeSingle<DeviceTrialRow>();
+
+  if (readError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:device-trial-query-failed",
+        title: "Device trial query failed",
+        status: 500,
+        detail: readError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!deviceTrial) {
+    const nowIso = new Date().toISOString();
+    const { error: insertError } = await authContext.serviceClient.from("device_trials").insert({
+      device_id: deviceId,
+      user_id: authContext.userId,
+      signup_bonus_awarded_user_id: authContext.isAnonymous ? null : authContext.userId,
+      signup_bonus_awarded_at: authContext.isAnonymous ? null : nowIso,
+    });
+
+    if (insertError && insertError.code !== "23505") {
+      return problem(
+        {
+          type: "urn:parsecast:problems:device-trial-insert-failed",
+          title: "Device trial insert failed",
+          status: 500,
+          detail: insertError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    if (authContext.isAnonymous) {
+      const clearResult = await clearSmallTrialBalance(authContext, requestId, request);
+      if (clearResult instanceof Response) {
+        return clearResult;
+      }
+      return await incrementTrialGenerations(authContext, INSTALL_BONUS_GENERATIONS, requestId, request);
+    }
+
+    return await incrementTrialGenerations(authContext, SIGNUP_BONUS_GENERATIONS, requestId, request);
+  }
+
+  if (authContext.isAnonymous) {
+    if (deviceTrial.user_id && deviceTrial.user_id !== authContext.userId) {
+      return await clearSmallTrialBalance(authContext, requestId, request);
+    }
+
+    return true;
+  }
+
+  if (deviceTrial.signup_bonus_awarded_user_id === authContext.userId) {
+    if (deviceTrial.user_id !== authContext.userId) {
+      const { error: updateError } = await authContext.serviceClient
+        .from("device_trials")
+        .update({ user_id: authContext.userId })
+        .eq("device_id", deviceId)
+        .eq("signup_bonus_awarded_user_id", authContext.userId);
+
+      if (updateError) {
+        return problem(
+          {
+            type: "urn:parsecast:problems:device-trial-update-failed",
+            title: "Device trial update failed",
+            status: 500,
+            detail: updateError.message,
+            instance: `urn:parsecast:req:${requestId}`,
+          },
+          request
+        );
+      }
+    }
+    return true;
+  }
+
+  if (deviceTrial.signup_bonus_awarded_user_id === null) {
+    const nowIso = new Date().toISOString();
+    const { data: claimedRow, error: claimError } = await authContext.serviceClient
+      .from("device_trials")
+      .update({
+        user_id: authContext.userId,
+        signup_bonus_awarded_user_id: authContext.userId,
+        signup_bonus_awarded_at: nowIso,
+      })
+      .eq("device_id", deviceId)
+      .is("signup_bonus_awarded_user_id", null)
+      .select("device_id")
+      .limit(1)
+      .maybeSingle<{ device_id: string }>();
+
+    if (claimError) {
+      return problem(
+        {
+          type: "urn:parsecast:problems:device-trial-update-failed",
+          title: "Device trial update failed",
+          status: 500,
+          detail: claimError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    if (claimedRow) {
+      return await incrementTrialGenerations(authContext, SIGNUP_BONUS_GENERATIONS, requestId, request);
+    }
+  }
+
+  return await clearSmallTrialBalance(authContext, requestId, request);
+}
+
 async function loadProfile(
   authContext: AuthContext,
   requestId: string,
@@ -283,6 +515,7 @@ async function loadProfile(
 
 async function ensureProfileExists(
   authContext: AuthContext,
+  deviceId: string | null,
   requestId: string,
   request: Request
 ): Promise<true | Response> {
@@ -313,6 +546,7 @@ async function ensureProfileExists(
   const { error: quotaInsertError } = await authContext.serviceClient.from("user_quotas").upsert(
     {
       user_id: authContext.userId,
+      trial_generations_remaining: authContext.isAnonymous ? INSTALL_BONUS_GENERATIONS : 0,
     },
     {
       onConflict: "user_id",
@@ -331,6 +565,11 @@ async function ensureProfileExists(
       },
       request
     );
+  }
+
+  const rewardSyncResult = await syncDeviceGenerationRewards(authContext, deviceId, requestId, request);
+  if (rewardSyncResult instanceof Response) {
+    return rewardSyncResult;
   }
 
   return true;
@@ -788,7 +1027,8 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     return authContext;
   }
 
-  const profileEnsureResult = await ensureProfileExists(authContext, requestId, request);
+  const authDeviceId = parseDeviceId(authContext.anonymousDeviceId);
+  const profileEnsureResult = await ensureProfileExists(authContext, authDeviceId, requestId, request);
   if (profileEnsureResult instanceof Response) {
     return profileEnsureResult;
   }
@@ -831,7 +1071,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   }
 
   const resolvedRequestId = parseRequestId(payload.request_id ?? payload.requestId) ?? requestId;
-  const deviceId = parseDeviceId(payload.device_id ?? payload.deviceId ?? authContext.anonymousDeviceId);
+  const deviceId = parseDeviceId(payload.device_id ?? payload.deviceId ?? authDeviceId);
 
   const priorResult = await readIdempotentLedgerResult(
     authContext,
