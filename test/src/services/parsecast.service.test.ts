@@ -152,7 +152,7 @@ function createProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     preferred_audio_quality: null,
     trial_generations_remaining: 3,
     subscription_credits: 6,
-    credit_balance: 2,
+
     is_premium: false,
     premium_expires_at: null,
     rewarded_grant_count: 0,
@@ -223,7 +223,7 @@ describe("mapProfileRow", () => {
       preferred_playback_speed: 1.25,
       preferred_audio_quality: "high",
       trial_generations_remaining: 1,
-      credit_balance: 8,
+
       is_premium: true,
       premium_expires_at: "2026-02-01T00:00:00.000Z",
       rewarded_grant_count: 2,
@@ -246,7 +246,7 @@ describe("mapProfileRow", () => {
       updatedAt: row.updated_at,
       trialGenerationsRemaining: 1,
       subscriptionCredits: 6,
-      creditBalance: 8,
+
       isPremium: true,
       premiumExpiresAt: "2026-02-01T00:00:00.000Z",
       rewardedGrantCount: 2,
@@ -415,7 +415,7 @@ describe("AudioService edge behavior", () => {
         required_credits: 2,
         subscription_credits: 11,
         trial_remaining: 1,
-        credit_balance: 0,
+
         rewarded_grant_count: 0,
         is_premium: false,
         premium_expires_at: null,
@@ -440,7 +440,7 @@ describe("AudioService edge behavior", () => {
         requiredCredits: 2,
         subscriptionCredits: 11,
         trialRemaining: 1,
-        creditBalance: 0,
+
         rewardedGrantCount: 0,
         isPremium: false,
         premiumExpiresAt: null,
@@ -458,7 +458,7 @@ describe("AudioService edge behavior", () => {
         required_credits: 1,
         subscription_credits: 4,
         trial_remaining: 0,
-        credit_balance: 0,
+
         rewarded_grant_count: 0,
         is_premium: false,
         premium_expires_at: null,
@@ -488,7 +488,7 @@ describe("AudioService edge behavior", () => {
         grant_id: "grant-1",
         subscription_credits: 4,
         trial_remaining: 0,
-        credit_balance: 2,
+
         rewarded_grant_count: 1,
         is_premium: false,
         premium_expires_at: null,
@@ -517,7 +517,7 @@ describe("AudioService edge behavior", () => {
         grantId: "grant-1",
         subscriptionCredits: 4,
         trialRemaining: 0,
-        creditBalance: 2,
+
         rewardedGrantCount: 1,
         isPremium: false,
         premiumExpiresAt: null,
@@ -542,7 +542,7 @@ describe("AudioService edge behavior", () => {
               required_credits: 1,
               subscription_credits: 0,
               trial_remaining: 1,
-              credit_balance: 0,
+
               rewarded_grant_count: 0,
             },
           }),
@@ -569,7 +569,7 @@ describe("AudioService edge behavior", () => {
           requiredCredits: 1,
           subscriptionCredits: 0,
           trialRemaining: 1,
-          creditBalance: 0,
+
           rewardedGrantCount: 0,
         },
       },
@@ -1252,7 +1252,7 @@ describe("ProfileService bootstrap logging", () => {
       id: "anon-user",
       planTier: "free",
       trialGenerationsRemaining: 3,
-      creditBalance: 0,
+
       isPremium: false,
       premiumExpiresAt: null,
       rewardedGrantCount: 0,

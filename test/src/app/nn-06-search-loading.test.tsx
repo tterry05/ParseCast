@@ -188,9 +188,12 @@ describe("NN-06 search loading state", () => {
       expect(screen.getByTestId("hot-stories-search-loading-indicator")).toBeTruthy();
     });
     expect(screen.getByText("Searching…")).toBeTruthy();
-    expect(refetchMock).toHaveBeenCalledWith("manual", {
-      sort: "popular",
-      window: "all",
+
+    await waitFor(() => {
+      expect(refetchMock).toHaveBeenCalledWith("manual", {
+        sort: "popular",
+        window: "all",
+      });
     });
 
     await act(async () => {

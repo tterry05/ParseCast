@@ -23,8 +23,8 @@ type MockProfileService = {
 
 jest.mock("@/src/config/runtime", () => ({
   runtimeConfig: {
-    supabaseUrl: "",
-    supabaseAnonKey: "",
+    supabaseUrl: "https://example.supabase.co",
+    supabaseAnonKey: "anon-key",
     admobAndroidAppId: "",
     admobIosAppId: "",
     admobAndroidBannerId: "",

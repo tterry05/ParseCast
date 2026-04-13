@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import PlayerScreen from "@/app/player";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
@@ -398,7 +398,7 @@ describe("Player Screen - IMP-16 Fixes", () => {
   });
 
   describe("Dismissal and Return Navigation", () => {
-    it("finalizes player exit before returning to tabs", () => {
+    it("finalizes player exit before returning to tabs", async () => {
       const handlePlayerExit = jest.fn(async () => undefined);
       mockAudioState({ currentEpisode: episodeFixture, status: "playing" });
       mockUsePlayer.mockReturnValue(createPlayerState({ isReady: true, isPlaying: true, handlePlayerExit }));
@@ -408,8 +408,10 @@ describe("Player Screen - IMP-16 Fixes", () => {
 
       fireEvent.press(screen.getByLabelText("Close player"));
 
-      expect(handlePlayerExit).toHaveBeenCalledTimes(1);
-      expect(mockRouterBack).toHaveBeenCalledTimes(1);
+      await waitFor(() => {
+        expect(handlePlayerExit).toHaveBeenCalledTimes(1);
+        expect(mockRouterBack).toHaveBeenCalledTimes(1);
+      });
       expect(mockRouterReplace).not.toHaveBeenCalled();
       expect(mockRouterDismiss).not.toHaveBeenCalled();
     });

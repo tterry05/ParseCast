@@ -1,5 +1,5 @@
 import React from "react";
-import { fireEvent, render, screen } from "@testing-library/react-native";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react-native";
 
 import PlayerScreen from "@/app/player";
 import { usePlayer } from "@/src/features/player";
@@ -156,7 +156,7 @@ describe("Player error recovery behavior", () => {
     expect(screen.getByText("Go Back")).toBeTruthy();
   });
 
-  it("navigates back when Go Back is pressed", () => {
+  it("navigates back when Go Back is pressed", async () => {
     mockAudioState({
       errorMessage: "Playback failed",
     });
@@ -165,29 +165,35 @@ describe("Player error recovery behavior", () => {
 
     fireEvent.press(screen.getByText("Go Back"));
 
-    expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it("navigates back when close is pressed", () => {
+  it("navigates back when close is pressed", async () => {
     render(<PlayerScreen />);
 
     fireEvent.press(screen.getByLabelText("Close player"));
 
-    expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    });
   });
 
-  it("uses back navigation when history exists", () => {
+  it("uses back navigation when history exists", async () => {
     mockRouterCanGoBack.mockReturnValue(true);
 
     render(<PlayerScreen />);
 
     fireEvent.press(screen.getByLabelText("Close player"));
 
-    expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    await waitFor(() => {
+      expect(mockRouterBack).toHaveBeenCalledTimes(1);
+    });
     expect(mockRouterReplace).not.toHaveBeenCalled();
   });
 
-  it("falls back to replacing tabs route when no history exists", () => {
+  it("falls back to replacing tabs route when no history exists", async () => {
     mockRouterCanDismiss.mockReturnValue(false);
     mockRouterCanGoBack.mockReturnValue(false);
 
@@ -195,7 +201,9 @@ describe("Player error recovery behavior", () => {
 
     fireEvent.press(screen.getByLabelText("Close player"));
 
-    expect(mockRouterReplace).toHaveBeenCalledWith("/(tabs)");
+    await waitFor(() => {
+      expect(mockRouterReplace).toHaveBeenCalledWith("/(tabs)");
+    });
     expect(mockRouterBack).not.toHaveBeenCalled();
   });
 });
