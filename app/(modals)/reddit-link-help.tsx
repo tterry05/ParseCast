@@ -20,7 +20,7 @@ export default function RedditLinkHelpModalScreen() {
   const styles = useMemo(() => createStyles(palette), [palette]);
 
   const [currentPageIndex, setCurrentPageIndex] = useState(0);
-  const currentPage = PAGES[currentPageIndex];
+  const currentPage = PAGES[currentPageIndex] ?? "mobile";
 
   const handleDismiss = useCallback(() => {
     router.back();
@@ -124,7 +124,7 @@ function PageContent({
         {page === "mobile" ? "Reddit Mobile App" : "Reddit Web Browser"}
       </Text>
 
-      <View style={[styles.screenshotCard, { borderColor: palette.border, backgroundColor: palette.card }]}>
+      <View style={[styles.screenshotCard, { borderColor: palette.border, backgroundColor: palette.surface }]}>
         <Image source={imageSource} resizeMode="contain" style={styles.screenshotImage} accessibilityLabel={imageLabel} />
         <Text style={[ui.bodyText, styles.screenshotCaption]}>
           {page === "mobile"
