@@ -163,3 +163,36 @@ This workflow uses SQL functions in migrations to:
 The wipe transaction is committed server-side inside the SQL function. The Node
 script runs post-wipe assertions after that commit to surface anomalies, but it
 does not roll back an already applied wipe.
+
+## Deterministic audio storage wipe
+
+When test automation needs a clean media baseline, wipe only generated audio
+objects in the active audio bucket:
+
+```bash
+npm run supabase:wipe:audio-storage-bucket -- --dry-run
+npm run supabase:wipe:audio-storage-bucket -- --confirm
+```
+
+This workflow uses `scripts/wipe-audio-storage-bucket.ts` to:
+
+- resolve the Supabase URL from `EXPO_PUBLIC_SUPABASE_URL`, `SUPABASE_URL`, or
+  `SUPABASE_PROJECT_URL`
+- resolve the active bucket from `app_control_config.storage_bucket`,
+  `AUDIO_WIPE_STORAGE_BUCKET`, or `--bucket`
+- target generated prefixes (`hot` by default, `AUDIO_WIPE_PREFIXES`, plus
+  prefixes inferred from `episodes.storage_path`)
+- delete only generated audio files (`.mp3`, `.wav`, `.ogg`) in controlled
+  batches
+- verify no audio objects remain in the target prefixes
+- verify non-audio objects present before the wipe were not removed
+- run a post-wipe upload/download probe so new audio object writes still work
+
+Optional scope overrides:
+
+```bash
+npm run supabase:wipe:audio-storage-bucket -- --dry-run --bucket audio_cache --prefix hot
+```
+
+After the wipe, run one fresh generation and playback cycle in the app to
+confirm end-to-end behavior against newly generated audio.
