@@ -380,10 +380,8 @@ describe("Create mode switching", () => {
     const redditCard = screen.getByTestId("create-reddit-card");
     const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
     expect(inlineBalance).toBeTruthy();
-    expect(within(inlineBalance).getByText("Generation balance")).toBeTruthy();
     expect(within(inlineBalance).getByText("3 generations remaining")).toBeTruthy();
-    expect(within(inlineBalance).getByText("Trial 2 • Subscription credits 1")).toBeTruthy();
-    expect(within(inlineBalance).getByText("Sign in to keep your balance synced.")).toBeTruthy();
+    expect(within(inlineBalance).getByText("Create an account to unlock more generations.")).toBeTruthy();
   });
 
   it("hides inline generation balance for pro users", () => {
@@ -412,9 +410,9 @@ describe("Create mode switching", () => {
 
     expect(screen.queryByText("Sync your library")).toBeNull();
     expect(screen.queryByText("Sign in to access your episodes on any device.")).toBeNull();
-    expect(screen.getByText("Generation balance")).toBeTruthy();
     expect(screen.getByText("Reddit Link")).toBeTruthy();
     expect(screen.getByText("Generate Episode")).toBeTruthy();
+    expect(screen.getByText("3 generations remaining")).toBeTruthy();
   });
 
   it("shows a processing notice while the request is submitting", () => {
