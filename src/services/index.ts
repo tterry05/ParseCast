@@ -1,4 +1,5 @@
 export * from "@/src/services/audio.service";
+export * from "@/src/services/background-audio.service";
 export * from "@/src/services/library.service";
 export * from "@/src/services/admin.service";
 export * from "@/src/services/profile.service";
