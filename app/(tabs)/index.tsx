@@ -1,7 +1,7 @@
 import { router, useFocusEffect, useLocalSearchParams } from "expo-router";
 import { Image } from "expo-image";
-import React, { useCallback, useEffect, useMemo, useReducer } from "react";
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import { ActivityIndicator, Alert, Modal, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { resolveAccountEntryRoute } from "@/src/features/auth";
@@ -44,6 +44,8 @@ type HotStoriesState = {
   isApplyingSearch: boolean;
   filtersExpanded: boolean;
   hasSearched: boolean;
+  openModalFor: null | "subreddit" | "voiceId";
+  filterSearchDraft: string;
 };
 
 type HotStoriesAction =
@@ -54,7 +56,10 @@ type HotStoriesAction =
   | { type: "APPLY_SEARCH"; payload: { query: string } }
   | { type: "FINISH_SEARCH" }
   | { type: "SET_SEARCH_QUERY_DRAFT"; payload: string }
-  | { type: "TOGGLE_FILTERS" };
+  | { type: "TOGGLE_FILTERS" }
+  | { type: "OPEN_FILTER_MODAL"; payload: "subreddit" | "voiceId" }
+  | { type: "CLOSE_FILTER_MODAL" }
+  | { type: "SET_FILTER_SEARCH_DRAFT"; payload: string };
 
 function createDefaultFilters(overrides: Partial<HotStoriesFilterState> = {}): HotStoriesFilterState {
   return {
@@ -84,7 +89,7 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
         hasSearched: true,
       };
     case "UPDATE_FILTER":
-      return { ...state, filters: { ...state.filters, [action.key]: action.value } };
+      return { ...state, filters: { ...state.filters, [action.key]: action.value }, openModalFor: null };
     case "CLEAR_FILTERS":
       return {
         ...state,
@@ -93,6 +98,7 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
         filtersExpanded: false,
         hasSearched: false,
         isApplyingSearch: false,
+        openModalFor: null,
       };
     case "START_SEARCH":
       return { ...state, isApplyingSearch: true, filtersExpanded: false, hasSearched: true };
@@ -103,7 +109,13 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
     case "SET_SEARCH_QUERY_DRAFT":
       return { ...state, searchQueryDraft: action.payload };
     case "TOGGLE_FILTERS":
-      return { ...state, filtersExpanded: !state.filtersExpanded };
+      return { ...state, filtersExpanded: !state.filtersExpanded, openModalFor: null };
+    case "OPEN_FILTER_MODAL":
+      return { ...state, openModalFor: action.payload, filterSearchDraft: "" };
+    case "CLOSE_FILTER_MODAL":
+      return { ...state, openModalFor: null, filterSearchDraft: "" };
+    case "SET_FILTER_SEARCH_DRAFT":
+      return { ...state, filterSearchDraft: action.payload };
     default:
       return state;
   }
@@ -195,9 +207,11 @@ export default function HotStoriesScreen() {
     isApplyingSearch: false,
     filtersExpanded: hasInitialSearch,
     hasSearched: hasInitialSearch,
+    openModalFor: null,
+    filterSearchDraft: "",
   });
 
-  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched } = state;
+  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched, openModalFor, filterSearchDraft } = state;
 
   useEffect(() => {
     if (searchParams.query !== undefined || searchParams.subreddit !== undefined || searchParams.sort !== undefined) {
@@ -413,6 +427,11 @@ export default function HotStoriesScreen() {
         onClearFilters={handleClearFilters}
         palette={palette}
         ui={ui}
+        openModalFor={openModalFor}
+        filterSearchDraft={filterSearchDraft}
+        onOpenFilterModal={(filterType) => dispatch({ type: "OPEN_FILTER_MODAL", payload: filterType })}
+        onCloseFilterModal={() => dispatch({ type: "CLOSE_FILTER_MODAL" })}
+        onSetFilterSearchDraft={(value) => dispatch({ type: "SET_FILTER_SEARCH_DRAFT", payload: value })}
       />
 
       {status === "loading" && !hasPicks ? <LoadingSkeleton palette={palette} ui={ui} /> : null}
@@ -483,6 +502,96 @@ export default function HotStoriesScreen() {
   );
 }
 
+interface FilterPickerModalProps {
+  visible: boolean;
+  filterType: "subreddit" | "voiceId" | null;
+  options: string[];
+  selectedValue: string | null | undefined;
+  searchDraft: string;
+  onSearchChange: (value: string) => void;
+  onSelect: (value: string) => void;
+  onClose: () => void;
+  palette: AppPalette;
+  ui: AppUiStyles;
+}
+
+function FilterPickerModal({
+  visible,
+  filterType,
+  options,
+  selectedValue,
+  searchDraft,
+  onSearchChange,
+  onSelect,
+  onClose,
+  palette,
+  ui,
+}: FilterPickerModalProps) {
+  const filteredOptions = useMemo(() => {
+    if (!searchDraft.trim()) {
+      return options;
+    }
+    const query = searchDraft.toLowerCase();
+    return options.filter((opt) => opt.toLowerCase().includes(query));
+  }, [options, searchDraft]);
+
+  const label = filterType === "subreddit" ? "Subreddit" : "Voice";
+
+  return (
+    <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
+      <View style={[styles.modalOverlay, { backgroundColor: `${palette.surface}dd` }]}>
+        <View style={[styles.modalContent, { backgroundColor: palette.surface }]}>
+          <View style={styles.modalHeader}>
+            <Text style={[styles.modalTitle, { color: palette.textPrimary }]}>Filter by {label}</Text>
+            <Pressable onPress={onClose}>
+              <Text style={[styles.modalCloseButton, { color: palette.accent }]}>Done</Text>
+            </Pressable>
+          </View>
+
+          <TextInput
+            placeholder={`Search ${label.toLowerCase()}...`}
+            placeholderTextColor={palette.textMuted}
+            value={searchDraft}
+            onChangeText={onSearchChange}
+            autoCapitalize="none"
+            autoCorrect={false}
+            style={[ui.input, styles.modalSearchInput]}
+          />
+
+          <ScrollView style={styles.modalOptionsList} showsVerticalScrollIndicator={true}>
+            {filteredOptions.length === 0 ? (
+              <Text style={[styles.modalNoResults, { color: palette.textSecondary }]}>No {label.toLowerCase()} found</Text>
+            ) : (
+              filteredOptions.map((option) => (
+                <Pressable
+                  key={option}
+                  onPress={() => onSelect(option)}
+                  style={[
+                    styles.modalOption,
+                    {
+                      backgroundColor: isValueSelected(selectedValue, option) ? palette.accentMuted : palette.surfaceElevated,
+                      borderBottomColor: palette.border,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.modalOptionText,
+                      { color: isValueSelected(selectedValue, option) ? palette.accent : palette.textPrimary },
+                    ]}
+                  >
+                    {option}
+                  </Text>
+                </Pressable>
+              ))
+            )}
+          </ScrollView>
+        </View>
+      </View>
+    </Modal>
+  );
+}
+
 interface SearchAndFilterSectionProps {
   searchQueryDraft: string;
   onSearchQueryChange: (value: string) => void;
@@ -498,6 +607,11 @@ interface SearchAndFilterSectionProps {
   onClearFilters: () => void;
   palette: AppPalette;
   ui: AppUiStyles;
+  openModalFor: null | "subreddit" | "voiceId";
+  filterSearchDraft: string;
+  onOpenFilterModal: (filterType: "subreddit" | "voiceId") => void;
+  onCloseFilterModal: () => void;
+  onSetFilterSearchDraft: (value: string) => void;
 }
 
 function SearchAndFilterSection({
@@ -515,7 +629,23 @@ function SearchAndFilterSection({
   onClearFilters,
   palette,
   ui,
+  openModalFor,
+  filterSearchDraft,
+  onOpenFilterModal,
+  onCloseFilterModal,
+  onSetFilterSearchDraft,
 }: SearchAndFilterSectionProps) {
+  // Count active non-default filters for compact display
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (filters.subreddit !== "all") count++;
+    if (filters.voiceId !== "all") count++;
+    if (filters.generationMode !== "all") count++;
+    if (filters.age !== "all") count++;
+    if (filters.sort !== "popular") count++;
+    return count;
+  }, [filters]);
+
   return (
     <View style={[ui.card, styles.searchContainer]}>
       <Text style={[styles.searchSectionTitle, { color: palette.textPrimary }]}>Search stories</Text>
@@ -543,52 +673,85 @@ function SearchAndFilterSection({
           <Text style={ui.secondaryButtonText}>Reset search</Text>
         </Pressable>
       ) : null}
+
+      {/* Compact Active Filters Display */}
+      {activeFilterCount > 0 ? (
+        <View style={styles.activeFiltersRow}>
+          {filters.subreddit !== "all" && (
+            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
+              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{filters.subreddit}</Text>
+            </View>
+          )}
+          {filters.voiceId !== "all" && (
+            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
+              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{filters.voiceId}</Text>
+            </View>
+          )}
+          {filters.generationMode !== "all" && (
+            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
+              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{formatGenerationModeLabel(filters.generationMode)}</Text>
+            </View>
+          )}
+          {filters.age !== "all" && (
+            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
+              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{hotStoriesAgeOptions.find((o) => o.value === filters.age)?.label}</Text>
+            </View>
+          )}
+          {filters.sort !== "popular" && (
+            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
+              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{hotStoriesSortOptions.find((o) => o.value === filters.sort)?.label}</Text>
+            </View>
+          )}
+        </View>
+      ) : null}
+
+      {/* Filter Toggle Button */}
       <Pressable onPress={onToggleFilters}>
-        <Text style={[styles.filterToggle, { color: palette.accent }]}>{filtersExpanded ? "Hide Filters" : "Show Filters"}</Text>
+        <Text style={[styles.filterToggle, { color: palette.accent }]}>
+          {filtersExpanded ? "Hide Filters" : `Show Filters${activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}`}
+        </Text>
       </Pressable>
 
+      {/* Expanded Filter Sections */}
       {filtersExpanded ? (
         <View style={styles.filterPanel}>
+          {/* Subreddit Filter - Modal Button */}
           <FilterSection title="Subreddit" palette={palette}>
-            <View style={styles.filterChipRow}>
-              <FilterChip
-                label="All"
-                selected={filters.subreddit === "all"}
-                onPress={() => onUpdateFilter("subreddit", "all")}
-                palette={palette}
-              />
-              {facetOptions.subreddits.map((subreddit) => (
-                <FilterChip
-                  key={subreddit}
-                  label={subreddit}
-                  selected={isValueSelected(filters.subreddit, subreddit)}
-                  onPress={() => onUpdateFilter("subreddit", subreddit)}
-                  palette={palette}
-                />
-              ))}
-            </View>
+            <Pressable
+              style={[
+                styles.compactFilterButton,
+                {
+                  backgroundColor: palette.surfaceElevated,
+                  borderColor: filters.subreddit !== "all" ? palette.accent : palette.border,
+                },
+              ]}
+              onPress={() => onOpenFilterModal("subreddit")}
+            >
+              <Text style={[styles.compactFilterButtonText, { color: palette.textPrimary }]}>
+                {filters.subreddit === "all" ? "Select subreddit…" : filters.subreddit}
+              </Text>
+            </Pressable>
           </FilterSection>
 
+          {/* Voice Filter - Modal Button */}
           <FilterSection title="Voice" palette={palette}>
-            <View style={styles.filterChipRow}>
-              <FilterChip
-                label="All"
-                selected={filters.voiceId === "all"}
-                onPress={() => onUpdateFilter("voiceId", "all")}
-                palette={palette}
-              />
-              {facetOptions.voices.map((voice) => (
-                <FilterChip
-                  key={voice}
-                  label={voice}
-                  selected={isValueSelected(filters.voiceId, voice)}
-                  onPress={() => onUpdateFilter("voiceId", voice)}
-                  palette={palette}
-                />
-              ))}
-            </View>
+            <Pressable
+              style={[
+                styles.compactFilterButton,
+                {
+                  backgroundColor: palette.surfaceElevated,
+                  borderColor: filters.voiceId !== "all" ? palette.accent : palette.border,
+                },
+              ]}
+              onPress={() => onOpenFilterModal("voiceId")}
+            >
+              <Text style={[styles.compactFilterButtonText, { color: palette.textPrimary }]}>
+                {filters.voiceId === "all" ? "Select voice…" : filters.voiceId}
+              </Text>
+            </Pressable>
           </FilterSection>
 
+          {/* Generation Mode - Inline Chips (few options, fits well) */}
           <FilterSection title="Generation mode" palette={palette}>
             <View style={styles.filterChipRow}>
               {hotStoriesGenerationModeOptions.map((option) => (
@@ -603,6 +766,7 @@ function SearchAndFilterSection({
             </View>
           </FilterSection>
 
+          {/* Time Range - Inline Chips (few options, fits well) */}
           <FilterSection title="Time range" palette={palette}>
             <View style={styles.filterChipRow}>
               {hotStoriesAgeOptions.map((option) => (
@@ -617,6 +781,7 @@ function SearchAndFilterSection({
             </View>
           </FilterSection>
 
+          {/* Sort - Inline Chips (few options, fits well) */}
           <FilterSection title="Sort" palette={palette}>
             <View style={styles.filterChipRow}>
               {hotStoriesSortOptions.map((option) => (
@@ -636,6 +801,39 @@ function SearchAndFilterSection({
           </Pressable>
         </View>
       ) : null}
+
+      {/* Filter Picker Modals */}
+      <FilterPickerModal
+        visible={openModalFor === "subreddit"}
+        filterType="subreddit"
+        options={["all", ...facetOptions.subreddits]}
+        selectedValue={filters.subreddit}
+        searchDraft={filterSearchDraft}
+        onSearchChange={onSetFilterSearchDraft}
+        onSelect={(value) => {
+          onUpdateFilter("subreddit", value);
+          onCloseFilterModal();
+        }}
+        onClose={onCloseFilterModal}
+        palette={palette}
+        ui={ui}
+      />
+
+      <FilterPickerModal
+        visible={openModalFor === "voiceId"}
+        filterType="voiceId"
+        options={["all", ...facetOptions.voices]}
+        selectedValue={filters.voiceId}
+        searchDraft={filterSearchDraft}
+        onSearchChange={onSetFilterSearchDraft}
+        onSelect={(value) => {
+          onUpdateFilter("voiceId", value);
+          onCloseFilterModal();
+        }}
+        onClose={onCloseFilterModal}
+        palette={palette}
+        ui={ui}
+      />
     </View>
   );
 }
@@ -843,6 +1041,83 @@ const styles = StyleSheet.create({
   filterPanel: {
     gap: spacing.md,
     marginTop: spacing.md,
+  },
+  activeFiltersRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+    marginBottom: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  activeFilterBadge: {
+    borderRadius: 999,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  activeFilterText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  compactFilterButton: {
+    alignItems: "center",
+    borderRadius: 8,
+    borderWidth: 1,
+    justifyContent: "center",
+    minHeight: 44,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  compactFilterButtonText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  modalOverlay: {
+    flex: 1,
+    justifyContent: "flex-end",
+  },
+  modalContent: {
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    maxHeight: "90%",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+  },
+  modalHeader: {
+    alignItems: "center",
+    flexDirection: "row",
+    justifyContent: "space-between",
+    marginBottom: spacing.md,
+  },
+  modalTitle: {
+    fontSize: 16,
+    fontWeight: "800",
+  },
+  modalCloseButton: {
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  modalSearchInput: {
+    marginBottom: spacing.md,
+  },
+  modalOptionsList: {
+    maxHeight: 400,
+  },
+  modalOption: {
+    alignItems: "center",
+    borderBottomWidth: 1,
+    justifyContent: "center",
+    minHeight: 48,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+  },
+  modalOptionText: {
+    fontSize: 14,
+    fontWeight: "600",
+  },
+  modalNoResults: {
+    fontSize: 14,
+    padding: spacing.lg,
+    textAlign: "center",
   },
   filterSection: {
     gap: spacing.xs,
