@@ -156,6 +156,7 @@ function createProfileRow(overrides: Partial<ProfileRow> = {}): ProfileRow {
     is_premium: false,
     premium_expires_at: null,
     rewarded_grant_count: 0,
+    credit_balance: 0,
     created_at: "2026-01-01T00:00:00.000Z",
     updated_at: "2026-01-05T00:00:00.000Z",
     ...overrides,
