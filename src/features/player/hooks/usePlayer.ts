@@ -149,61 +149,75 @@ function clampPlaybackAdIntervalMs(valueSeconds: number): number {
   return Math.min(Math.max(nextIntervalMs, MIN_PLAYBACK_AD_INTERVAL_MS), MAX_PLAYBACK_AD_INTERVAL_MS);
 }
 
+type ResolvedPlaybackUri = {
+  uri: string;
+  isLocal: boolean;
+  wasLocalFileMissing: boolean;
+  usedRemoteFallback: boolean;
+};
+
 /**
- * Resolves the playback URI with local download preference.
- * Validates local files exist and logs telemetry for mismatches.
- * 
- * Note: If a local file is detected as missing (was marked as downloaded but file was deleted),
- * the player will attempt to load it and fail gracefully. The UI layer's resolvePlaybackEpisode
- * will detect the missing file on next refresh and use the remote URL instead.
- * This handles the rare race condition of files being deleted between UI resolution and playback start.
+ * Resolves the playback URI with local-download-first behavior.
+ * When a local file URI is missing, falls back to `remoteAudioUrl` if available.
  */
-async function resolvePlaybackUri(audioUrl: string): Promise<{ uri: string; isLocal: boolean; wasLocalFileMissing?: boolean }> {
-  // Check if the URL is a local file URI
-  const isLocalUri = audioUrl.startsWith("file://");
-  
-  if (!isLocalUri) {
-    // Remote URL - use as-is
+async function resolvePlaybackUri(episode: {
+  audioUrl: string;
+  remoteAudioUrl?: string;
+}): Promise<ResolvedPlaybackUri> {
+  const audioUrl = episode.audioUrl;
+  const remoteFallbackUri =
+    typeof episode.remoteAudioUrl === "string" &&
+    episode.remoteAudioUrl.trim().length > 0 &&
+    !episode.remoteAudioUrl.startsWith("file://")
+      ? episode.remoteAudioUrl
+      : null;
+
+  if (!audioUrl.startsWith("file://")) {
     return {
       uri: audioUrl,
       isLocal: false,
+      wasLocalFileMissing: false,
+      usedRemoteFallback: false,
     };
   }
-  
-  // Local file URI - validate it exists
+
   try {
     const localFile = new File(audioUrl);
     if (localFile.exists) {
       return {
         uri: audioUrl,
         isLocal: true,
+        wasLocalFileMissing: false,
+        usedRemoteFallback: false,
       };
     }
-    
-    // Local file is marked but missing - log this mismatch for debugging
+
     logger.warn("playback.local-file-missing", {
       localFileUri: audioUrl,
+      hasRemoteFallback: Boolean(remoteFallbackUri),
     });
-    
-    // Return the local URI anyway - audio player will attempt to load and fail gracefully
-    // The UI layer will detect this missing file and use remote URL on next refresh
-    return {
-      uri: audioUrl,
-      isLocal: true,
-      wasLocalFileMissing: true,
-    };
   } catch (error) {
     logger.error("playback.local-file-check-failed", error, {
       audioUrl,
+      hasRemoteFallback: Boolean(remoteFallbackUri),
     });
-    
-    // On error checking the file, still try to use the local URI
-    // Audio player's error handling will manage graceful failure
+  }
+
+  if (remoteFallbackUri) {
     return {
-      uri: audioUrl,
-      isLocal: true,
+      uri: remoteFallbackUri,
+      isLocal: false,
+      wasLocalFileMissing: true,
+      usedRemoteFallback: true,
     };
   }
+
+  return {
+    uri: audioUrl,
+    isLocal: true,
+    wasLocalFileMissing: true,
+    usedRemoteFallback: false,
+  };
 }
 
 function isAppStateForeground(appState: unknown): boolean {
@@ -524,11 +538,12 @@ export function usePlayer(): PlayerState {
         teardownContentPlayer("episode-load-start", currentEpisode.id);
 
         // Resolve playback URI with local download preference
-        const resolvedUri = await resolvePlaybackUri(currentEpisode.audioUrl);
+        const resolvedUri = await resolvePlaybackUri(currentEpisode);
         logger.info("playback.uri-resolved", {
           episodeId: currentEpisode.id,
           isLocal: resolvedUri.isLocal,
-          wasLocalFileMissing: resolvedUri.wasLocalFileMissing ?? false,
+          wasLocalFileMissing: resolvedUri.wasLocalFileMissing,
+          usedRemoteFallback: resolvedUri.usedRemoteFallback,
         });
 
         const player = loaded.module.createAudioPlayer({ uri: resolvedUri.uri }, { updateInterval: 250 });
