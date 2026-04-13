@@ -151,8 +151,12 @@ function clampPlaybackAdIntervalMs(valueSeconds: number): number {
 
 /**
  * Resolves the playback URI with local download preference.
- * If the current URI is a local file, validates it exists.
- * If the local file is missing, logs telemetry and returns null to trigger fallback.
+ * Validates local files exist and logs telemetry for mismatches.
+ * 
+ * Note: If a local file is detected as missing (was marked as downloaded but file was deleted),
+ * the player will attempt to load it and fail gracefully. The UI layer's resolvePlaybackEpisode
+ * will detect the missing file on next refresh and use the remote URL instead.
+ * This handles the rare race condition of files being deleted between UI resolution and playback start.
  */
 async function resolvePlaybackUri(audioUrl: string): Promise<{ uri: string; isLocal: boolean; wasLocalFileMissing?: boolean }> {
   // Check if the URL is a local file URI
@@ -176,11 +180,13 @@ async function resolvePlaybackUri(audioUrl: string): Promise<{ uri: string; isLo
       };
     }
     
-    // Local file is marked but missing - this is a mismatch
+    // Local file is marked but missing - log this mismatch for debugging
     logger.warn("playback.local-file-missing", {
       localFileUri: audioUrl,
     });
     
+    // Return the local URI anyway - audio player will attempt to load and fail gracefully
+    // The UI layer will detect this missing file and use remote URL on next refresh
     return {
       uri: audioUrl,
       isLocal: true,
@@ -191,7 +197,8 @@ async function resolvePlaybackUri(audioUrl: string): Promise<{ uri: string; isLo
       audioUrl,
     });
     
-    // On error checking the file, still try to use it
+    // On error checking the file, still try to use the local URI
+    // Audio player's error handling will manage graceful failure
     return {
       uri: audioUrl,
       isLocal: true,
