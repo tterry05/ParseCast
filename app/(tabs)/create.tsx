@@ -303,16 +303,12 @@ function GenerationForm({
       <Text style={[ui.sectionTitle, styles.redditSectionTitle]}>Reddit Link</Text>
       {showGenerationBalance ? (
         <View style={styles.inlineBalanceContainer} testID="create-inline-generation-balance">
-          <Text style={[styles.inlineBalanceLabel, { color: palette.textMuted }]}>Generation balance</Text>
           <Text style={[styles.inlineBalanceTotal, { color: palette.textPrimary }]}>
             {generationBalance.total} {generationLabel} remaining
           </Text>
-          <Text style={[ui.bodyText, styles.inlineBalanceBreakdown]}>
-            Trial {generationBalance.trialRemaining} • Subscription credits {generationBalance.subscriptionCredits}
-          </Text>
           {isAnonymous ? (
             <Text style={[ui.bodyText, styles.inlineBalanceHint, { color: palette.textMuted }]}>
-              Sign in to keep your balance synced.
+              Create an account to unlock more generations.
             </Text>
           ) : null}
         </View>

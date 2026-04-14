@@ -436,8 +436,8 @@ describe("paywall route trigger points", () => {
 
     expect(screen.queryByText("Sync your library")).toBeNull();
     expect(screen.queryByText("Sign in to access your episodes on any device.")).toBeNull();
-    expect(screen.getByText("Generation balance")).toBeTruthy();
-    expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
+    expect(screen.getByText("3 generations remaining")).toBeTruthy();
+    expect(screen.getByText("Create an account to unlock more generations.")).toBeTruthy();
     expect(screen.queryByText("Search stories")).toBeNull();
     expect(screen.queryByText("Recently Saved")).toBeNull();
   });
