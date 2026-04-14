@@ -141,6 +141,14 @@ describe("supabase/functions/check-entitlement", () => {
     expect(source).toContain("entitlement-required-credits-normalized");
   });
 
+  it("consumes capped pro balance instead of raw legacy subscription credits", () => {
+    const source = readCheckEntitlementSource();
+
+    expect(source).toContain("availableSubscriptionCredits: number");
+    expect(source).toContain("const cappedAvailableCredits = Math.min(");
+    expect(source).toContain("proGenerationSnapshot.remaining");
+  });
+
   it("syncs install and signup trial rewards via device-backed server state", () => {
     const source = readCheckEntitlementSource();
 

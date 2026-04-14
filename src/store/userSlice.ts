@@ -1,7 +1,7 @@
 import type { StateCreator } from "zustand";
 
 import { DEFAULT_CLIENT_CONFIG_TOGGLES } from "@/src/config";
-import { INSTALL_BONUS_GENERATIONS, resolveTrialWindow } from "@/src/services/monetization/trial";
+import { INSTALL_BONUS_GENERATIONS, PRO_GENERATIONS_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 import type { VoiceId } from "@/src/types";
 
