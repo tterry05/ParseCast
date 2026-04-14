@@ -3,7 +3,9 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { Linking, Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
-import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
+import { resolvePremiumAccountSummary } from "@/src/services";
+import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
+import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -313,6 +315,8 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
+    expect(screen.queryByText("Premium expired")).toBeNull();
     expect(screen.queryByText("Manage Subscription")).toBeNull();
     expect(screen.queryByText("Navigation")).toBeNull();
     expect(screen.queryByText("Open Settings")).toBeNull();
@@ -372,6 +376,55 @@ describe("Account screen premium status and settings shortcut removal", () => {
             rewardedGrantCount: 0,
             isPremium: true,
             premiumExpiresAt: activePremiumExpiry,
+          },
+        }),
+      },
+    });
+
+    const expectedUrl =
+      Platform.OS === "ios"
+        ? "https://apps.apple.com/account/subscriptions"
+        : "https://play.google.com/store/account/subscriptions";
+    const canOpenUrlSpy = jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
+    const openUrlSpy = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
+
+    try {
+      render(<AccountScreen />);
+
+      fireEvent.press(screen.getByText("Manage Subscription"));
+
+      await waitFor(() => {
+        expect(canOpenUrlSpy).toHaveBeenCalledWith(expectedUrl);
+        expect(openUrlSpy).toHaveBeenCalledWith(expectedUrl);
+      });
+    } finally {
+      canOpenUrlSpy.mockRestore();
+      openUrlSpy.mockRestore();
+    }
+  });
+
+  it("shows an expired premium row when the previous premium term has ended", () => {
+    const expiredPremiumAt = "2024-01-01T12:00:00.000Z";
+
+    mockStores({
+      user: {
+        isAnonymous: false,
+        profile: createProfile({
+          planTier: "pro",
+          isPremium: false,
+          premiumExpiresAt: expiredPremiumAt,
+          subscriptionCredits: 0,
+        }),
+        monetization: createMonetizationState({
+          planTier: "pro",
+          entitlements: {
+            proAccess: "inactive",
+            generationAccess: "blocked",
+            trialGenerationsRemaining: 0,
+            subscriptionCredits: 0,
+            rewardedGrantCount: 0,
+            isPremium: false,
+            premiumExpiresAt: expiredPremiumAt,
           },
         }),
       },
@@ -504,55 +557,9 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     render(<AccountScreen />);
 
-    expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getAllByText("Manage Subscription")).toHaveLength(1);
-    expect(screen.queryByText("Upgrade to Premium")).toBeNull();
-  });
-
-  it("opens the app store subscription page from the remaining manage subscription action", async () => {
-    mockStores({
-      user: {
-        isAnonymous: false,
-        profile: createProfile({
-          planTier: "pro",
-          isPremium: true,
-          premiumExpiresAt: "2026-01-01T00:00:00.000Z",
-          subscriptionCredits: 25,
-        }),
-        monetization: createMonetizationState({
-          planTier: "pro",
-          entitlements: {
-            proAccess: "active",
-            generationAccess: "allowed",
-            trialGenerationsRemaining: 0,
-            subscriptionCredits: 25,
-            rewardedGrantCount: 0,
-            isPremium: true,
-            premiumExpiresAt: "2026-01-01T00:00:00.000Z",
-          },
-        }),
-      },
-    });
-    const expectedUrl =
-      Platform.OS === "ios"
-        ? "https://apps.apple.com/account/subscriptions"
-        : "https://play.google.com/store/account/subscriptions";
-    const canOpenUrlSpy = jest.spyOn(Linking, "canOpenURL").mockResolvedValue(true);
-    const openUrlSpy = jest.spyOn(Linking, "openURL").mockResolvedValue(undefined);
-
-    try {
-      render(<AccountScreen />);
-
-      fireEvent.press(screen.getByText("Manage Subscription"));
-
-      await waitFor(() => {
-        expect(canOpenUrlSpy).toHaveBeenCalledWith(expectedUrl);
-        expect(openUrlSpy).toHaveBeenCalledWith(expectedUrl);
-      });
-    } finally {
-      canOpenUrlSpy.mockRestore();
-      openUrlSpy.mockRestore();
-    }
+    expect(screen.getByText("Premium expired")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(expiredPremiumAt))).toBeTruthy();
+    expect(screen.queryByText("Premium expires")).toBeNull();
   });
 
   it("treats owner/admin accounts as active premium when entitlement payload is missing", () => {

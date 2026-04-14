@@ -520,6 +520,12 @@ export default function AccountScreen() {
         entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining
       ),
     };
+    const expirationLabelContext: PremiumExpirationLabelContext =
+      premiumSummary?.statusLabel.toLowerCase().includes("trial") === true ? "trial" : "premium";
+    const premiumExpiration = resolvePremiumExpirationMetadata(
+      entitlements?.premiumExpiresAt ?? accountProfile.premiumExpiresAt,
+      expirationLabelContext
+    );
 
     return (
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
@@ -530,6 +536,7 @@ export default function AccountScreen() {
         <UserProfileSection
           profile={accountProfile}
           premiumSummary={premiumSummary}
+          premiumExpiration={premiumExpiration}
           membershipBalances={membershipBalances}
           onOpenPremiumPlans={handleOpenPremiumPlans}
           onManageSubscription={handleManageSubscription}
@@ -623,6 +630,7 @@ export default function AccountScreen() {
 interface UserProfileSectionProps {
   profile: AccountProfile;
   premiumSummary: PremiumAccountSummary | null;
+  premiumExpiration: PremiumExpirationMetadata | null;
   membershipBalances: {
     subscriptionCredits: number;
     trialGenerationsRemaining: number;
@@ -669,6 +677,7 @@ function resolveStatusBadgeStyle(
 function UserProfileSection({
   profile,
   premiumSummary,
+  premiumExpiration,
   membershipBalances,
   onOpenPremiumPlans,
   onManageSubscription,
@@ -723,6 +732,19 @@ function UserProfileSection({
         </View>
         <Text style={ui.bodyText}>{summary.statusDetail}</Text>
         <Text style={[ui.bodyText, styles.membershipEntitlementDetail]}>{summary.entitlementDetail}</Text>
+        {premiumExpiration ? (
+          <View style={styles.membershipMetricRow}>
+            <Text style={[ui.bodyText, styles.membershipMetricLabel]}>{premiumExpiration.label}</Text>
+            <Text
+              style={[
+                styles.membershipMetricValue,
+                premiumExpiration.state === "expired" ? styles.membershipMetricValueExpired : null,
+              ]}
+            >
+              {premiumExpiration.formattedDate}
+            </Text>
+          </View>
+        ) : null}
         <View style={styles.membershipMetricRow}>
           <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
           <Text style={styles.membershipMetricValue}>{membershipBalances.subscriptionCredits}</Text>
