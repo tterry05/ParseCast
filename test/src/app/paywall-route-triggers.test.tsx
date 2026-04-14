@@ -390,7 +390,7 @@ describe("paywall route trigger points", () => {
     expect(screen.getByText("Account Overview")).toBeTruthy();
     expect(screen.getByText("Free plan")).toBeTruthy();
     expect(screen.getByText("Sign Out")).toBeTruthy();
-    expect(screen.getByText("Delete Account/Account Data")).toBeTruthy();
+    expect(screen.getByText("Delete Account or Account Data")).toBeTruthy();
     expect(screen.getByText("Upgrade to Premium")).toBeTruthy();
   });
 
