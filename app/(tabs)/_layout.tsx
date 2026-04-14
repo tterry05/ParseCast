@@ -1,20 +1,30 @@
 import { Ionicons } from "@expo/vector-icons";
 import { BottomTabBar, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { Tabs } from "expo-router";
-import { useMemo } from "react";
-import { View } from "react-native";
+import { router, Tabs } from "expo-router";
+import { useCallback, useMemo } from "react";
+import { Pressable, View } from "react-native";
 
 import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { isAccountTabAvailable } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useUserStore } from "@/src/store";
 import { colors } from "@/src/theme";
+import { createClientLogger } from "@/src/utils/client-logger";
+
+const logger = createClientLogger("tabs-layout");
 
 export default function TabLayout() {
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
+
+  const handleReportIssue = useCallback(() => {
+    logger.info("nav.report-issue.tap", {
+      source: "nav_bar",
+    });
+    router.push("/(modals)/report-issue?source=nav" as never);
+  }, []);
 
   const tabBar = useMemo(
     () =>
@@ -81,6 +91,19 @@ export default function TabLayout() {
           tabBarLabel: "Account",
           tabBarIcon: ({ color, size }) => <Ionicons name="person-circle" size={size} color={color} />,
         }}
+      />
+      <Tabs.Screen
+        name="report"
+        options={{
+          tabBarLabel: "Report",
+          tabBarIcon: ({ color, size }) => <Ionicons name="alert-circle" size={size} color={color} />,
+        }}
+        listeners={() => ({
+          tabPress: (e) => {
+            e.preventDefault();
+            handleReportIssue();
+          },
+        })}
       />
     </Tabs>
   );

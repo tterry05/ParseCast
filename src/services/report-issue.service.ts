@@ -9,7 +9,7 @@ const logger = createClientLogger("report-issue-service");
 const MIN_ISSUE_DETAIL_LENGTH = 10;
 const MAX_ISSUE_DETAIL_LENGTH = 4000;
 
-export type ReportIssueSource = "settings" | "generation_error" | "unknown";
+export type ReportIssueSource = "settings" | "generation_error" | "nav" | "unknown";
 
 export interface SubmitIssueInput {
   issueDetails: string;
@@ -63,6 +63,10 @@ export function normalizeReportIssueSource(source: string | undefined): ReportIs
 
   if (source === "generation_error") {
     return "generation_error";
+  }
+
+  if (source === "nav") {
+    return "nav";
   }
 
   return "unknown";

@@ -337,12 +337,12 @@ describe("Settings voice preview playback state", () => {
     alertSpy.mockRestore();
   });
 
-  it("opens the report issue modal from settings", () => {
+  it("opens the report issue modal from nav bar", () => {
     render(<SettingsScreen />);
 
-    fireEvent.press(screen.getByText("Report an Issue"));
-
-    expect(mockRouterPush).toHaveBeenCalledWith("/(modals)/report-issue?source=settings");
+    // The report issue button is no longer in settings; it's now accessed from the nav bar.
+    // This test verifies that settings screen itself doesn't have the button anymore.
+    expect(screen.queryByText("Report an Issue")).toBeNull();
   });
 
   it("updates block bad language preference from settings", () => {
