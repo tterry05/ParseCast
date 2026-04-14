@@ -117,9 +117,6 @@ export default function HomeScreen() {
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
-  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
-  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
-  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
@@ -312,48 +309,28 @@ export default function HomeScreen() {
   );
 }
 
-function GreetingHeader({ profile, ui }: any) {
-  const greeting = useMemo(() => resolveGreetingByLocalHour(), []);
-  return (
-    <View style={ui.heroCard}>
-      <Text style={ui.heroTitle}>{greeting}{profile?.email ? `, ${profile.email.split("@")[0]}` : ""}</Text>
-      <Text style={ui.heroSubtitle}>Paste a Reddit link to generate a new audio episode.</Text>
-    </View>
-  );
-}
-
-function AuthCtaCard({ accountRoute, ui }: any) {
-  return (
-    <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Sync your library</Text>
-      <Text style={ui.bodyText}>Sign in to access your episodes on any device.</Text>
-      <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
-        <Text style={ui.primaryButtonText}>Sign In</Text>
-      </Pressable>
-    </View>
-  );
-}
-
-function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
-  const generationLabel = balance.total === 1 ? "generation" : "generations";
-  return (
-    <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Generation balance</Text>
-      <Text style={[styles.balanceTotal, { color: palette.textPrimary }]}>
-        {balance.total} {generationLabel} remaining
-      </Text>
-      <Text style={[ui.bodyText, styles.balanceBreakdown]}>
-        Trial {balance.trialRemaining} • Subscription credits {balance.subscriptionCredits}
-      </Text>
-      {isAnonymous ? (
-        <Text style={[ui.bodyText, styles.balanceHint, { color: palette.textMuted }]}>Sign in to keep your balance synced.</Text>
-      ) : null}
-    </View>
-  );
-}
-
-function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
-  const modePreview = describeGenerationMode(generationMode, podcastHostVoiceId, podcastGuestVoiceId);
+function GenerationForm({
+  redditUrl,
+  setRedditUrl,
+  isGenerating,
+  onGenerate,
+  showGenerationBalance,
+  generationBalance,
+  isAnonymous,
+  errorMessage,
+  generationMode,
+  setGenerationMode,
+  voicePreference,
+  podcastHostVoiceId,
+  setHostVoice,
+  podcastGuestVoiceId,
+  setGuestVoice,
+  palette,
+  ui,
+}: any) {
+  const modePreview = describeGenerationMode(generationMode, voicePreference, podcastHostVoiceId, podcastGuestVoiceId);
+  const supportedVoices = getSupportedVoices();
+  const generationLabel = generationBalance.total === 1 ? "generation" : "generations";
 
   return (
     <View style={ui.card} testID="create-reddit-card">
