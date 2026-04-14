@@ -3,11 +3,12 @@ import { fireEvent, render, screen } from "@testing-library/react-native";
 import { StyleSheet } from "react-native";
 
 import { AppBanner } from "@/src/components/ui/AppBanner";
-import { useUserStore } from "@/src/store";
+import { useSystemStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import { spacing } from "@/src/theme";
 
 jest.mock("@/src/store", () => ({
+  useSystemStore: jest.fn(),
   useUserStore: jest.fn(),
 }));
 
@@ -23,6 +24,7 @@ jest.mock("react-native-safe-area-context", () => ({
 }));
 
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
+const mockUseSystemStore = useSystemStore as jest.MockedFunction<typeof useSystemStore>;
 
 type BannerType = "info" | "warning" | "error" | null;
 
@@ -41,20 +43,33 @@ function createMockState(message: string | null, type: BannerType): AppStore {
 }
 
 let currentState = createMockState(null, null);
+let isOffline = false;
 
 function setBannerState(message: string | null, type: BannerType): void {
   currentState = createMockState(message, type);
+}
+
+function setOfflineState(value: boolean): void {
+  isOffline = value;
 }
 
 describe("AppBanner", () => {
   beforeEach(() => {
     jest.clearAllMocks();
     setBannerState(null, null);
+    setOfflineState(false);
     mockSafeAreaInsets.top = 0;
     mockSafeAreaInsets.bottom = 0;
     mockSafeAreaInsets.left = 0;
     mockSafeAreaInsets.right = 0;
     mockUseUserStore.mockImplementation((selector) => selector(currentState));
+    mockUseSystemStore.mockImplementation((selector) =>
+      selector(
+        {
+          isOffline,
+        } as AppStore
+      )
+    );
   });
 
   it("renders as a top overlay without affecting layout flow", () => {
@@ -176,6 +191,26 @@ describe("AppBanner", () => {
     expect(buttonProps.hitSlop).toBe(8);
     expect(buttonProps.accessibilityLabel).toBe("Dismiss admin banner");
     expect(buttonProps.accessibilityRole).toBe("button");
+  });
+
+  it("shows a non-dismissible offline banner when connectivity is lost", () => {
+    setOfflineState(true);
+    setBannerState(null, null);
+
+    render(<AppBanner topInset={12} />);
+
+    expect(screen.getByText("You're offline. ParseCast is in downloaded-only mode.")).toBeTruthy();
+    expect(screen.queryByTestId("app-banner-dismiss")).toBeNull();
+  });
+
+  it("prioritizes the offline message over admin banners", () => {
+    setOfflineState(true);
+    setBannerState("Maintenance tonight", "warning");
+
+    render(<AppBanner topInset={12} />);
+
+    expect(screen.getByText("You're offline. ParseCast is in downloaded-only mode.")).toBeTruthy();
+    expect(screen.queryByText("Maintenance tonight")).toBeNull();
   });
 });
 

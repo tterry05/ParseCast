@@ -8,10 +8,12 @@ import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useDownloads } from "@/src/features/downloads";
 import { deriveHotStoriesFacetOptions, filterHotStoryCards, useHotStoriesFeed, type HotStoriesFacetOptions, type HotStoriesFilterState, type HotStoryCardModel } from "@/src/features/hot-stories";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useOfflineState } from "@/src/hooks/useOfflineState";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { DownloadProgress, Episode } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
+import { formatAvailableVoices } from "@/src/utils/episode-voices";
 
 const logger = createClientLogger("hot-stories-screen");
 const SEARCH_DELAY_MS = 500;
@@ -130,6 +132,23 @@ function formatGenerationModeLabel(mode: HotStoriesFilterState["generationMode"]
   return "All modes";
 }
 
+/**
+ * Get the voice display label for a hot story card.
+ * For narration: shows single voice (e.g., "Puck")
+ * For podcast with multiple distinct voices: shows "voice1 & voice2"
+ * Otherwise: shows single voice or voice ID
+ */
+function getHotStoryVoiceDisplay(card: HotStoryCardModel): string {
+  if (card.generationMode === "podcast") {
+    const hostVoice = card.podcastHostVoiceId || card.voiceId;
+    const guestVoice = card.podcastGuestVoiceId || card.voiceId;
+    if (hostVoice && guestVoice && hostVoice !== guestVoice) {
+      return `${hostVoice} & ${guestVoice}`;
+    }
+  }
+  return card.voiceId ?? "Unknown voice";
+}
+
 function mapHotStoryCardToEpisode(pick: HotStoryCardModel): Episode {
   return {
     id: pick.episodeId ?? `hot-${pick.key}`,
@@ -172,6 +191,7 @@ export default function HotStoriesScreen() {
   const setCurrentEpisode = useAudioStore((state) => state.setCurrentEpisode);
   const setQueue = useAudioStore((state) => state.setQueue);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const isOffline = useOfflineState();
   const blockBadLanguageEnabled = useUserStore((state) => state.blockBadLanguageEnabled);
   const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
   const profile = useUserStore((state) => state.profile);
@@ -217,19 +237,25 @@ export default function HotStoriesScreen() {
   }, [searchParams.query, searchParams.subreddit, searchParams.sort]);
 
   useEffect(() => {
+    if (isOffline) {
+      return;
+    }
+
     void refetch("mount", {
       sort: filters.sort,
       window: filters.age,
     });
     // Intentionally runs once so the feed hydrates on mount without waiting for focus transitions.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [refetch]);
+  }, [isOffline, refetch]);
 
   useFocusEffect(
     useCallback(() => {
-      void refetch("focus", { sort: filters.sort, window: filters.age });
+      if (!isOffline) {
+        void refetch("focus", { sort: filters.sort, window: filters.age });
+      }
       void refreshDownloads();
-    }, [filters.age, filters.sort, refetch, refreshDownloads])
+    }, [filters.age, filters.sort, isOffline, refetch, refreshDownloads])
   );
 
   const languageFilteredCards = useMemo(() => {
@@ -252,6 +278,14 @@ export default function HotStoriesScreen() {
       return;
     }
 
+    if (isOffline) {
+      Alert.alert(
+        "You're offline",
+        "Feed refresh and search need internet access. Open Library to play downloaded episodes."
+      );
+      return;
+    }
+
     const query = searchQueryDraft.trim();
     dispatch({ type: "START_SEARCH" });
 
@@ -268,7 +302,7 @@ export default function HotStoriesScreen() {
     } finally {
       dispatch({ type: "FINISH_SEARCH" });
     }
-  }, [filters.age, filters.sort, isApplyingSearch, refetch, searchQueryDraft]);
+  }, [filters.age, filters.sort, isApplyingSearch, isOffline, refetch, searchQueryDraft]);
 
   const handleAccountPress = useCallback(() => {
     router.push(accountRoute);
@@ -276,6 +310,11 @@ export default function HotStoriesScreen() {
 
   const handleLikePress = useCallback(
     (episodeId: string) => {
+      if (isOffline) {
+        Alert.alert("You're offline", "Likes are unavailable offline. Reconnect to save likes.");
+        return;
+      }
+
       if (isAnonymous) {
         Alert.alert("Sign in to like stories", "Create an account to like stories from the feed.", [
           {
@@ -292,12 +331,17 @@ export default function HotStoriesScreen() {
 
       void toggleLike(episodeId);
     },
-    [handleAccountPress, isAnonymous, toggleLike]
+    [handleAccountPress, isAnonymous, isOffline, toggleLike]
   );
 
   const handleDownloadPick = useCallback(
     (pick: HotStoryCardModel) => {
       if (!pick.episodeId || !pick.audioUrl) {
+        return;
+      }
+
+      if (isOffline) {
+        Alert.alert("You're offline", "Downloading new episodes requires an internet connection.");
         return;
       }
 
@@ -333,7 +377,7 @@ export default function HotStoriesScreen() {
 
       void downloadEpisode(mapHotStoryCardToEpisode(pick));
     },
-    [downloadEpisode, handleAccountPress, hasDownloadAccess, isAnonymous]
+    [downloadEpisode, handleAccountPress, hasDownloadAccess, isAnonymous, isOffline]
   );
 
   const handlePlayPick = useCallback(
@@ -358,6 +402,15 @@ export default function HotStoriesScreen() {
     dispatch({ type: "CLEAR_FILTERS" });
   }, []);
 
+  const handleRetryPress = useCallback(() => {
+    if (isOffline) {
+      Alert.alert("You're offline", "Reconnect to refresh hot stories.");
+      return;
+    }
+
+    void retry();
+  }, [isOffline, retry]);
+
   return (
     <ScrollView
       style={ui.screen}
@@ -373,6 +426,18 @@ export default function HotStoriesScreen() {
       <View style={styles.header}>
         <Text style={ui.heroTitle}>Hot This Week</Text>
       </View>
+
+      {isOffline ? (
+        <View style={[ui.card, styles.offlineModeCard]} testID="hot-this-week-offline-card">
+          <Text style={[styles.offlineModeTitle, { color: palette.textPrimary }]}>Offline mode</Text>
+          <Text style={[ui.bodyText, styles.offlineModeBody]}>
+            You&apos;re offline. ParseCast is showing downloaded-only playback until your connection returns.
+          </Text>
+          <Pressable style={[ui.secondaryButton, styles.offlineModeButton]} onPress={() => router.push("/(tabs)/library")}>
+            <Text style={ui.secondaryButtonText}>Open Library</Text>
+          </Pressable>
+        </View>
+      ) : null}
 
       {isAnonymous && !readOnlyModeEnabled ? (
         <View style={[ui.card, styles.authCtaCard]}>
@@ -467,7 +532,7 @@ export default function HotStoriesScreen() {
           <Text style={ui.errorText} selectable>
             {errorMessage ?? "The feed request failed. Retry to load the latest ranked stories."}
           </Text>
-          <Pressable style={styles.retryButton} onPress={() => void retry()}>
+          <Pressable style={styles.retryButton} onPress={handleRetryPress}>
             <Text style={styles.retryButtonText}>Retry</Text>
           </Pressable>
         </View>
@@ -727,7 +792,7 @@ function StoryCard({ pick, isAnonymous, isDownloaded, downloadProgress, onPlay, 
             <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{formatSubredditLabel(pick.subreddit)}</Text>
           </View>
           <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
-            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{pick.voiceId ?? "Unknown voice"}</Text>
+            <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{getHotStoryVoiceDisplay(pick)}</Text>
           </View>
           <View style={[styles.storyMetaPill, { backgroundColor: palette.surfaceElevated, borderColor: palette.border }]}>
             <Text style={[styles.storyMetaText, { color: palette.textSecondary }]}>{formatGenerationModeLabel(pick.generationMode)}</Text>
@@ -817,6 +882,20 @@ const styles = StyleSheet.create({
   authCtaSecondaryButton: {
     flex: 1,
     marginTop: 0,
+  },
+  offlineModeCard: {
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  offlineModeTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  offlineModeBody: {
+    color: colors.light.textSecondary,
+  },
+  offlineModeButton: {
+    marginTop: spacing.xs,
   },
   searchContainer: {
     marginBottom: spacing.md,

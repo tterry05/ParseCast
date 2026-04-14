@@ -575,12 +575,7 @@ export default function AccountScreen() {
       <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: 0 }]}>
         <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
           <Text style={ui.headingTitle}>Account</Text>
-          <Text style={ui.headingSubtitle}>Sign in to manage subscriptions, sync your library, and update account preferences.</Text>
-        </View>
-
-        <View style={ui.card}>
-          <Text style={ui.sectionTitle}>Why create an account</Text>
-          <Text style={ui.bodyText}>{SIGNUP_BONUS_MESSAGE}</Text>
+          <Text style={ui.headingSubtitle}>Create an account to get {SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.</Text>
         </View>
 
         {readOnlyModeEnabled && (
@@ -750,14 +745,6 @@ function UserProfileSection({
             </Text>
           </View>
         ) : null}
-        <View style={styles.membershipMetricRow}>
-          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Subscription credits</Text>
-          <Text style={styles.membershipMetricValue}>{membershipBalances.subscriptionCredits}</Text>
-        </View>
-        <View style={styles.membershipMetricRow}>
-          <Text style={[ui.bodyText, styles.membershipMetricLabel]}>Trial generations left</Text>
-          <Text style={styles.membershipMetricValue}>{membershipBalances.trialGenerationsRemaining}</Text>
-        </View>
         <Pressable
           style={[ui.primaryButton, styles.membershipPrimaryAction, loading && { opacity: 0.7 }]}
           onPress={primaryActionHandler}

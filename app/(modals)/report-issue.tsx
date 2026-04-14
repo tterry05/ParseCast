@@ -12,6 +12,7 @@ import {
   View,
 } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import Constants from "expo-constants";
 
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { normalizeReportIssueSource, reportIssueService } from "@/src/services";
@@ -78,15 +79,26 @@ export default function ReportIssueModalScreen() {
     });
 
     try {
+      const appVersion = Constants.expoConfig?.version || "unknown";
+      const buildNumber = Constants.expoConfig?.plugins?.find(
+        (p: any) => typeof p === "object" && p?.[0] === "expo-build-properties"
+      )?.[1]?.["android"]?.["versionCode"] || "unknown";
+
+      const debugMetadata = {
+        route: "report-issue-modal",
+        platform: Platform.OS,
+        appVersion,
+        buildNumber,
+        timestamp: new Date().toISOString(),
+        timezone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+      };
+
       const issue = await reportIssueService.submitIssue({
         issueDetails,
         source,
         userId,
         isAnonymous,
-        metadata: {
-          route: "report-issue-modal",
-          platform: Platform.OS,
-        },
+        metadata: debugMetadata,
       });
       setIssueDetails("");
       setSuccessMessage("Thanks — your issue has been submitted.");

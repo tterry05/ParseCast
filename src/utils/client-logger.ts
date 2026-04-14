@@ -99,6 +99,11 @@ function logWithLevel(level: ClientLogLevel, payload: ClientLogPayload): void {
   console.log(`[parsecast:${payload.context}]`, payload);
 }
 
+// Severity conventions:
+// - debug: expected skips/retries and noisy control-flow diagnostics (dev-only)
+// - info: successful lifecycle transitions and user-visible state changes
+// - warn: recoverable degradations that still need operator attention
+// - error: failed actions where the user flow could not complete
 export class ClientLogger {
   constructor(private readonly context: string) {}
 

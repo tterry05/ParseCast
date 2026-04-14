@@ -18,6 +18,7 @@ import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
 import { Banner } from "@/src/components/ui/Banner";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useOfflineState } from "@/src/hooks/useOfflineState";
 import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing } from "@/src/theme";
 import type { Entitlements } from "@/src/types/monetization";
@@ -114,6 +115,7 @@ export default function HomeScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
+  const isOffline = useOfflineState();
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
   const hasPremiumAccess =
     planTier === "pro" || entitlements.proAccess === "active";
@@ -173,7 +175,7 @@ export default function HomeScreen() {
       try {
         await refreshLibrary();
       } catch (error) {
-        logger.warn("generation.cache-reused.refresh-failed", {
+        logger.debug("generation.cache-reused.refresh-failed", {
           requestKey,
           errorMessage: error instanceof Error ? error.message : "Unknown refresh failure.",
         });
@@ -201,6 +203,15 @@ export default function HomeScreen() {
   }, [generate, refreshLibrary]);
 
   const handleGeneratePress = useCallback(async () => {
+    if (isOffline) {
+      dispatch({ type: "SET_ERROR_MESSAGE", payload: "You're offline. Connect to the internet to generate new episodes." });
+      Alert.alert(
+        "You're offline",
+        "Connect to the internet to queue new episodes. You can still play downloaded episodes from Library."
+      );
+      return;
+    }
+
     const cleanUrl = state.redditUrl.trim();
     if (cleanUrl.length === 0) {
       dispatch({ type: "SET_ERROR_MESSAGE", payload: "Please enter a valid Reddit URL." });
@@ -221,7 +232,7 @@ export default function HomeScreen() {
         : {}),
     };
     await submitGenerationRequest(requestPayload, false);
-  }, [state.redditUrl, state.generationMode, state.podcastHostVoiceId, state.podcastGuestVoiceId, voicePreference, submitGenerationRequest]);
+  }, [isOffline, state.redditUrl, state.generationMode, state.podcastHostVoiceId, state.podcastGuestVoiceId, voicePreference, submitGenerationRequest]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
@@ -303,16 +314,12 @@ function GenerationForm({
       <Text style={[ui.sectionTitle, styles.redditSectionTitle]}>Reddit Link</Text>
       {showGenerationBalance ? (
         <View style={styles.inlineBalanceContainer} testID="create-inline-generation-balance">
-          <Text style={[styles.inlineBalanceLabel, { color: palette.textMuted }]}>Generation balance</Text>
           <Text style={[styles.inlineBalanceTotal, { color: palette.textPrimary }]}>
             {generationBalance.total} {generationLabel} remaining
           </Text>
-          <Text style={[ui.bodyText, styles.inlineBalanceBreakdown]}>
-            Trial {generationBalance.trialRemaining} • Subscription credits {generationBalance.subscriptionCredits}
-          </Text>
           {isAnonymous ? (
             <Text style={[ui.bodyText, styles.inlineBalanceHint, { color: palette.textMuted }]}>
-              Sign in to keep your balance synced.
+              Create an account to unlock more generations.
             </Text>
           ) : null}
         </View>

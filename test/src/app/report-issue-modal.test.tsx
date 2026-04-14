@@ -38,7 +38,7 @@ jest.mock("@/src/store", () => ({
 
 jest.mock("@/src/services", () => ({
   normalizeReportIssueSource: (value: string | undefined) =>
-    value === "settings" || value === "generation_error" ? value : "unknown",
+    value === "settings" || value === "generation_error" || value === "nav" ? value : "unknown",
   reportIssueService: {
     submitIssue: jest.fn(),
   },
