@@ -25,7 +25,7 @@ import {
   mapProblem,
 } from "@/src/services/edge-function.service";
 import { showPlaybackVideoAd } from "@/src/services/monetization/ads.service";
-import { resolveTrialWindow } from "@/src/services/monetization/trial";
+import { PRO_GENERATIONS_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
 
 function parseFiniteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
