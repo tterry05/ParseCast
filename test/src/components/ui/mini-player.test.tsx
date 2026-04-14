@@ -138,7 +138,7 @@ describe("MiniPlayer", () => {
   });
 
   it("toggles playback from the play icon without opening the full player", () => {
-    render(<MiniPlayer />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     const stopPropagation = jest.fn();
     fireEvent(screen.getByTestId("mini-player-play-toggle"), "press", {
@@ -151,33 +151,37 @@ describe("MiniPlayer", () => {
   });
 
   it("opens the full player when the mini-player title area is pressed", () => {
-    render(<MiniPlayer />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     fireEvent.press(screen.getByText("Example episode title"));
 
     expect(mockPush).toHaveBeenCalledWith("/player");
   });
 
-  it("renders in normal flow without a bottom offset", () => {
-    render(<MiniPlayer />);
+  it("positions the overlay using the provided bottom offset", () => {
+    render(<MiniPlayer bottomOffset={80} />);
 
     const row = screen.getByTestId("mini-player");
     const flattenedStyle = StyleSheet.flatten(row.props.style) as { bottom?: number; position?: string };
 
-    expect(flattenedStyle.bottom).toBeUndefined();
-    expect(flattenedStyle.position).toBeUndefined();
+    expect(flattenedStyle.bottom).toBe(80);
+    expect(flattenedStyle.zIndex).toBe(30);
+    // elevation may not be set on web; only check if it exists
+    if (flattenedStyle.elevation !== undefined) {
+      expect(flattenedStyle.elevation).toBe(30);
+    }
   });
 
   it("renders a pause icon when playback is active", () => {
     mockUsePlayer.mockReturnValue(createMockPlayerState({ isPlaying: true }));
 
-    render(<MiniPlayer />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByText("pause.fill")).toBeTruthy();
   });
 
   it("renders a play icon when playback is inactive", () => {
-    render(<MiniPlayer />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByText("play.fill")).toBeTruthy();
   });
@@ -186,7 +190,7 @@ describe("MiniPlayer", () => {
     mockUsePlayer.mockReturnValue(createMockPlayerState({ loading: true, isPlaying: false }));
     mockAudioState(mockEpisode, "loading");
 
-    render(<MiniPlayer />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByTestId("mini-player-play-loading")).toBeTruthy();
     expect(screen.queryByTestId("mini-player-play-icon")).toBeNull();
@@ -196,7 +200,7 @@ describe("MiniPlayer", () => {
     mockUsePlayer.mockReturnValue(createMockPlayerState({ isPlaying: false, loading: false }));
     mockAudioState(mockEpisode, "error");
 
-    render(<MiniPlayer />);
+    render(<MiniPlayer bottomOffset={0} />);
 
     expect(screen.getByLabelText("Retry playback")).toBeTruthy();
     expect(screen.getByText("play.fill")).toBeTruthy();

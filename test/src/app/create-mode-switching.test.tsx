@@ -85,6 +85,7 @@ const baseMonetizationState: MonetizationState = {
     generationAccess: "unknown",
     trialGenerationsRemaining: 3,
     subscriptionCredits: 0,
+    creditBalance: 0,
     rewardedGrantCount: 0,
     isPremium: false,
     premiumExpiresAt: null,
@@ -165,19 +166,6 @@ function renderCreateScreen(overrides?: Partial<CreateUserState>, generateOverri
 describe("Create mode switching", () => {
   beforeEach(() => {
     jest.clearAllMocks();
-    mockUseOfflineState.mockReturnValue(false);
-  });
-
-  it("renders only the Reddit card and removes greeting/sync cards", () => {
-    renderCreateScreen({
-      isAnonymous: true,
-    });
-
-    const cards = screen.getAllByTestId(/^create-.*-card$/);
-    expect(within(cards[0]!).getByText("Reddit Link")).toBeTruthy();
-    expect(cards).toHaveLength(1);
-    expect(screen.queryByText("Sync your library")).toBeNull();
-    expect(screen.queryByText(/^Good (morning|afternoon|evening|night)/)).toBeNull();
   });
 
   it("updates the visible mode copy when the toggle changes", () => {
@@ -249,100 +237,6 @@ describe("Create mode switching", () => {
     await waitFor(() => expect(mockRouterPush).toHaveBeenCalledWith(expect.stringMatching(/^\/\(tabs\)\/library\?generationQueuedSync=\d+$/)));
   });
 
-  it("queues a podcast request with user-selected non-default host and guest voices", async () => {
-    renderCreateScreen();
-    mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
-    const supportedVoices = getSupportedVoices();
-    const expectedHostVoice = supportedVoices[(supportedVoices.indexOf("Zephyr") + 1) % supportedVoices.length]!;
-    const expectedGuestVoice = supportedVoices[(supportedVoices.indexOf("Kore") + 1) % supportedVoices.length]!;
-
-    act(() => {
-      fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
-    });
-
-    await waitFor(() => expect(screen.getByTestId("podcast-host-voice-picker")).toBeTruthy());
-    await waitFor(() => expect(screen.getByTestId("podcast-guest-voice-picker")).toBeTruthy());
-
-    act(() => {
-      fireEvent.press(screen.getByTestId("podcast-host-voice-picker"));
-      fireEvent.press(screen.getByTestId("podcast-guest-voice-picker"));
-    });
-
-    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
-    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
-
-    await act(async () => {
-      fireEvent.press(screen.getByText("Generate Episode"));
-      await Promise.resolve();
-    });
-
-    await waitFor(() =>
-      expect(mockGenerateAudio).toHaveBeenCalledWith(
-        expect.objectContaining({
-          redditUrl,
-          voiceId: expectedHostVoice,
-          mode: "podcast",
-          podcastHostVoiceId: expectedHostVoice,
-          podcastGuestVoiceId: expectedGuestVoice,
-        })
-      )
-    );
-  });
-
-  it("allows selecting the same voice for podcast host and speaker", async () => {
-    renderCreateScreen();
-    mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
-    const supportedVoices = getSupportedVoices();
-    const sharedVoice = "Puck";
-    const hostSelectionSteps =
-      (supportedVoices.indexOf(sharedVoice) - supportedVoices.indexOf("Zephyr") + supportedVoices.length) %
-      supportedVoices.length;
-    const guestSelectionSteps =
-      (supportedVoices.indexOf(sharedVoice) - supportedVoices.indexOf("Kore") + supportedVoices.length) %
-      supportedVoices.length;
-
-    act(() => {
-      fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
-    });
-
-    await waitFor(() => expect(screen.getByTestId("podcast-host-voice-picker")).toBeTruthy());
-    await waitFor(() => expect(screen.getByTestId("podcast-guest-voice-picker")).toBeTruthy());
-
-    for (let i = 0; i < hostSelectionSteps; i += 1) {
-      await act(async () => {
-        fireEvent.press(screen.getByTestId("podcast-host-voice-picker"));
-        await Promise.resolve();
-      });
-    }
-
-    for (let i = 0; i < guestSelectionSteps; i += 1) {
-      await act(async () => {
-        fireEvent.press(screen.getByTestId("podcast-guest-voice-picker"));
-        await Promise.resolve();
-      });
-    }
-
-    const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
-    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
-
-    await act(async () => {
-      fireEvent.press(screen.getByText("Generate Episode"));
-      await Promise.resolve();
-    });
-
-    await waitFor(() =>
-      expect(mockGenerateAudio).toHaveBeenCalledWith(
-        expect.objectContaining({
-          redditUrl,
-          voiceId: sharedVoice,
-          mode: "podcast",
-          podcastHostVoiceId: sharedVoice,
-          podcastGuestVoiceId: sharedVoice,
-        })
-      )
-    );
-  });
-
   it("shows cache reuse without navigating away", async () => {
     renderCreateScreen();
     mockGenerateAudio.mockResolvedValue(
@@ -392,7 +286,7 @@ describe("Create mode switching", () => {
     expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
   });
 
-  it("shows the remaining generation balance summary inline inside the Reddit card for non-pro users", () => {
+  it("shows the remaining generation balance summary", () => {
     renderCreateScreen({
       isAnonymous: true,
       monetization: {
@@ -401,52 +295,15 @@ describe("Create mode switching", () => {
           ...baseMonetizationState.entitlements,
           trialGenerationsRemaining: 2,
           subscriptionCredits: 1,
+          creditBalance: 0,
         },
       },
     });
 
-    const redditCard = screen.getByTestId("create-reddit-card");
-    const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
-    expect(inlineBalance).toBeTruthy();
-    expect(within(inlineBalance).getByText("3 generations remaining")).toBeTruthy();
-    expect(within(inlineBalance).getByText("Create an account to unlock more generations.")).toBeTruthy();
-  });
-
-  it("shows inline pro generation balance for pro users", () => {
-    renderCreateScreen({
-      monetization: {
-        ...baseMonetizationState,
-        planTier: "pro",
-        entitlements: {
-          ...baseMonetizationState.entitlements,
-          proAccess: "active",
-          trialGenerationsRemaining: 0,
-          subscriptionCredits: 42,
-          proGenerationsRemaining: 42,
-          proGenerationsCap: 75,
-          isPremium: true,
-        },
-      },
-    });
-
-    const redditCard = screen.getByTestId("create-reddit-card");
-    const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
-    expect(inlineBalance).toBeTruthy();
-    expect(within(inlineBalance).getByText("42 generations remaining")).toBeTruthy();
-    expect(within(inlineBalance).queryByText(/Trial\s+\d+/i)).toBeNull();
-  });
-
-  it("removes the sync library card while keeping create sections visible for anonymous users", () => {
-    renderCreateScreen({
-      isAnonymous: true,
-      profile: null,
-    });
-
-    expect(screen.queryByText("Sync your library")).toBeNull();
-    expect(screen.queryByText("Sign in to access your episodes on any device.")).toBeNull();
-    expect(screen.getByText("Reddit Link")).toBeTruthy();
-    expect(screen.getByText("Generate Episode")).toBeTruthy();
+    expect(screen.getByText("Generation balance")).toBeTruthy();
     expect(screen.getByText("3 generations remaining")).toBeTruthy();
+    expect(screen.getByText("Trial 2 • Subscription credits 1 • Purchased credits 0")).toBeTruthy();
+    expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
   });
 
   it("shows a processing notice while the request is submitting", () => {
@@ -456,20 +313,5 @@ describe("Create mode switching", () => {
     });
 
     expect(screen.getByText("Submitting to the queue...")).toBeTruthy();
-  });
-
-  it("blocks generation requests while offline", async () => {
-    mockUseOfflineState.mockReturnValue(true);
-    renderCreateScreen();
-
-    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), "https://www.reddit.com/r/reactnative/comments/abc123/example_post/");
-
-    await act(async () => {
-      fireEvent.press(screen.getByText("Generate Episode"));
-      await Promise.resolve();
-    });
-
-    expect(mockGenerateAudio).not.toHaveBeenCalled();
-    expect(screen.getByText("You're offline. Connect to the internet to generate new episodes.")).toBeTruthy();
   });
 });

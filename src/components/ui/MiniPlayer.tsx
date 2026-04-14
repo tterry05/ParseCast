@@ -10,9 +10,16 @@ import { SafeSymbolIcon } from "@/src/components/ui/SafeSymbolIcon";
 import { colors } from "@/src/theme/colors";
 import { spacing } from "@/src/theme/spacing";
 
+type MiniPlayerPlacement = "overlay" | "accessory";
+
+interface MiniPlayerProps {
+  bottomOffset?: number;
+  placement?: MiniPlayerPlacement;
+}
+
 const MINI_PLAYER_PLAY_ICON_SIZE = 20;
 
-function MiniPlayerComponent() {
+export function MiniPlayer({ bottomOffset, placement = "overlay" }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
   const palette = colors[theme];
@@ -22,6 +29,9 @@ function MiniPlayerComponent() {
   const playbackStatus = useAudioStore((state) => state.status);
   const { isPlaying, loading, togglePlayback } = usePlayer();
   const [iconUrl, setIconUrl] = useState<string | null>(null);
+  const isOverlayPlacement = placement === "overlay";
+  const normalizedBottomOffset =
+    typeof bottomOffset === "number" && Number.isFinite(bottomOffset) ? Math.max(0, bottomOffset) : 0;
 
   useEffect(() => {
     let isMounted = true;
@@ -42,6 +52,8 @@ function MiniPlayerComponent() {
           console.debug("[MiniPlayer] Updated artwork", {
             subreddit: currentEpisode.subreddit,
             hasCustomArtwork: Boolean(url),
+            placement,
+            bottomOffset: isOverlayPlacement ? normalizedBottomOffset : undefined,
           });
         }
       }
@@ -52,7 +64,7 @@ function MiniPlayerComponent() {
     return () => {
       isMounted = false;
     };
-  }, [currentEpisode]);
+  }, [currentEpisode, isOverlayPlacement, normalizedBottomOffset, placement]);
 
   if (!currentEpisode || keyboardVisible) {
     return null;
@@ -74,9 +86,11 @@ function MiniPlayerComponent() {
       testID="mini-player"
       style={[
         styles.container,
+        isOverlayPlacement ? styles.overlay : styles.accessory,
         {
           backgroundColor: palette.surfaceElevated,
           borderTopColor: palette.border,
+          ...(isOverlayPlacement ? { bottom: normalizedBottomOffset } : null),
         },
       ]}
       onPress={() => router.push("/player")}
@@ -128,8 +142,17 @@ function MiniPlayerComponent() {
 const styles = StyleSheet.create({
   container: {
     borderTopWidth: 1,
+    left: 0,
+    right: 0,
     width: "100%",
+    zIndex: 30,
     boxShadow: "0px -2px 10px rgba(0,0,0,0.15)",
+  },
+  overlay: {
+    position: "absolute",
+  },
+  accessory: {
+    position: "relative",
   },
   progressTrack: {
     backgroundColor: "rgba(255,255,255,0.08)",

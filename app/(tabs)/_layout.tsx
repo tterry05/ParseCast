@@ -1,8 +1,6 @@
-import { Ionicons } from "@expo/vector-icons";
-import { BottomTabBar, type BottomTabBarProps } from "@react-navigation/bottom-tabs";
-import { router, Tabs } from "expo-router";
-import { useCallback, useMemo } from "react";
-import { Pressable, View } from "react-native";
+import { Platform, StyleSheet, View } from "react-native";
+import { NativeTabs } from "expo-router/unstable-native-tabs";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { isAccountTabAvailable } from "@/src/features/auth";
@@ -18,93 +16,66 @@ export default function TabLayout() {
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
-
-  const handleReportIssue = useCallback(() => {
-    logger.info("nav.report-issue.tap", {
-      source: "nav_bar",
-    });
-    router.push("/(modals)/report-issue?source=nav" as never);
-  }, []);
-
-  const tabBar = useMemo(
-    () =>
-      function TabBarWithMiniPlayer(props: BottomTabBarProps) {
-        return (
-          <View>
-            <MiniPlayer />
-            <BottomTabBar {...props} />
-          </View>
-        );
-      },
-    []
-  );
-
+  const supportsBottomAccessory = Platform.OS === "ios" && Number(Platform.Version) >= 26;
+  const normalizedBottomInset = Number.isFinite(insets.bottom) ? Math.max(0, insets.bottom) : 0;
+  const legacyTabBarHeight = Platform.OS === "ios" ? 49 : 56;
+  const miniPlayerOffset = normalizedBottomInset + legacyTabBarHeight;
   return (
-    <Tabs
-      tabBar={tabBar}
-      screenOptions={{
-        headerShown: false,
-        tabBarHideOnKeyboard: true,
-        tabBarActiveTintColor: palette.accent,
-        tabBarInactiveTintColor: palette.textMuted,
-        tabBarStyle: {
-          backgroundColor: palette.tabBarBackground,
-          borderTopColor: palette.tabBarBorder,
-        },
-        tabBarLabelStyle: {
-          fontWeight: "700",
-        },
-      }}
-    >
-      <Tabs.Screen
-        name="index"
-        options={{
-          tabBarLabel: "Home",
-          tabBarIcon: ({ color, size }) => <Ionicons name="home" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="create"
-        options={{
-          tabBarLabel: "Create",
-          tabBarIcon: ({ color, size }) => <Ionicons name="add-circle" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="library"
-        options={{
-          tabBarLabel: "Library",
-          tabBarIcon: ({ color, size }) => <Ionicons name="library" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="settings"
-        options={{
-          tabBarLabel: "Settings",
-          tabBarIcon: ({ color, size }) => <Ionicons name="settings" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="account"
-        options={{
-          href: accountRouteAvailable ? "/(tabs)/account" : null,
-          tabBarLabel: "Account",
-          tabBarIcon: ({ color, size }) => <Ionicons name="person-circle" size={size} color={color} />,
-        }}
-      />
-      <Tabs.Screen
-        name="report"
-        options={{
-          tabBarLabel: "Report",
-          tabBarIcon: ({ color, size }) => <Ionicons name="alert-circle" size={size} color={color} />,
-        }}
-        listeners={() => ({
-          tabPress: (e) => {
-            e.preventDefault();
-            handleReportIssue();
-          },
-        })}
-      />
-    </Tabs>
+    <View style={styles.container}>
+      <View style={styles.content}>
+        <NativeTabs
+          backgroundColor={palette.tabBarBackground}
+          iconColor={{
+            default: palette.textMuted,
+            selected: palette.accent,
+          }}
+          labelStyle={{
+            default: {
+              color: palette.textMuted,
+              fontWeight: "600",
+            },
+            selected: {
+              color: palette.accent,
+              fontWeight: "800",
+            },
+          }}
+          disableTransparentOnScrollEdge
+          blurEffect={colorScheme === "dark" ? "systemChromeMaterialDark" : "systemChromeMaterialLight"}
+          tintColor={palette.tabBarBorder}
+          hidden={keyboardVisible}
+        >
+          {supportsBottomAccessory ? (
+            <NativeTabs.BottomAccessory>
+              <MiniPlayer placement="accessory" />
+            </NativeTabs.BottomAccessory>
+          ) : null}
+          <NativeTabs.Trigger name="index">
+            <NativeTabs.Trigger.Icon sf="house.fill" md="home" />
+            <NativeTabs.Trigger.Label>Home</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+
+          <NativeTabs.Trigger name="create">
+            <NativeTabs.Trigger.Icon sf="plus.circle.fill" md="add_circle" />
+            <NativeTabs.Trigger.Label>Create</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+
+          <NativeTabs.Trigger name="library" role="bookmarks">
+            <NativeTabs.Trigger.Icon sf="bookmark.fill" md="library_music" />
+            <NativeTabs.Trigger.Label>Library</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+
+          <NativeTabs.Trigger name="settings">
+            <NativeTabs.Trigger.Icon sf="gear" md="settings" />
+            <NativeTabs.Trigger.Label>Settings</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+
+          <NativeTabs.Trigger name="account" hidden={!accountRouteAvailable}>
+            <NativeTabs.Trigger.Icon sf="person.crop.circle.fill" md="account_circle" />
+            <NativeTabs.Trigger.Label>Account</NativeTabs.Trigger.Label>
+          </NativeTabs.Trigger>
+        </NativeTabs>
+      </View>
+      {supportsBottomAccessory ? null : <MiniPlayer bottomOffset={miniPlayerOffset} />}
+    </View>
   );
 }

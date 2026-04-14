@@ -151,13 +151,13 @@ describe("Account deletion public link", () => {
   it("shows delete account or data link for signed-in users", () => {
     render(<AccountScreen />);
 
-    expect(screen.getByText(DELETE_ACCOUNT_ACTION_LABEL)).toBeTruthy();
+    expect(screen.getByText(`Delete account or data at ${ACCOUNT_DELETE_URL.replace("https://", "")}`)).toBeTruthy();
   });
 
   it("opens the public delete page when the link is pressed", async () => {
     render(<AccountScreen />);
 
-    fireEvent.press(screen.getByText(DELETE_ACCOUNT_ACTION_LABEL));
+    fireEvent.press(screen.getByText(`Delete account or data at ${ACCOUNT_DELETE_URL.replace("https://", "")}`));
 
     await waitFor(() => {
       expect(Linking.openURL).toHaveBeenCalledWith(ACCOUNT_DELETE_URL);

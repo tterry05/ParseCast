@@ -75,32 +75,27 @@ function toNonNegativeInt(value: unknown): number {
   return Math.max(Math.floor(value), 0);
 }
 
-function resolveGenerationBalance(entitlements: Entitlements, hasPremiumAccess: boolean) {
+function toNonNegativeInt(value: unknown): number {
+  if (typeof value !== "number" || !Number.isFinite(value)) {
+    return 0;
+  }
+  return Math.max(Math.floor(value), 0);
+}
+
+function resolveGenerationBalance(entitlements: Entitlements) {
   const trialRemaining = toNonNegativeInt(entitlements.trialGenerationsRemaining);
-  const proGenerationsRemaining = toNonNegativeInt(entitlements.proGenerationsRemaining ?? entitlements.subscriptionCredits);
-  const proGenerationsCap = Math.max(
-    toNonNegativeInt(entitlements.proGenerationsCap ?? PRO_GENERATIONS_CAP),
-    PRO_GENERATIONS_CAP
-  );
-  const breakdown = hasPremiumAccess
-    ? `Pro generations ${proGenerationsRemaining}/${proGenerationsCap}`
-    : `Trial ${trialRemaining} • Subscription credits ${proGenerationsRemaining}`;
+  const subscriptionCredits = toNonNegativeInt(entitlements.subscriptionCredits);
+  const creditBalance = toNonNegativeInt(entitlements.creditBalance);
 
   return {
-    total: trialRemaining + proGenerationsRemaining,
+    total: trialRemaining + subscriptionCredits + creditBalance,
     trialRemaining,
-    proGenerationsRemaining,
-    proGenerationsCap,
-    breakdown,
+    subscriptionCredits,
+    creditBalance,
   };
 }
 
-function describeGenerationMode(
-  mode: GenerationMode,
-  narrationVoiceId: VoiceId,
-  hostVoiceId: VoiceId,
-  guestVoiceId: VoiceId
-): { label: string; body: string } {
+function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, guestVoiceId: VoiceId): { label: string; body: string } {
   if (mode === "podcast") {
     return {
       label: "Podcast ready",
@@ -123,15 +118,11 @@ export default function HomeScreen() {
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
-  const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
-  const isOffline = useOfflineState();
-  const hasPremiumAccess =
-    planTier === "pro" || entitlements.proAccess === "active";
-  const generationBalance = useMemo(
-    () => resolveGenerationBalance(entitlements, hasPremiumAccess),
-    [entitlements, hasPremiumAccess]
-  );
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
+  const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
@@ -151,6 +142,15 @@ export default function HomeScreen() {
       void refreshLibrary();
     }, [refreshLibrary])
   );
+
+  useEffect(() => {
+    if (isGenerating) {
+      setProcessingNotice(statusMessage || "Submitting to the queue...");
+      return;
+    }
+
+    setProcessingNotice(null);
+  }, [isGenerating, statusMessage]);
 
   useEffect(() => {
     if (isGenerating) {
@@ -254,6 +254,20 @@ export default function HomeScreen() {
         contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}
         contentInsetAdjustmentBehavior="automatic"
       >
+        <GreetingHeader profile={profile} ui={ui} />
+
+        <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
+
+        {isAnonymous && !readOnlyModeEnabled && (
+          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
+        )}
+
+        {processingNotice ? (
+          <View style={styles.processingNotice}>
+            <Banner message={processingNotice} type="info" />
+          </View>
+        ) : null}
+
         <GenerationForm
           redditUrl={state.redditUrl}
           setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
@@ -300,29 +314,48 @@ export default function HomeScreen() {
   );
 }
 
-function GenerationForm({
-  redditUrl,
-  setRedditUrl,
-  isGenerating,
-  onGenerate,
-  showGenerationBalance,
-  generationBalance,
-  hasPremiumAccess,
-  isAnonymous,
-  errorMessage,
-  generationMode,
-  setGenerationMode,
-  voicePreference,
-  podcastHostVoiceId,
-  setHostVoice,
-  podcastGuestVoiceId,
-  setGuestVoice,
-  palette,
-  ui,
-}: any) {
-  const modePreview = describeGenerationMode(generationMode, voicePreference, podcastHostVoiceId, podcastGuestVoiceId);
-  const supportedVoices = getSupportedVoices();
-  const generationLabel = generationBalance.total === 1 ? "generation" : "generations";
+function GreetingHeader({ profile, ui }: any) {
+  const greeting = useMemo(() => resolveGreetingByLocalHour(), []);
+  return (
+    <View style={ui.heroCard}>
+      <Text style={ui.heroTitle}>{greeting}{profile?.email ? `, ${profile.email.split("@")[0]}` : ""}</Text>
+      <Text style={ui.heroSubtitle}>Paste a Reddit link to generate a new audio episode.</Text>
+    </View>
+  );
+}
+
+function AuthCtaCard({ accountRoute, ui }: any) {
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Sync your library</Text>
+      <Text style={ui.bodyText}>Sign in to access your episodes on any device.</Text>
+      <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
+        <Text style={ui.primaryButtonText}>Sign In</Text>
+      </Pressable>
+    </View>
+  );
+}
+
+function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
+  const generationLabel = balance.total === 1 ? "generation" : "generations";
+  return (
+    <View style={ui.card}>
+      <Text style={ui.sectionTitle}>Generation balance</Text>
+      <Text style={[styles.balanceTotal, { color: palette.textPrimary }]}>
+        {balance.total} {generationLabel} remaining
+      </Text>
+      <Text style={[ui.bodyText, styles.balanceBreakdown]}>
+        Trial {balance.trialRemaining} • Subscription credits {balance.subscriptionCredits} • Purchased credits {balance.creditBalance}
+      </Text>
+      {isAnonymous ? (
+        <Text style={[ui.bodyText, styles.balanceHint, { color: palette.textMuted }]}>Sign in to keep your balance synced.</Text>
+      ) : null}
+    </View>
+  );
+}
+
+function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
+  const modePreview = describeGenerationMode(generationMode, podcastHostVoiceId, podcastGuestVoiceId);
 
   return (
     <View style={ui.card} testID="create-reddit-card">
@@ -506,27 +539,15 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: spacing.xs,
   },
-  redditSectionTitle: {
-    marginTop: 0,
-  },
-  inlineBalanceContainer: {
-    marginBottom: spacing.md,
-  },
-  inlineBalanceLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    letterSpacing: 0.3,
-    textTransform: "uppercase",
-  },
-  inlineBalanceTotal: {
+  balanceTotal: {
     fontSize: 22,
     fontWeight: "700",
     marginTop: spacing.xs,
   },
-  inlineBalanceBreakdown: {
+  balanceBreakdown: {
     marginTop: spacing.xs,
   },
-  inlineBalanceHint: {
+  balanceHint: {
     marginTop: spacing.xs,
   },
   modeRow: {
@@ -576,67 +597,5 @@ const styles = StyleSheet.create({
   },
   processingNotice: {
     marginTop: spacing.md,
-  },
-  podcastSpeakerRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    borderWidth: 1,
-    borderRadius: 8,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.md,
-    marginTop: spacing.sm,
-    borderColor: colors.dark.border,
-  },
-  podcastSpeakerLabel: {
-    flex: 1,
-  },
-  podcastSpeakerTitle: {
-    fontSize: 12,
-    fontWeight: "600",
-    textTransform: "uppercase",
-    letterSpacing: 0.3,
-  },
-  podcastSpeakerName: {
-    fontSize: 16,
-    fontWeight: "700",
-    marginTop: spacing.xs,
-  },
-  podcastVoicePickerButton: {
-    borderWidth: 1,
-    borderRadius: 6,
-    paddingHorizontal: spacing.sm,
-    paddingVertical: spacing.xs,
-    marginLeft: spacing.md,
-  },
-  podcastVoicePickerText: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  helperButton: {
-    marginTop: spacing.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  helperButtonText: {
-    fontSize: 14,
-    fontWeight: "500",
-  },
-  helperButton: {
-    marginTop: spacing.md,
-    paddingVertical: spacing.sm,
-    paddingHorizontal: spacing.md,
-    borderWidth: 1,
-    borderRadius: 8,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  helperButtonText: {
-    fontSize: 14,
-    fontWeight: "500",
   },
 });

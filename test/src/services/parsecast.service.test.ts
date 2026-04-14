@@ -305,7 +305,7 @@ describe("mapProfileRow", () => {
       trial_generations_remaining: null,
     } as unknown as ProfileRow;
 
-    expect(mapProfileRow(row).trialGenerationsRemaining).toBe(INSTALL_BONUS_GENERATIONS);
+    expect(mapProfileRow(row).trialGenerationsRemaining).toBe(3);
   });
 });
 
@@ -1259,8 +1259,8 @@ describe("ProfileService bootstrap logging", () => {
     expect(bootstrap.profile).toMatchObject({
       id: "anon-user",
       planTier: "free",
-      trialGenerationsRemaining: INSTALL_BONUS_GENERATIONS,
-
+      trialGenerationsRemaining: 3,
+      creditBalance: 0,
       isPremium: false,
       premiumExpiresAt: null,
       rewardedGrantCount: 0,

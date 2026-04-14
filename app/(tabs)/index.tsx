@@ -46,8 +46,6 @@ type HotStoriesState = {
   isApplyingSearch: boolean;
   filtersExpanded: boolean;
   hasSearched: boolean;
-  openModalFor: null | "subreddit" | "voiceId";
-  filterSearchDraft: string;
 };
 
 type HotStoriesAction =
@@ -100,7 +98,6 @@ function hotStoriesReducer(state: HotStoriesState, action: HotStoriesAction): Ho
         filtersExpanded: false,
         hasSearched: false,
         isApplyingSearch: false,
-        openModalFor: null,
       };
     case "START_SEARCH":
       return { ...state, isApplyingSearch: true, filtersExpanded: false, hasSearched: true };
@@ -227,11 +224,9 @@ export default function HotStoriesScreen() {
     isApplyingSearch: false,
     filtersExpanded: hasInitialSearch,
     hasSearched: hasInitialSearch,
-    openModalFor: null,
-    filterSearchDraft: "",
   });
 
-  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched, openModalFor, filterSearchDraft } = state;
+  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched } = state;
 
   useEffect(() => {
     if (searchParams.query !== undefined || searchParams.subreddit !== undefined || searchParams.sort !== undefined) {
@@ -292,14 +287,6 @@ export default function HotStoriesScreen() {
       return;
     }
 
-    if (isOffline) {
-      Alert.alert(
-        "You're offline",
-        "Feed refresh and search need internet access. Open Library to play downloaded episodes."
-      );
-      return;
-    }
-
     const query = searchQueryDraft.trim();
     dispatch({ type: "START_SEARCH" });
 
@@ -316,7 +303,7 @@ export default function HotStoriesScreen() {
     } finally {
       dispatch({ type: "FINISH_SEARCH" });
     }
-  }, [filters.age, filters.sort, isApplyingSearch, isOffline, refetch, searchQueryDraft]);
+  }, [filters.age, filters.sort, isApplyingSearch, refetch, searchQueryDraft]);
 
   const handleAccountPress = useCallback(() => {
     router.push(accountRoute);
@@ -738,39 +725,6 @@ function SearchAndFilterSection({
           <Text style={ui.secondaryButtonText}>Reset search</Text>
         </Pressable>
       ) : null}
-
-      {/* Compact Active Filters Display */}
-      {activeFilterCount > 0 ? (
-        <View style={styles.activeFiltersRow}>
-          {filters.subreddit !== "all" && (
-            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
-              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{filters.subreddit}</Text>
-            </View>
-          )}
-          {filters.voiceId !== "all" && (
-            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
-              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{filters.voiceId}</Text>
-            </View>
-          )}
-          {filters.generationMode !== "all" && (
-            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
-              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{formatGenerationModeLabel(filters.generationMode)}</Text>
-            </View>
-          )}
-          {filters.age !== "all" && (
-            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
-              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{hotStoriesAgeOptions.find((o) => o.value === filters.age)?.label}</Text>
-            </View>
-          )}
-          {filters.sort !== "popular" && (
-            <View style={[styles.activeFilterBadge, { backgroundColor: palette.accentMuted }]}>
-              <Text style={[styles.activeFilterText, { color: palette.accent }]}>{hotStoriesSortOptions.find((o) => o.value === filters.sort)?.label}</Text>
-            </View>
-          )}
-        </View>
-      ) : null}
-
-      {/* Filter Toggle Button */}
       <Pressable onPress={onToggleFilters}>
         <Text style={[styles.filterToggle, { color: palette.accent }]}>
           {filtersExpanded ? "Hide Filters" : `Show Filters${activeFilterCount > 0 ? ` (${activeFilterCount})` : ""}`}

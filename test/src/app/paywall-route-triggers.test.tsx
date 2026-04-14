@@ -185,6 +185,7 @@ const baseMonetizationState: MonetizationState = {
     generationAccess: "unknown",
     trialGenerationsRemaining: 3,
     subscriptionCredits: 0,
+    creditBalance: 0,
     rewardedGrantCount: 0,
     isPremium: false,
     premiumExpiresAt: null,

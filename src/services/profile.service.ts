@@ -5,6 +5,8 @@ import { invokeEdgeFunction, mapFunctionError } from "@/src/services/edge-functi
 import { INSTALL_BONUS_GENERATIONS, PRO_GENERATIONS_CAP } from "@/src/services/monetization/trial";
 import { supabase } from "@/src/services/supabase";
 
+const DEFAULT_TRIAL_GENERATIONS = 3;
+
 function getErrorMessage(error: unknown, fallback: string): string {
   if (error instanceof Error) {
     const message = error.message.trim();
@@ -40,7 +42,9 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
   const adRewardChars = row.ad_reward_chars ?? 0;
   const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
   const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
-  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? INSTALL_BONUS_GENERATIONS, 0);
+  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? DEFAULT_TRIAL_GENERATIONS, 0);
+  const subscriptionCredits = Math.max(row.subscription_credits ?? 0, 0);
+  const creditBalance = Math.max(row.credit_balance ?? 0, 0);
   const isPremium = Boolean(row.is_premium);
   const premiumExpiresAt = row.premium_expires_at ?? null;
   const premiumExpiresAtMs = Date.parse(premiumExpiresAt ?? "");
@@ -1027,7 +1031,7 @@ export class ProfileService implements IProfileService {
       lastResetAt: null,
       createdAt: null,
       updatedAt: null,
-      trialGenerationsRemaining: INSTALL_BONUS_GENERATIONS,
+      trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
       subscriptionCredits: 0,
       isPremium: false,
       premiumExpiresAt: null,
@@ -1052,7 +1056,7 @@ export class ProfileService implements IProfileService {
     const { error: quotaUpsertError } = await supabase.from("user_quotas").upsert(
       {
         user_id: userId,
-        trial_generations_remaining: 0,
+        trial_generations_remaining: DEFAULT_TRIAL_GENERATIONS,
       },
       {
         onConflict: "user_id",

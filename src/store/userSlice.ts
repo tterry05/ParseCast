@@ -5,47 +5,14 @@ import { INSTALL_BONUS_GENERATIONS, PRO_GENERATIONS_CAP, resolveTrialWindow } fr
 import type { AppStore, UserSlice } from "@/src/store/store.types";
 import type { VoiceId } from "@/src/types";
 
-function toNonNegativeInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return 0;
-  }
-
-  return Math.max(Math.floor(value), 0);
-}
-
-function resolveProGenerationSnapshot(params: {
-  subscriptionCredits: number;
-  trialGenerationsRemaining: number;
-  isPremium: boolean;
-  premiumExpiresAt: string | null;
-}): { remaining: number; used: number; cap: number } {
-  const premiumExpiresAtMs = Date.parse(params.premiumExpiresAt ?? "");
-  const hasActivePremium =
-    params.isPremium && Number.isFinite(premiumExpiresAtMs) && premiumExpiresAtMs > Date.now();
-  const hasTrialCredits = toNonNegativeInt(params.trialGenerationsRemaining) > 0;
-
-  if (!hasActivePremium || hasTrialCredits) {
-    return {
-      remaining: 0,
-      used: 0,
-      cap: PRO_GENERATIONS_CAP,
-    };
-  }
-
-  const remaining = Math.min(toNonNegativeInt(params.subscriptionCredits), PRO_GENERATIONS_CAP);
-  return {
-    remaining,
-    used: Math.max(PRO_GENERATIONS_CAP - remaining, 0),
-    cap: PRO_GENERATIONS_CAP,
-  };
-}
+const DEFAULT_TRIAL_GENERATIONS = 3;
 
 const defaultMonetizationState = {
   planTier: "free" as const,
   entitlements: {
     proAccess: "unknown" as const,
     generationAccess: "unknown" as const,
-    trialGenerationsRemaining: INSTALL_BONUS_GENERATIONS,
+    trialGenerationsRemaining: DEFAULT_TRIAL_GENERATIONS,
     subscriptionCredits: 0,
     proGenerationsRemaining: 0,
     proGenerationsUsed: 0,

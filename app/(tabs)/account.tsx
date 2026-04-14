@@ -17,8 +17,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ACCOUNT_DELETE_URL } from "@/src/features/trust/constants";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ProfileService, resolvePremiumAccountSummary } from "@/src/services";
-import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
-import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
+import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { EntitlementStatus, Entitlements, PremiumAccountSummary, UserProfile } from "@/src/types";
@@ -533,12 +532,11 @@ export default function AccountScreen() {
     );
 
     return (
-      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: 0 }]}>
-        <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
-          <Text style={ui.headingTitle}>Account</Text>
-          <Text style={ui.headingSubtitle}>Manage subscriptions and data requests in one place.</Text>
+      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={ui.heroCard}>
+          <Text style={ui.heroTitle}>Account</Text>
+          <Text style={ui.heroSubtitle}>Manage subscriptions and data requests in one place.</Text>
         </View>
-
         <UserProfileSection
           profile={accountProfile}
           premiumSummary={premiumSummary}
@@ -558,7 +556,10 @@ export default function AccountScreen() {
         )}
         <View style={ui.card}>
           <Text style={ui.sectionTitle}>Account Actions</Text>
-          <Pressable style={ui.secondaryButton} onPress={handleSignOut} disabled={state.loading}>
+          <Pressable style={ui.secondaryButton} onPress={handleManageSubscription} disabled={state.loading}>
+            <Text style={ui.secondaryButtonText}>Manage Subscription</Text>
+          </Pressable>
+          <Pressable style={[ui.secondaryButton, styles.accountActionButton]} onPress={handleSignOut} disabled={state.loading}>
             <Text style={ui.secondaryButtonText}>Sign Out</Text>
           </Pressable>
           <Pressable
@@ -567,7 +568,9 @@ export default function AccountScreen() {
             onPress={handleOpenDeletePage}
             disabled={state.loading}
           >
-            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>Delete Account/Account Data</Text>
+            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>
+              Delete account or data at {deletePageLabel}
+            </Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -576,10 +579,10 @@ export default function AccountScreen() {
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
-      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: 0 }]}>
-        <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
-          <Text style={ui.headingTitle}>Account</Text>
-          <Text style={ui.headingSubtitle}>Create an account to get {SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.</Text>
+      <ScrollView style={ui.screen} contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm }]}>
+        <View style={ui.heroCard}>
+          <Text style={ui.heroTitle}>Account</Text>
+          <Text style={ui.heroSubtitle}>Sign in to manage subscriptions, sync your library, and update account preferences.</Text>
         </View>
 
         {readOnlyModeEnabled && (

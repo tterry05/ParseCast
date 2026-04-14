@@ -8,12 +8,17 @@ jest.mock("expo-router", () => {
   const React = require("react") as typeof import("react");
   const screenMock = jest.fn((_props: { name?: string; options?: { href?: string | null } }) => null);
 
-  const Tabs = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
-  const Screen = (props: { name?: string; options?: { href?: string | null } }) => {
-    screenMock(props);
-    return null;
-  };
-  (Tabs as { Screen?: typeof Screen }).Screen = Screen;
+  const NativeTabs = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
+  const Trigger = Object.assign(
+    (props: { name?: string; hidden?: boolean; children?: React.ReactNode }) => triggerMock(props),
+    {
+      Icon: () => null,
+      Label: ({ children }: { children?: React.ReactNode }) => <>{children}</>,
+    }
+  );
+  const BottomAccessory = ({ children }: { children?: React.ReactNode }) => <>{children}</>;
+  (NativeTabs as { Trigger?: typeof Trigger }).Trigger = Trigger;
+  (NativeTabs as { Trigger?: typeof Trigger; BottomAccessory?: typeof BottomAccessory }).BottomAccessory = BottomAccessory;
 
   return {
     Tabs,
