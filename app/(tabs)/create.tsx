@@ -30,6 +30,7 @@ import type {
 } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 import { getSupportedVoices } from "@/src/services";
+import { PRO_GENERATIONS_CAP } from "@/src/services/monetization/trial";
 
 const logger = createClientLogger("home-screen");
 
@@ -74,14 +75,23 @@ function toNonNegativeInt(value: unknown): number {
   return Math.max(Math.floor(value), 0);
 }
 
-function resolveGenerationBalance(entitlements: Entitlements) {
+function resolveGenerationBalance(entitlements: Entitlements, hasPremiumAccess: boolean) {
   const trialRemaining = toNonNegativeInt(entitlements.trialGenerationsRemaining);
-  const subscriptionCredits = toNonNegativeInt(entitlements.subscriptionCredits);
+  const proGenerationsRemaining = toNonNegativeInt(entitlements.proGenerationsRemaining ?? entitlements.subscriptionCredits);
+  const proGenerationsCap = Math.max(
+    toNonNegativeInt(entitlements.proGenerationsCap ?? PRO_GENERATIONS_CAP),
+    PRO_GENERATIONS_CAP
+  );
+  const breakdown = hasPremiumAccess
+    ? `Pro generations ${proGenerationsRemaining}/${proGenerationsCap}`
+    : `Trial ${trialRemaining} • Subscription credits ${proGenerationsRemaining}`;
 
   return {
-    total: trialRemaining + subscriptionCredits,
+    total: trialRemaining + proGenerationsRemaining,
     trialRemaining,
-    subscriptionCredits,
+    proGenerationsRemaining,
+    proGenerationsCap,
+    breakdown,
   };
 }
 
@@ -116,9 +126,12 @@ export default function HomeScreen() {
   const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
   const isOffline = useOfflineState();
-  const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
   const hasPremiumAccess =
     planTier === "pro" || entitlements.proAccess === "active";
+  const generationBalance = useMemo(
+    () => resolveGenerationBalance(entitlements, hasPremiumAccess),
+    [entitlements, hasPremiumAccess]
+  );
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
@@ -246,8 +259,9 @@ export default function HomeScreen() {
           setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
           isGenerating={isGenerating}
           onGenerate={handleGeneratePress}
-          showGenerationBalance={!hasPremiumAccess}
+          showGenerationBalance
           generationBalance={generationBalance}
+          hasPremiumAccess={hasPremiumAccess}
           isAnonymous={isAnonymous}
           errorMessage={state.errorMessage}
           generationMode={state.generationMode}
@@ -293,6 +307,7 @@ function GenerationForm({
   onGenerate,
   showGenerationBalance,
   generationBalance,
+  hasPremiumAccess,
   isAnonymous,
   errorMessage,
   generationMode,
@@ -335,6 +350,16 @@ function GenerationForm({
         editable={!isGenerating}
       />
       {errorMessage && <Text style={styles.errorText}>{errorMessage}</Text>}
+      <Pressable
+        onPress={() => router.push("/(modals)/reddit-link-help" as never)}
+        style={[styles.helperButton, { borderColor: palette.accent }]}
+        accessible={true}
+        accessibilityLabel="How do I get this link? Help and instructions"
+      >
+        <Text style={[styles.helperButtonText, { color: palette.accent }]}>
+          ? How do I get this link?
+        </Text>
+      </Pressable>
       
       <View style={{ marginTop: spacing.md }}>
         <Text style={ui.sectionTitle}>Mode</Text>
@@ -353,58 +378,52 @@ function GenerationForm({
 
       {generationMode === "podcast" && (
         <View style={{ marginTop: spacing.md }}>
-          <Text style={ui.sectionTitle}>Host Voice</Text>
-          <View style={styles.voiceGrid}>
-            {supportedVoices.map((voice) => (
-              <Pressable
-                key={`host-${voice}`}
-                style={[
-                  styles.voiceSelector,
-                  {
-                    backgroundColor: podcastHostVoiceId === voice ? palette.accent : palette.border,
-                    borderColor: palette.border,
-                  },
-                ]}
-                onPress={() => setHostVoice(voice)}
-                testID={`host-voice-${voice}`}
-              >
-                <Text
-                  style={[
-                    styles.voiceSelectorText,
-                    { color: podcastHostVoiceId === voice ? "#000" : palette.textPrimary },
-                  ]}
-                >
-                  {voice}
-                </Text>
-              </Pressable>
-            ))}
+          <Text style={ui.sectionTitle}>Podcast Voices</Text>
+          
+          {/* Host Voice Selector */}
+          <View style={styles.podcastSpeakerRow}>
+            <View style={styles.podcastSpeakerLabel}>
+              <Text style={[styles.podcastSpeakerTitle, { color: palette.textMuted }]}>Host</Text>
+              <Text style={[styles.podcastSpeakerName, { color: palette.textPrimary }]}>
+                {podcastHostVoiceId}
+              </Text>
+            </View>
+            <Pressable
+              style={[styles.podcastVoicePickerButton, { borderColor: palette.border }]}
+              onPress={() => {
+                const currentIndex = supportedVoices.indexOf(podcastHostVoiceId);
+                const nextIndex = (currentIndex + 1) % supportedVoices.length;
+                setHostVoice(supportedVoices[nextIndex]);
+              }}
+              accessibilityLabel="Change host voice"
+              accessibilityHint={`Currently set to ${podcastHostVoiceId}`}
+              testID="podcast-host-voice-picker"
+            >
+              <Text style={[styles.podcastVoicePickerText, { color: palette.accent }]}>Change</Text>
+            </Pressable>
           </View>
 
-          <Text style={[ui.sectionTitle, { marginTop: spacing.md }]}>Speaker Voice</Text>
-          <View style={styles.voiceGrid}>
-            {supportedVoices.map((voice) => (
-              <Pressable
-                key={`guest-${voice}`}
-                style={[
-                  styles.voiceSelector,
-                  {
-                    backgroundColor: podcastGuestVoiceId === voice ? palette.accent : palette.border,
-                    borderColor: palette.border,
-                  },
-                ]}
-                onPress={() => setGuestVoice(voice)}
-                testID={`guest-voice-${voice}`}
-              >
-                <Text
-                  style={[
-                    styles.voiceSelectorText,
-                    { color: podcastGuestVoiceId === voice ? "#000" : palette.textPrimary },
-                  ]}
-                >
-                  {voice}
-                </Text>
-              </Pressable>
-            ))}
+          {/* Guest/Speaker Voice Selector */}
+          <View style={styles.podcastSpeakerRow}>
+            <View style={styles.podcastSpeakerLabel}>
+              <Text style={[styles.podcastSpeakerTitle, { color: palette.textMuted }]}>Speaker</Text>
+              <Text style={[styles.podcastSpeakerName, { color: palette.textPrimary }]}>
+                {podcastGuestVoiceId}
+              </Text>
+            </View>
+            <Pressable
+              style={[styles.podcastVoicePickerButton, { borderColor: palette.border }]}
+              onPress={() => {
+                const currentIndex = supportedVoices.indexOf(podcastGuestVoiceId);
+                const nextIndex = (currentIndex + 1) % supportedVoices.length;
+                setGuestVoice(supportedVoices[nextIndex]);
+              }}
+              accessibilityLabel="Change speaker voice"
+              accessibilityHint={`Currently set to ${podcastGuestVoiceId}`}
+              testID="podcast-guest-voice-picker"
+            >
+              <Text style={[styles.podcastVoicePickerText, { color: palette.accent }]}>Change</Text>
+            </Pressable>
           </View>
         </View>
       )}
@@ -558,25 +577,53 @@ const styles = StyleSheet.create({
   processingNotice: {
     marginTop: spacing.md,
   },
-  voiceGrid: {
+  podcastSpeakerRow: {
     flexDirection: "row",
-    flexWrap: "wrap",
-    gap: spacing.xs,
-    marginTop: spacing.xs,
-  },
-  voiceSelector: {
-    flex: 1,
-    minWidth: "48%",
+    alignItems: "center",
+    justifyContent: "space-between",
     borderWidth: 1,
     borderRadius: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    marginTop: spacing.sm,
+    borderColor: colors.dark.border,
+  },
+  podcastSpeakerLabel: {
+    flex: 1,
+  },
+  podcastSpeakerTitle: {
+    fontSize: 12,
+    fontWeight: "600",
+    textTransform: "uppercase",
+    letterSpacing: 0.3,
+  },
+  podcastSpeakerName: {
+    fontSize: 16,
+    fontWeight: "700",
+    marginTop: spacing.xs,
+  },
+  podcastVoicePickerButton: {
+    borderWidth: 1,
+    borderRadius: 6,
     paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    marginLeft: spacing.md,
+  },
+  podcastVoicePickerText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  helperButton: {
+    marginTop: spacing.md,
     paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    borderWidth: 1,
+    borderRadius: 8,
     alignItems: "center",
     justifyContent: "center",
   },
-  voiceSelectorText: {
-    fontSize: 12,
-    fontWeight: "600",
-    textAlign: "center",
+  helperButtonText: {
+    fontSize: 14,
+    fontWeight: "500",
   },
 });

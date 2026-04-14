@@ -19,6 +19,9 @@ jest.mock("@/src/services", () => ({
 
 type AudioStatus = import("expo-audio").AudioStatus;
 type AudioPlayer = import("expo-audio").AudioPlayer;
+type ExpoFileSystemMockModule = typeof import("expo-file-system") & {
+  __seedFile(path: string, content: string): void;
+};
 
 const WATCHDOG_MS = 6000;
 const MAX_RELOAD_ATTEMPTS = 2;
@@ -229,6 +232,54 @@ describe("usePlayer loading reliability", () => {
     createAudioPlayerSpy?.mockRestore();
     createAudioPlayerSpy = null;
     jest.useRealTimers();
+  });
+
+  it("uses a local download URI when the local file exists", async () => {
+    const localUri = "file:///offline/episode-loading.mp3";
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const fileSystemMock = require("expo-file-system") as ExpoFileSystemMockModule;
+    fileSystemMock.__seedFile(localUri, "mock-audio");
+
+    const localEpisode: Episode = {
+      ...episodeFixture,
+      audioUrl: localUri,
+      remoteAudioUrl: episodeFixture.audioUrl,
+    };
+
+    useAppStore.getState().setQueue([localEpisode]);
+    useAppStore.getState().setCurrentEpisode(localEpisode);
+
+    const controlledPlayer = createControlledPlayer(createStatus());
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+
+    renderHook(() => usePlayer());
+
+    await waitFor(() => {
+      expect(createAudioPlayerSpy).toHaveBeenCalledWith({ uri: localUri }, { updateInterval: 250 });
+    });
+  });
+
+  it("falls back to remote audio when the local download URI is missing", async () => {
+    const localUri = "file:///offline/missing-episode.mp3";
+    const remoteUri = "https://cdn.example.com/audio/episode-loading-remote.mp3";
+
+    const localEpisode: Episode = {
+      ...episodeFixture,
+      audioUrl: localUri,
+      remoteAudioUrl: remoteUri,
+    };
+
+    useAppStore.getState().setQueue([localEpisode]);
+    useAppStore.getState().setCurrentEpisode(localEpisode);
+
+    const controlledPlayer = createControlledPlayer(createStatus());
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => controlledPlayer.player);
+
+    renderHook(() => usePlayer());
+
+    await waitFor(() => {
+      expect(createAudioPlayerSpy).toHaveBeenCalledWith({ uri: remoteUri }, { updateInterval: 250 });
+    });
   });
 
   it("auto-starts queued playback once loading transitions to ready", async () => {

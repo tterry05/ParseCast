@@ -391,7 +391,7 @@ describe("Create mode switching", () => {
     expect(within(inlineBalance).getByText("Create an account to unlock more generations.")).toBeTruthy();
   });
 
-  it("hides inline generation balance for pro users", () => {
+  it("shows inline pro generation balance for pro users", () => {
     renderCreateScreen({
       monetization: {
         ...baseMonetizationState,
@@ -399,14 +399,21 @@ describe("Create mode switching", () => {
         entitlements: {
           ...baseMonetizationState.entitlements,
           proAccess: "active",
+          trialGenerationsRemaining: 0,
+          subscriptionCredits: 42,
+          proGenerationsRemaining: 42,
+          proGenerationsCap: 75,
           isPremium: true,
         },
       },
     });
 
     const redditCard = screen.getByTestId("create-reddit-card");
-    expect(within(redditCard).queryByTestId("create-inline-generation-balance")).toBeNull();
-    expect(within(redditCard).queryByText("Generation balance")).toBeNull();
+    const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
+    expect(inlineBalance).toBeTruthy();
+    expect(within(inlineBalance).getByText("Generation balance")).toBeTruthy();
+    expect(within(inlineBalance).getByText("42 generations remaining")).toBeTruthy();
+    expect(within(inlineBalance).getByText("Pro generations 42/75")).toBeTruthy();
   });
 
   it("removes the sync library card while keeping create sections visible for anonymous users", () => {

@@ -23,6 +23,7 @@ interface ProfileEntitlementRow {
   subscription_credits: number;
   trial_generations_remaining: number;
   credit_balance: number;
+  pro_generations_used: number;
   is_premium: boolean;
   premium_expires_at: string | null;
 }
@@ -32,6 +33,7 @@ interface UserQuotaEntitlementRow {
   subscription_credits: number;
   trial_generations_remaining: number;
   credit_balance: number;
+  pro_generations_used: number;
 }
 
 interface ProfilePremiumRow {
@@ -43,6 +45,7 @@ interface ProfilePremiumRow {
 interface DeviceTrialRow {
   device_id: string;
   user_id: string | null;
+  signup_bonus_awarded_user_id: string | null;
 }
 
 interface RewardedGrantRow {
@@ -60,6 +63,9 @@ interface EntitlementAllowedResponse {
   required_credits: 1 | 2;
   subscription_credits: number;
   trial_remaining: number;
+  pro_generations_remaining: number;
+  pro_generations_used: number;
+  pro_generations_cap: number;
   credit_balance: number;
   is_premium: boolean;
   premium_expires_at: string | null;
@@ -71,6 +77,9 @@ interface EntitlementDeniedResponse {
   required_credits: 1 | 2;
   subscription_credits: number;
   trial_remaining: number;
+  pro_generations_remaining: number;
+  pro_generations_used: number;
+  pro_generations_cap: number;
   credit_balance: number;
   is_premium: boolean;
   premium_expires_at: string | null;
@@ -85,6 +94,9 @@ const IDEMPOTENCY_ALLOWED_PREFIX = "allowed:";
 const ENTITLEMENT_LEDGER_REDDIT_URL_HASH = "entitlement-check";
 const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
 const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
+const PRO_GENERATIONS_CAP = 75;
+const INSTALL_BONUS_GENERATIONS = 1;
+const SIGNUP_BONUS_GENERATIONS = 2;
 
 function parseRequiredCredits(value: unknown): 1 | 2 | null {
   if (value === 1 || value === 2) {
@@ -144,17 +156,55 @@ function isPremiumActive(profile: ProfileEntitlementRow, nowMs: number): boolean
   return expiresAtMs > nowMs;
 }
 
+function toNonNegativeWholeNumber(value: number): number {
+  if (!Number.isFinite(value)) {
+    return 0;
+  }
+
+  return Math.max(Math.floor(value), 0);
+}
+
+function resolveProGenerationSnapshot(
+  profile: ProfileEntitlementRow,
+  nowMs: number
+): { remaining: number; used: number; cap: number } {
+  const hasActivePremium = isPremiumActive(profile, nowMs);
+  const hasTrialCredits = toNonNegativeWholeNumber(profile.trial_generations_remaining) > 0;
+  if (!hasActivePremium || hasTrialCredits) {
+    return {
+      remaining: 0,
+      used: 0,
+      cap: PRO_GENERATIONS_CAP,
+    };
+  }
+
+  const remaining = Math.min(toNonNegativeWholeNumber(profile.subscription_credits), PRO_GENERATIONS_CAP);
+  const usedFromCounter = toNonNegativeWholeNumber(profile.pro_generations_used);
+  const used = Math.min(Math.max(usedFromCounter, PRO_GENERATIONS_CAP - remaining), PRO_GENERATIONS_CAP);
+
+  return {
+    remaining,
+    used,
+    cap: PRO_GENERATIONS_CAP,
+  };
+}
+
 function toAllowedResponse(
   profile: ProfileEntitlementRow,
   source: EntitlementSource,
-  requiredCredits: 1 | 2
+  requiredCredits: 1 | 2,
+  nowMs = Date.now()
 ): EntitlementAllowedResponse {
+  const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
   return {
     allowed: true,
     source,
     required_credits: requiredCredits,
-    subscription_credits: profile.subscription_credits,
+    subscription_credits: proGenerationSnapshot.remaining,
     trial_remaining: profile.trial_generations_remaining,
+    pro_generations_remaining: proGenerationSnapshot.remaining,
+    pro_generations_used: proGenerationSnapshot.used,
+    pro_generations_cap: proGenerationSnapshot.cap,
     credit_balance: profile.credit_balance,
     is_premium: profile.is_premium,
     premium_expires_at: profile.premium_expires_at,
@@ -164,14 +214,19 @@ function toAllowedResponse(
 function toDeniedResponse(
   profile: ProfileEntitlementRow,
   reason: EntitlementDenyReason,
-  requiredCredits: 1 | 2
+  requiredCredits: 1 | 2,
+  nowMs = Date.now()
 ): EntitlementDeniedResponse {
+  const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
   return {
     allowed: false,
     reason,
     required_credits: requiredCredits,
-    subscription_credits: profile.subscription_credits,
+    subscription_credits: proGenerationSnapshot.remaining,
     trial_remaining: profile.trial_generations_remaining,
+    pro_generations_remaining: proGenerationSnapshot.remaining,
+    pro_generations_used: proGenerationSnapshot.used,
+    pro_generations_cap: proGenerationSnapshot.cap,
     credit_balance: profile.credit_balance,
     is_premium: profile.is_premium,
     premium_expires_at: profile.premium_expires_at,
@@ -183,21 +238,251 @@ function resolveDenyReason(
   requiredCredits: 1 | 2,
   nowMs: number
 ): EntitlementDenyReason {
+  const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
   if (
     requiredCredits === 2 &&
     !isPremiumActive(profile, nowMs) &&
-    profile.subscription_credits < requiredCredits &&
+    proGenerationSnapshot.remaining < requiredCredits &&
     profile.trial_generations_remaining <= 0 &&
     profile.credit_balance < requiredCredits
   ) {
     return "not_premium";
   }
 
-  if (profile.subscription_credits <= 0 && profile.trial_generations_remaining <= 0 && profile.credit_balance <= 0) {
+  if (proGenerationSnapshot.remaining <= 0 && profile.trial_generations_remaining <= 0 && profile.credit_balance <= 0) {
     return "no_trial";
   }
 
   return "no_credits";
+}
+
+async function incrementTrialGenerations(
+  authContext: AuthContext,
+  incrementBy: number,
+  requestId: string,
+  request: Request
+): Promise<true | Response> {
+  if (incrementBy <= 0) {
+    return true;
+  }
+
+  const { data: quota, error: quotaError } = await authContext.serviceClient
+    .from("user_quotas")
+    .select("user_id, trial_generations_remaining")
+    .eq("user_id", authContext.userId)
+    .limit(1)
+    .maybeSingle<Pick<UserQuotaEntitlementRow, "user_id" | "trial_generations_remaining">>();
+
+  if (quotaError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-query-failed",
+        title: "User quota query failed",
+        status: 500,
+        detail: quotaError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!quota) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-not-found",
+        title: "User quota not found",
+        status: 404,
+        detail: "No user quota row exists for the authenticated user.",
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  const currentTrialRemaining = Math.max(Math.floor(quota.trial_generations_remaining), 0);
+  const nextTrialRemaining = currentTrialRemaining + incrementBy;
+  const { error: updateError } = await authContext.serviceClient
+    .from("user_quotas")
+    .update({
+      trial_generations_remaining: nextTrialRemaining,
+    })
+    .eq("user_id", authContext.userId)
+    .eq("trial_generations_remaining", quota.trial_generations_remaining);
+
+  if (updateError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-update-failed",
+        title: "User quota update failed",
+        status: 500,
+        detail: updateError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  return true;
+}
+
+async function clearSmallTrialBalance(
+  authContext: AuthContext,
+  requestId: string,
+  request: Request
+): Promise<true | Response> {
+  const { error: updateError } = await authContext.serviceClient
+    .from("user_quotas")
+    .update({
+      trial_generations_remaining: 0,
+    })
+    .eq("user_id", authContext.userId)
+    .lte("trial_generations_remaining", INSTALL_BONUS_GENERATIONS + SIGNUP_BONUS_GENERATIONS);
+
+  if (updateError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:user-quota-update-failed",
+        title: "User quota update failed",
+        status: 500,
+        detail: updateError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  return true;
+}
+
+async function syncDeviceGenerationRewards(
+  authContext: AuthContext,
+  deviceId: string | null,
+  requestId: string,
+  request: Request
+): Promise<true | Response> {
+  if (!deviceId) {
+    return true;
+  }
+
+  const { data: deviceTrial, error: readError } = await authContext.serviceClient
+    .from("device_trials")
+    .select("device_id, user_id, signup_bonus_awarded_user_id")
+    .eq("device_id", deviceId)
+    .limit(1)
+    .maybeSingle<DeviceTrialRow>();
+
+  if (readError) {
+    return problem(
+      {
+        type: "urn:parsecast:problems:device-trial-query-failed",
+        title: "Device trial query failed",
+        status: 500,
+        detail: readError.message,
+        instance: `urn:parsecast:req:${requestId}`,
+      },
+      request
+    );
+  }
+
+  if (!deviceTrial) {
+    const nowIso = new Date().toISOString();
+    const { error: insertError } = await authContext.serviceClient.from("device_trials").insert({
+      device_id: deviceId,
+      user_id: authContext.userId,
+      signup_bonus_awarded_user_id: authContext.isAnonymous ? null : authContext.userId,
+      signup_bonus_awarded_at: authContext.isAnonymous ? null : nowIso,
+    });
+
+    if (insertError && insertError.code !== "23505") {
+      return problem(
+        {
+          type: "urn:parsecast:problems:device-trial-insert-failed",
+          title: "Device trial insert failed",
+          status: 500,
+          detail: insertError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    if (authContext.isAnonymous) {
+      const clearResult = await clearSmallTrialBalance(authContext, requestId, request);
+      if (clearResult instanceof Response) {
+        return clearResult;
+      }
+      return await incrementTrialGenerations(authContext, INSTALL_BONUS_GENERATIONS, requestId, request);
+    }
+
+    return await incrementTrialGenerations(authContext, SIGNUP_BONUS_GENERATIONS, requestId, request);
+  }
+
+  if (authContext.isAnonymous) {
+    if (deviceTrial.user_id && deviceTrial.user_id !== authContext.userId) {
+      return await clearSmallTrialBalance(authContext, requestId, request);
+    }
+
+    return true;
+  }
+
+  if (deviceTrial.signup_bonus_awarded_user_id === authContext.userId) {
+    if (deviceTrial.user_id !== authContext.userId) {
+      const { error: updateError } = await authContext.serviceClient
+        .from("device_trials")
+        .update({ user_id: authContext.userId })
+        .eq("device_id", deviceId)
+        .eq("signup_bonus_awarded_user_id", authContext.userId);
+
+      if (updateError) {
+        return problem(
+          {
+            type: "urn:parsecast:problems:device-trial-update-failed",
+            title: "Device trial update failed",
+            status: 500,
+            detail: updateError.message,
+            instance: `urn:parsecast:req:${requestId}`,
+          },
+          request
+        );
+      }
+    }
+    return true;
+  }
+
+  if (deviceTrial.signup_bonus_awarded_user_id === null) {
+    const nowIso = new Date().toISOString();
+    const { data: claimedRow, error: claimError } = await authContext.serviceClient
+      .from("device_trials")
+      .update({
+        user_id: authContext.userId,
+        signup_bonus_awarded_user_id: authContext.userId,
+        signup_bonus_awarded_at: nowIso,
+      })
+      .eq("device_id", deviceId)
+      .is("signup_bonus_awarded_user_id", null)
+      .select("device_id")
+      .limit(1)
+      .maybeSingle<{ device_id: string }>();
+
+    if (claimError) {
+      return problem(
+        {
+          type: "urn:parsecast:problems:device-trial-update-failed",
+          title: "Device trial update failed",
+          status: 500,
+          detail: claimError.message,
+          instance: `urn:parsecast:req:${requestId}`,
+        },
+        request
+      );
+    }
+
+    if (claimedRow) {
+      return await incrementTrialGenerations(authContext, SIGNUP_BONUS_GENERATIONS, requestId, request);
+    }
+  }
+
+  return await clearSmallTrialBalance(authContext, requestId, request);
 }
 
 async function loadProfile(
@@ -207,7 +492,7 @@ async function loadProfile(
 ): Promise<ProfileEntitlementRow | Response> {
   const { data: quota, error: quotaError } = await authContext.serviceClient
     .from("user_quotas")
-    .select("user_id, subscription_credits, trial_generations_remaining, credit_balance")
+    .select("user_id, subscription_credits, trial_generations_remaining, credit_balance, pro_generations_used")
     .eq("user_id", authContext.userId)
     .limit(1)
     .maybeSingle<UserQuotaEntitlementRow>();
@@ -276,6 +561,7 @@ async function loadProfile(
     subscription_credits: quota.subscription_credits,
     trial_generations_remaining: quota.trial_generations_remaining,
     credit_balance: quota.credit_balance,
+    pro_generations_used: quota.pro_generations_used,
     is_premium: data?.is_premium ?? false,
     premium_expires_at: data?.premium_expires_at ?? null,
   };
@@ -283,6 +569,7 @@ async function loadProfile(
 
 async function ensureProfileExists(
   authContext: AuthContext,
+  deviceId: string | null,
   requestId: string,
   request: Request
 ): Promise<true | Response> {
@@ -313,6 +600,7 @@ async function ensureProfileExists(
   const { error: quotaInsertError } = await authContext.serviceClient.from("user_quotas").upsert(
     {
       user_id: authContext.userId,
+      trial_generations_remaining: authContext.isAnonymous ? INSTALL_BONUS_GENERATIONS : 0,
     },
     {
       onConflict: "user_id",
@@ -331,6 +619,11 @@ async function ensureProfileExists(
       },
       request
     );
+  }
+
+  const rewardSyncResult = await syncDeviceGenerationRewards(authContext, deviceId, requestId, request);
+  if (rewardSyncResult instanceof Response) {
+    return rewardSyncResult;
   }
 
   return true;
@@ -395,11 +688,17 @@ async function consumeRewardedGrant(
 async function tryConsumeSubscriptionCredits(
   authContext: AuthContext,
   profile: ProfileEntitlementRow,
+  availableSubscriptionCredits: number,
   requiredCredits: 1 | 2,
   requestId: string,
   request: Request
 ): Promise<boolean | Response> {
-  const nextSubscriptionCredits = profile.subscription_credits - requiredCredits;
+  const cappedAvailableCredits = Math.min(
+    toNonNegativeWholeNumber(profile.subscription_credits),
+    Math.max(Math.floor(availableSubscriptionCredits), 0)
+  );
+  const nextSubscriptionCredits = cappedAvailableCredits - requiredCredits;
+  const nextProGenerationsUsed = toNonNegativeWholeNumber(profile.pro_generations_used) + requiredCredits;
   if (nextSubscriptionCredits < 0) {
     return false;
   }
@@ -408,9 +707,11 @@ async function tryConsumeSubscriptionCredits(
     .from("user_quotas")
     .update({
       subscription_credits: nextSubscriptionCredits,
+      pro_generations_used: nextProGenerationsUsed,
     })
     .eq("user_id", authContext.userId)
     .eq("subscription_credits", profile.subscription_credits)
+    .eq("pro_generations_used", profile.pro_generations_used)
     .select("user_id")
     .limit(1)
     .maybeSingle<{ user_id: string }>();
@@ -788,7 +1089,8 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     return authContext;
   }
 
-  const profileEnsureResult = await ensureProfileExists(authContext, requestId, request);
+  const authDeviceId = parseDeviceId(authContext.anonymousDeviceId);
+  const profileEnsureResult = await ensureProfileExists(authContext, authDeviceId, requestId, request);
   if (profileEnsureResult instanceof Response) {
     return profileEnsureResult;
   }
@@ -831,7 +1133,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
   }
 
   const resolvedRequestId = parseRequestId(payload.request_id ?? payload.requestId) ?? requestId;
-  const deviceId = parseDeviceId(payload.device_id ?? payload.deviceId ?? authContext.anonymousDeviceId);
+  const deviceId = parseDeviceId(payload.device_id ?? payload.deviceId ?? authDeviceId);
 
   const priorResult = await readIdempotentLedgerResult(
     authContext,
@@ -878,11 +1180,13 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     }
     const profile = profileResult;
     const nowMs = Date.now();
+    const proGenerationSnapshot = resolveProGenerationSnapshot(profile, nowMs);
 
-    if (profile.subscription_credits >= requiredCredits) {
+    if (proGenerationSnapshot.remaining >= requiredCredits) {
       const consumed = await tryConsumeSubscriptionCredits(
         authContext,
         profile,
+        proGenerationSnapshot.remaining,
         requiredCredits,
         requestId,
         request
@@ -913,7 +1217,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
 
     if (profile.trial_generations_remaining > 0) {
       if (!deviceId) {
-        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits);
+        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits, nowMs);
         return await finalizeResult(denied);
       }
 
@@ -923,7 +1227,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       }
 
       if (deviceGate === "device_trial_exhausted") {
-        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits);
+        const denied = toDeniedResponse(profile, "device_trial_exhausted", requiredCredits, nowMs);
         logger.info("entitlement-denied", {
           reason: denied.reason,
           requiredCredits,
@@ -1008,11 +1312,11 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
     }
 
     if (requiredCredits === 2 && !isPremiumActive(profile, nowMs)) {
-      const denied = toDeniedResponse(profile, "not_premium", requiredCredits);
+      const denied = toDeniedResponse(profile, "not_premium", requiredCredits, nowMs);
       return await finalizeResult(denied);
     }
 
-    const denied = toDeniedResponse(profile, resolveDenyReason(profile, requiredCredits, nowMs), requiredCredits);
+    const denied = toDeniedResponse(profile, resolveDenyReason(profile, requiredCredits, nowMs), requiredCredits, nowMs);
     logger.info("entitlement-denied", {
       reason: denied.reason,
       requiredCredits,
