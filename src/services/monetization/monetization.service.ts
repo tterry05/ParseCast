@@ -25,7 +25,7 @@ import {
   mapProblem,
 } from "@/src/services/edge-function.service";
 import { showPlaybackVideoAd } from "@/src/services/monetization/ads.service";
-import { PRO_GENERATIONS_CAP, PRO_TRIAL_GENERATION_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
+import { resolveTrialWindow } from "@/src/services/monetization/trial";
 
 function parseFiniteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -195,45 +195,16 @@ function resolvePrimaryAction(
 
 function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
   const trialRemaining = toSafeWholeNumber(input.trialGenerationsRemaining);
-  const proGenerationsRemaining = toSafeWholeNumber(input.proGenerationsRemaining ?? input.subscriptionCredits);
-  const rewardedGrantCount = toSafeWholeNumber(input.rewardedGrantCount);
-  const trialWindow = resolveTrialWindow({
-    isPremium: input.isPremium,
-    trialGenerationsRemaining: trialRemaining,
-    premiumExpiresAt: input.premiumExpiresAt,
-  });
+  const subscriptionCredits = toSafeWholeNumber(input.subscriptionCredits);
+  const totalRemaining = trialRemaining + subscriptionCredits;
 
-  let accessMessage = "Generation entitlement status is syncing.";
-  if (input.generationAccess === "allowed") {
-    if (input.entitlementStatus === "active" && input.isPremium) {
-      accessMessage = "Generation access is unlocked by your premium entitlement.";
-    } else if (proGenerationsRemaining > 0) {
-      accessMessage = "Generation access is currently using your Pro monthly balance.";
-    } else if (trialRemaining > 0) {
-      accessMessage = trialWindow.isActive
-        ? "Generation access is unlocked by your Pro trial."
-        : "Generation access is currently using your free trial.";
-    } else {
-      accessMessage = "Generation access is available.";
-    }
-  } else if (input.generationAccess === "blocked") {
-    if (proGenerationsRemaining === 0 && trialRemaining === 0) {
-      accessMessage = "Generation is blocked because no trial or credits remain.";
-    } else {
-      accessMessage = "Generation is blocked for this request. Check your plan and credits.";
-    }
+  // Simplified: show only remaining generations count
+  if (totalRemaining === 0) {
+    return "No generations remaining. Upgrade or wait for renewal.";
   }
 
-  const trialSummary = trialWindow.isActive
-    ? `Trial ${trialRemaining}/${trialWindow.generationCap || PRO_TRIAL_GENERATION_CAP}`
-    : `Trial ${trialRemaining}`;
-  const balanceSummary = `${trialSummary} • Pro generations ${proGenerationsRemaining}/${PRO_GENERATIONS_CAP}`;
-  const rewardedSummary =
-    rewardedGrantCount > 0
-      ? ` Rewarded grants used: ${rewardedGrantCount}.`
-      : "";
-
-  return `${accessMessage} ${balanceSummary}.${rewardedSummary}`;
+  const generationWord = totalRemaining === 1 ? "generation" : "generations";
+  return `${totalRemaining} ${generationWord} remaining this billing period.`;
 }
 
 export function resolvePremiumAccountSummary(input: PremiumAccountSummaryInput): PremiumAccountSummary {
