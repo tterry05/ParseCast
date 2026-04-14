@@ -95,8 +95,6 @@ const ENTITLEMENT_LEDGER_REDDIT_URL_HASH = "entitlement-check";
 const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
 const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
 const PRO_GENERATIONS_CAP = 75;
-const INSTALL_BONUS_GENERATIONS = 1;
-const SIGNUP_BONUS_GENERATIONS = 2;
 
 function parseRequiredCredits(value: unknown): 1 | 2 | null {
   if (value === 1 || value === 2) {

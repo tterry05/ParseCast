@@ -39,6 +39,7 @@ interface UserQuotaSubscriptionRow {
   user_id: string;
   subscription_credits: number;
   trial_generations_remaining: number;
+  pro_generations_used: number;
 }
 
 interface ProfileExistsRow {
@@ -335,16 +336,18 @@ async function setSubscriptionCredits(params: {
   appUserId: string;
   subscriptionCredits: number | null;
   trialGenerationsRemaining?: number | null;
+  proGenerationsUsed?: number | null;
   isPremium: boolean;
   premiumExpiresAt?: string | null;
 }): Promise<string | null> {
   const shouldUpdateSubscriptionCredits = typeof params.subscriptionCredits === "number";
   const shouldUpdateTrialRemaining = typeof params.trialGenerationsRemaining === "number";
+  const shouldUpdateProGenerationsUsed = typeof params.proGenerationsUsed === "number";
 
-  if (shouldUpdateSubscriptionCredits || shouldUpdateTrialRemaining) {
+  if (shouldUpdateSubscriptionCredits || shouldUpdateTrialRemaining || shouldUpdateProGenerationsUsed) {
     const { data: quota, error: quotaError } = await params.serviceClient
       .from("user_quotas")
-      .select("user_id, subscription_credits, trial_generations_remaining")
+      .select("user_id, subscription_credits, trial_generations_remaining, pro_generations_used")
       .eq("user_id", params.appUserId)
       .limit(1)
       .maybeSingle<UserQuotaSubscriptionRow>();
@@ -353,12 +356,19 @@ async function setSubscriptionCredits(params: {
       return quotaError?.message ?? "Could not load user quota for subscription credit update.";
     }
 
-    const updatePayload: { subscription_credits?: number; trial_generations_remaining?: number } = {};
+    const updatePayload: {
+      subscription_credits?: number;
+      trial_generations_remaining?: number;
+      pro_generations_used?: number;
+    } = {};
     if (shouldUpdateSubscriptionCredits) {
       updatePayload.subscription_credits = params.subscriptionCredits as number;
     }
     if (shouldUpdateTrialRemaining) {
       updatePayload.trial_generations_remaining = Math.max(params.trialGenerationsRemaining as number, 0);
+    }
+    if (shouldUpdateProGenerationsUsed) {
+      updatePayload.pro_generations_used = Math.max(params.proGenerationsUsed as number, 0);
     }
 
     let updateQuery = params.serviceClient
@@ -371,6 +381,9 @@ async function setSubscriptionCredits(params: {
     }
     if (shouldUpdateTrialRemaining) {
       updateQuery = updateQuery.eq("trial_generations_remaining", quota.trial_generations_remaining);
+    }
+    if (shouldUpdateProGenerationsUsed) {
+      updateQuery = updateQuery.eq("pro_generations_used", quota.pro_generations_used);
     }
 
     const { data: updatedQuota, error: quotaUpdateError } = await updateQuery
@@ -728,6 +741,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       appUserId,
       subscriptionCredits: isTrialPurchase ? 0 : subscriptionCredits > 0 ? subscriptionCredits : null,
       trialGenerationsRemaining: isTrialPurchase ? PRO_TRIAL_GENERATION_CAP : 0,
+      proGenerationsUsed: 0,
       isPremium: true,
       premiumExpiresAt: premiumExpiresAt ?? undefined,
     });
@@ -737,6 +751,7 @@ serveWithSentry(FUNCTION_NAME, async (request) => {
       appUserId,
       subscriptionCredits: isTrialPurchase ? 0 : subscriptionCredits > 0 ? subscriptionCredits : null,
       trialGenerationsRemaining: isTrialPurchase ? PRO_TRIAL_GENERATION_CAP : 0,
+      proGenerationsUsed: 0,
       isPremium: true,
       premiumExpiresAt: premiumExpiresAt ?? undefined,
     });

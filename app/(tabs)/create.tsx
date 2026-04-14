@@ -30,6 +30,7 @@ import type {
 } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
 import { getSupportedVoices } from "@/src/services";
+import { PRO_GENERATIONS_CAP } from "@/src/services/monetization/trial";
 
 const logger = createClientLogger("home-screen");
 
@@ -74,21 +75,23 @@ function toNonNegativeInt(value: unknown): number {
   return Math.max(Math.floor(value), 0);
 }
 
-function toNonNegativeInt(value: unknown): number {
-  if (typeof value !== "number" || !Number.isFinite(value)) {
-    return 0;
-  }
-  return Math.max(Math.floor(value), 0);
-}
-
-function resolveGenerationBalance(entitlements: Entitlements) {
+function resolveGenerationBalance(entitlements: Entitlements, hasPremiumAccess: boolean) {
   const trialRemaining = toNonNegativeInt(entitlements.trialGenerationsRemaining);
-  const subscriptionCredits = toNonNegativeInt(entitlements.subscriptionCredits);
+  const proGenerationsRemaining = toNonNegativeInt(entitlements.proGenerationsRemaining ?? entitlements.subscriptionCredits);
+  const proGenerationsCap = Math.max(
+    toNonNegativeInt(entitlements.proGenerationsCap ?? PRO_GENERATIONS_CAP),
+    PRO_GENERATIONS_CAP
+  );
+  const breakdown = hasPremiumAccess
+    ? `Pro generations ${proGenerationsRemaining}/${proGenerationsCap}`
+    : `Trial ${trialRemaining} • Subscription credits ${proGenerationsRemaining}`;
 
   return {
-    total: trialRemaining + subscriptionCredits,
+    total: trialRemaining + proGenerationsRemaining,
     trialRemaining,
-    subscriptionCredits,
+    proGenerationsRemaining,
+    proGenerationsCap,
+    breakdown,
   };
 }
 
@@ -117,10 +120,12 @@ export default function HomeScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
-  const isOffline = useOfflineState();
-  const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
   const hasPremiumAccess =
     planTier === "pro" || entitlements.proAccess === "active";
+  const generationBalance = useMemo(
+    () => resolveGenerationBalance(entitlements, hasPremiumAccess),
+    [entitlements, hasPremiumAccess]
+  );
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
@@ -254,8 +259,9 @@ export default function HomeScreen() {
           setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
           isGenerating={isGenerating}
           onGenerate={handleGeneratePress}
-          showGenerationBalance={!hasPremiumAccess}
+          showGenerationBalance
           generationBalance={generationBalance}
+          hasPremiumAccess={hasPremiumAccess}
           isAnonymous={isAnonymous}
           errorMessage={state.errorMessage}
           generationMode={state.generationMode}
@@ -318,6 +324,7 @@ function GenerationForm({
   onGenerate,
   showGenerationBalance,
   generationBalance,
+  hasPremiumAccess,
   isAnonymous,
   errorMessage,
   generationMode,
@@ -344,7 +351,9 @@ function GenerationForm({
             {generationBalance.total} {generationLabel} remaining
           </Text>
           <Text style={[ui.bodyText, styles.inlineBalanceBreakdown]}>
-            Trial {generationBalance.trialRemaining} • Subscription credits {generationBalance.subscriptionCredits}
+            {hasPremiumAccess
+              ? generationBalance.breakdown
+              : `Trial ${generationBalance.trialRemaining} • Subscription credits ${generationBalance.proGenerationsRemaining}`}
           </Text>
           {isAnonymous ? (
             <Text style={[ui.bodyText, styles.inlineBalanceHint, { color: palette.textMuted }]}>

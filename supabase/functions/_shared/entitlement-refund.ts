@@ -255,17 +255,8 @@ async function refundSubscriptionCredits(
       throw new Error("Could not load user quota for refund: row not found.");
     }
 
-    const refundableCredits = Math.min(
-      creditIncrement,
-      Math.max(PRO_GENERATIONS_CAP - quotaRow.subscription_credits, 0)
-    );
-
-    if (refundableCredits === 0) {
-      return;
-    }
-
-    const nextSubscriptionCredits = quotaRow.subscription_credits + refundableCredits;
-    const nextProGenerationsUsed = Math.max(quotaRow.pro_generations_used - refundableCredits, 0);
+    const nextSubscriptionCredits = quotaRow.subscription_credits + creditIncrement;
+    const nextProGenerationsUsed = Math.max(quotaRow.pro_generations_used - creditIncrement, 0);
     const { data: updatedRow, error: updateError } = await authContext.serviceClient
       .from("user_quotas")
       .update({
