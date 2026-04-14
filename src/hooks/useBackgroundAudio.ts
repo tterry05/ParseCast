@@ -75,7 +75,7 @@ export function useBackgroundAudio(options: UseBackgroundAudioOptions = {}): voi
 
     const timeoutId = setTimeout(() => {
       void initializeBackgroundAudio();
-    }, 100 * initializationRef.current.attempted); // Exponential backoff
+    }, 100 * initializationRef.current.attempted); // Linear backoff
 
     return () => {
       clearTimeout(timeoutId);
@@ -92,7 +92,7 @@ export function useBackgroundAudio(options: UseBackgroundAudioOptions = {}): voi
       id: currentEpisode.id,
       url: currentEpisode.audioUrl,
       title: currentEpisode.title,
-      artist: currentEpisode.subreddit ? `r/${currentEpisode.subreddit}` : undefined,
+      artist: currentEpisode.subreddit || undefined,
       artwork: (currentEpisode as Episode & { artwork?: string }).artwork,
       duration: (currentEpisode.durationSeconds || 0) * 1000,
     };

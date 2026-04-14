@@ -60,6 +60,11 @@ export class BackgroundAudioService {
     return BackgroundAudioService.instance;
   }
 
+  // Test-only helper to isolate singleton state between test cases.
+  static resetForTests(): void {
+    BackgroundAudioService.instance = null;
+  }
+
   /**
    * Initialize the background audio service.
    * Should be called once during app startup.

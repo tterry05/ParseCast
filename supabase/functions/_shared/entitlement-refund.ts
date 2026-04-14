@@ -44,6 +44,7 @@ interface RewardedGrantRow {
 type UsageLedgerState = "marked" | "already_refunded" | "missing_ledger";
 
 const MAX_QUOTA_REFUND_RETRIES = 5;
+const PRO_GENERATIONS_CAP = 75;
 const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
 const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
 
@@ -254,8 +255,17 @@ async function refundSubscriptionCredits(
       throw new Error("Could not load user quota for refund: row not found.");
     }
 
-    const nextSubscriptionCredits = quotaRow.subscription_credits + creditIncrement;
-    const nextProGenerationsUsed = Math.max(quotaRow.pro_generations_used - creditIncrement, 0);
+    const refundableCredits = Math.min(
+      creditIncrement,
+      Math.max(PRO_GENERATIONS_CAP - quotaRow.subscription_credits, 0)
+    );
+
+    if (refundableCredits === 0) {
+      return;
+    }
+
+    const nextSubscriptionCredits = quotaRow.subscription_credits + refundableCredits;
+    const nextProGenerationsUsed = Math.max(quotaRow.pro_generations_used - refundableCredits, 0);
     const { data: updatedRow, error: updateError } = await authContext.serviceClient
       .from("user_quotas")
       .update({
