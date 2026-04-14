@@ -87,9 +87,11 @@ export interface SystemSlice {
   lockdownReason: string | null;
   configuredDefaultVoiceId: VoiceId;
   configuredDefaultVoiceIdRaw: string | null;
+  isOffline: boolean;
   setThemePreference: (themePreference: "system" | "light" | "dark") => void;
   setGenerationLockdown: (locked: boolean, reason?: string | null) => void;
   setConfiguredDefaultVoice: (voiceId: VoiceId, configuredDefaultVoiceIdRaw?: string | null) => void;
+  setOfflineStatus: (isOffline: boolean) => void;
   clearGenerationLockdown: () => void;
 }
 

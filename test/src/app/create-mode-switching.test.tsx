@@ -5,6 +5,7 @@ import { router } from "expo-router";
 import CreateScreen from "@/app/(tabs)/create";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
+import { useOfflineState } from "@/src/hooks/useOfflineState";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import type { MonetizationState } from "@/src/types/monetization";
@@ -41,6 +42,10 @@ jest.mock("@/src/features/auth", () => ({
   resolveAccountEntryRoute: jest.fn(() => "/(tabs)/account"),
 }));
 
+jest.mock("@/src/hooks/useOfflineState", () => ({
+  useOfflineState: jest.fn(),
+}));
+
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
   useSystemStore: jest.fn(),
@@ -66,6 +71,7 @@ type CreateUserState = Pick<AppStore, "voicePreference" | "profile" | "isAnonymo
 
 const mockUseGenerateAudio = useGenerateAudio as jest.MockedFunction<typeof useGenerateAudio>;
 const mockUseLibrary = useLibrary as jest.MockedFunction<typeof useLibrary>;
+const mockUseOfflineState = useOfflineState as jest.MockedFunction<typeof useOfflineState>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 const mockRouterPush = router.push as jest.MockedFunction<typeof router.push>;
 const mockGenerateAudio = jest.fn();
@@ -158,6 +164,7 @@ function renderCreateScreen(overrides?: Partial<CreateUserState>, generateOverri
 describe("Create mode switching", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseOfflineState.mockReturnValue(false);
   });
 
   it("renders only the Reddit card and removes greeting/sync cards", () => {
@@ -424,5 +431,20 @@ describe("Create mode switching", () => {
     });
 
     expect(screen.getByText("Submitting to the queue...")).toBeTruthy();
+  });
+
+  it("blocks generation requests while offline", async () => {
+    mockUseOfflineState.mockReturnValue(true);
+    renderCreateScreen();
+
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), "https://www.reddit.com/r/reactnative/comments/abc123/example_post/");
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    expect(mockGenerateAudio).not.toHaveBeenCalled();
+    expect(screen.getByText("You're offline. Connect to the internet to generate new episodes.")).toBeTruthy();
   });
 });

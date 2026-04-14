@@ -59,18 +59,25 @@ export function useDownloads(): DownloadsState {
     setLoading(true);
     setErrorMessage(null);
 
-    try {
-      const [nextDownloads, nextQuota] = await Promise.all([
-        downloadService.listDownloads(userId),
-        downloadService.getStorageQuota(userId),
-      ]);
-      setDownloads(nextDownloads);
-      setQuota(nextQuota);
-    } catch (error) {
-      setErrorMessage(toErrorMessage(error, "Unable to load offline downloads."));
-    } finally {
-      setLoading(false);
+    const [downloadsResult, quotaResult] = await Promise.allSettled([
+      downloadService.listDownloads(userId),
+      downloadService.getStorageQuota(userId),
+    ]);
+
+    if (downloadsResult.status === "fulfilled") {
+      setDownloads(downloadsResult.value);
+      setErrorMessage(null);
+    } else {
+      setErrorMessage(toErrorMessage(downloadsResult.reason, "Unable to load offline downloads."));
     }
+
+    if (quotaResult.status === "fulfilled") {
+      setQuota(quotaResult.value);
+    } else {
+      setQuota(null);
+    }
+
+    setLoading(false);
   }, [isAnonymous, userId]);
 
   const isDownloaded = useCallback(
