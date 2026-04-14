@@ -115,8 +115,11 @@ export default function HomeScreen() {
   const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
+  const hasPremiumAccess =
+    planTier === "pro" || entitlements.proAccess === "active";
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
@@ -245,28 +248,13 @@ export default function HomeScreen() {
         contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <GreetingHeader profile={profile} ui={ui} />
-
-        <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
-
-        {isAnonymous && !readOnlyModeEnabled && (
-          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
-        )}
-
-        {processingNotice ? (
-          <View style={styles.processingNotice}>
-            <Banner message={processingNotice} type="info" />
-          </View>
-        ) : null}
-
         <GenerationForm
           redditUrl={state.redditUrl}
           setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
           isGenerating={isGenerating}
           onGenerate={handleGeneratePress}
-          showGenerationBalance
+          showGenerationBalance={!hasPremiumAccess}
           generationBalance={generationBalance}
-          hasPremiumAccess={hasPremiumAccess}
           isAnonymous={isAnonymous}
           errorMessage={state.errorMessage}
           generationMode={state.generationMode}
@@ -279,6 +267,10 @@ export default function HomeScreen() {
           palette={palette}
           ui={ui}
         />
+
+        {isAnonymous && !readOnlyModeEnabled && (
+          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
+        )}
 
         {processingNotice ? (
           <View style={styles.processingNotice}>
@@ -302,6 +294,18 @@ export default function HomeScreen() {
         <ActiveJobsSection activeJobs={activeJobs} ui={ui} />
       </ScrollView>
     </KeyboardAvoidingView>
+  );
+}
+
+function AuthCtaCard({ accountRoute, ui }: any) {
+  return (
+    <View style={ui.card} testID="create-auth-cta-card">
+      <Text style={ui.sectionTitle}>Sync your library</Text>
+      <Text style={ui.bodyText}>Sign in to access your episodes on any device.</Text>
+      <Pressable style={ui.primaryButton} onPress={() => router.push(accountRoute)}>
+        <Text style={ui.primaryButtonText}>Sign In</Text>
+      </Pressable>
+    </View>
   );
 }
 
@@ -333,27 +337,20 @@ function GenerationForm({
       <Text style={[ui.sectionTitle, styles.redditSectionTitle]}>Reddit Link</Text>
       {showGenerationBalance ? (
         <View style={styles.inlineBalanceContainer} testID="create-inline-generation-balance">
+          <Text style={[styles.inlineBalanceLabel, { color: palette.textMuted }]}>Generation balance</Text>
           <Text style={[styles.inlineBalanceTotal, { color: palette.textPrimary }]}>
             {generationBalance.total} {generationLabel} remaining
           </Text>
+          <Text style={[ui.bodyText, styles.inlineBalanceBreakdown]}>
+            Trial {generationBalance.trialRemaining} • Subscription credits {generationBalance.subscriptionCredits}
+          </Text>
           {isAnonymous ? (
             <Text style={[ui.bodyText, styles.inlineBalanceHint, { color: palette.textMuted }]}>
-              Create an account to unlock more generations.
+              Sign in to keep your balance synced.
             </Text>
           ) : null}
         </View>
       ) : null}
-    </View>
-  );
-}
-
-function GenerationForm({ redditUrl, setRedditUrl, isGenerating, onGenerate, errorMessage, generationMode, setGenerationMode, podcastHostVoiceId, setHostVoice, podcastGuestVoiceId, setGuestVoice, palette, ui }: any) {
-  const modePreview = describeGenerationMode(generationMode, podcastHostVoiceId, podcastGuestVoiceId);
-  const supportedVoices = getSupportedVoices();
-
-  return (
-    <View style={ui.card}>
-      <Text style={ui.sectionTitle}>Reddit Link</Text>
       <TextInput
         style={[styles.input, { color: palette.textPrimary, borderColor: palette.border }]}
         placeholder="https://reddit.com/r/..."
@@ -529,15 +526,27 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: spacing.xs,
   },
-  balanceTotal: {
+  redditSectionTitle: {
+    marginTop: 0,
+  },
+  inlineBalanceContainer: {
+    marginBottom: spacing.md,
+  },
+  inlineBalanceLabel: {
+    fontSize: 12,
+    fontWeight: "700",
+    letterSpacing: 0.3,
+    textTransform: "uppercase",
+  },
+  inlineBalanceTotal: {
     fontSize: 22,
     fontWeight: "700",
     marginTop: spacing.xs,
   },
-  balanceBreakdown: {
+  inlineBalanceBreakdown: {
     marginTop: spacing.xs,
   },
-  balanceHint: {
+  inlineBalanceHint: {
     marginTop: spacing.xs,
   },
   modeRow: {

@@ -168,15 +168,14 @@ describe("Create mode switching", () => {
     jest.clearAllMocks();
   });
 
-  it("renders only the Reddit card and removes greeting/sync cards", () => {
+  it("renders the Reddit card first and removes the greeting header", () => {
     renderCreateScreen({
       isAnonymous: true,
     });
 
     const cards = screen.getAllByTestId(/^create-.*-card$/);
     expect(within(cards[0]!).getByText("Reddit Link")).toBeTruthy();
-    expect(cards).toHaveLength(1);
-    expect(screen.queryByText("Sync your library")).toBeNull();
+    expect(within(cards[1]!).getByText("Sync your library")).toBeTruthy();
     expect(screen.queryByText(/^Good (morning|afternoon|evening|night)/)).toBeNull();
   });
 
@@ -298,7 +297,7 @@ describe("Create mode switching", () => {
     expect(screen.getByPlaceholderText("https://reddit.com/r/...").props.value).toBe("");
   });
 
-  it("shows the remaining generation balance summary", () => {
+  it("shows the remaining generation balance summary inline inside the Reddit card for non-pro users", () => {
     renderCreateScreen({
       isAnonymous: true,
       monetization: {
@@ -312,10 +311,31 @@ describe("Create mode switching", () => {
       },
     });
 
-    expect(screen.getByText("Generation balance")).toBeTruthy();
-    expect(screen.getByText("3 generations remaining")).toBeTruthy();
-    expect(screen.getByText("Trial 2 • Subscription credits 1 • Purchased credits 0")).toBeTruthy();
-    expect(screen.getByText("Sign in to keep your balance synced.")).toBeTruthy();
+    const redditCard = screen.getByTestId("create-reddit-card");
+    const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
+    expect(inlineBalance).toBeTruthy();
+    expect(within(inlineBalance).getByText("Generation balance")).toBeTruthy();
+    expect(within(inlineBalance).getByText("3 generations remaining")).toBeTruthy();
+    expect(within(inlineBalance).getByText("Trial 2 • Subscription credits 1")).toBeTruthy();
+    expect(within(inlineBalance).getByText("Sign in to keep your balance synced.")).toBeTruthy();
+  });
+
+  it("hides inline generation balance for pro users", () => {
+    renderCreateScreen({
+      monetization: {
+        ...baseMonetizationState,
+        planTier: "pro",
+        entitlements: {
+          ...baseMonetizationState.entitlements,
+          proAccess: "active",
+          isPremium: true,
+        },
+      },
+    });
+
+    const redditCard = screen.getByTestId("create-reddit-card");
+    expect(within(redditCard).queryByTestId("create-inline-generation-balance")).toBeNull();
+    expect(within(redditCard).queryByText("Generation balance")).toBeNull();
   });
 
   it("removes the sync library card while keeping create sections visible for anonymous users", () => {
