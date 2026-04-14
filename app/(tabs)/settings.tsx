@@ -529,14 +529,6 @@ export default function SettingsScreen() {
     ]);
   }, [isClearingDownloads]);
 
-  const handleOpenReportIssue = useCallback(() => {
-    logger.info("settings.report-issue.tap", {
-      isAnonymous,
-      hasUserId: Boolean(userId),
-    });
-    router.push("/(modals)/report-issue?source=settings" as never);
-  }, [isAnonymous, userId]);
-
   const handleBlockBadLanguageToggle = useCallback(() => {
     const nextValue = !blockBadLanguageEnabled;
     logger.info("settings.bad-language-filter.toggled", {
@@ -574,7 +566,6 @@ export default function SettingsScreen() {
         blockBadLanguageEnabled={blockBadLanguageEnabled}
         handleBlockBadLanguageToggle={handleBlockBadLanguageToggle}
         handleBlockBadLanguageSwitchChange={handleBlockBadLanguageSwitchChange}
-        handleOpenReportIssue={handleOpenReportIssue}
       />
 
       <PlaybackSection
@@ -626,7 +617,6 @@ function QuickAccessSection({
   blockBadLanguageEnabled,
   handleBlockBadLanguageToggle,
   handleBlockBadLanguageSwitchChange,
-  handleOpenReportIssue,
 }: {
   ui: any;
   styles: any;
@@ -634,7 +624,6 @@ function QuickAccessSection({
   blockBadLanguageEnabled: boolean;
   handleBlockBadLanguageToggle: () => void;
   handleBlockBadLanguageSwitchChange: (val: boolean) => void;
-  handleOpenReportIssue: () => void;
 }) {
   return (
     <View style={ui.card}>
@@ -655,9 +644,6 @@ function QuickAccessSection({
           trackColor={{ false: palette.border, true: palette.accent }}
           thumbColor={blockBadLanguageEnabled ? "#000000" : "#f4f3f4"}
         />
-      </Pressable>
-      <Pressable style={ui.secondaryButton} onPress={handleOpenReportIssue}>
-        <Text style={ui.secondaryButtonText}>Report an Issue</Text>
       </Pressable>
     </View>
   );
