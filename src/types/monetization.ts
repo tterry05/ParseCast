@@ -7,9 +7,6 @@ export interface Entitlements {
   generationAccess: "allowed" | "blocked" | "unknown";
   trialGenerationsRemaining: number;
   subscriptionCredits: number;
-  proGenerationsRemaining?: number;
-  proGenerationsUsed?: number;
-  proGenerationsCap?: number;
   rewardedGrantCount: number;
   isPremium: boolean;
   premiumExpiresAt: string | null;

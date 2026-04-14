@@ -85,13 +85,11 @@ function toNonNegativeInt(value: unknown): number {
 function resolveGenerationBalance(entitlements: Entitlements) {
   const trialRemaining = toNonNegativeInt(entitlements.trialGenerationsRemaining);
   const subscriptionCredits = toNonNegativeInt(entitlements.subscriptionCredits);
-  const creditBalance = toNonNegativeInt(entitlements.creditBalance);
 
   return {
-    total: trialRemaining + subscriptionCredits + creditBalance,
+    total: trialRemaining + subscriptionCredits,
     trialRemaining,
     subscriptionCredits,
-    creditBalance,
   };
 }
 
@@ -345,7 +343,7 @@ function GenerationBalanceCard({ balance, isAnonymous, palette, ui }: any) {
         {balance.total} {generationLabel} remaining
       </Text>
       <Text style={[ui.bodyText, styles.balanceBreakdown]}>
-        Trial {balance.trialRemaining} • Subscription credits {balance.subscriptionCredits} • Purchased credits {balance.creditBalance}
+        Trial {balance.trialRemaining} • Subscription credits {balance.subscriptionCredits}
       </Text>
       {isAnonymous ? (
         <Text style={[ui.bodyText, styles.balanceHint, { color: palette.textMuted }]}>Sign in to keep your balance synced.</Text>

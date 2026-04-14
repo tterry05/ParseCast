@@ -138,7 +138,6 @@ export interface PremiumAccountSummaryInput {
   generationAccess: Entitlements["generationAccess"];
   trialGenerationsRemaining: number;
   subscriptionCredits: number;
-  proGenerationsRemaining?: number;
   rewardedGrantCount: number;
 }
 
@@ -195,7 +194,6 @@ function resolvePrimaryAction(
 function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
   const trialRemaining = toSafeWholeNumber(input.trialGenerationsRemaining);
   const subscriptionCredits = toSafeWholeNumber(input.subscriptionCredits);
-  const creditBalance = toSafeWholeNumber(input.creditBalance);
   const rewardedGrantCount = toSafeWholeNumber(input.rewardedGrantCount);
   const trialWindow = resolveTrialWindow({
     isPremium: input.isPremium,
@@ -209,8 +207,6 @@ function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
       accessMessage = "Generation access is unlocked by your premium entitlement.";
     } else if (subscriptionCredits > 0) {
       accessMessage = "Generation access is currently using subscription credits.";
-    } else if (creditBalance > 0) {
-      accessMessage = "Generation access is currently using purchased credits.";
     } else if (trialRemaining > 0) {
       accessMessage = trialWindow.isActive
         ? "Generation access is unlocked by your Pro trial."
@@ -219,7 +215,7 @@ function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
       accessMessage = "Generation access is available.";
     }
   } else if (input.generationAccess === "blocked") {
-    if (subscriptionCredits === 0 && creditBalance === 0 && trialRemaining === 0) {
+    if (subscriptionCredits === 0 && trialRemaining === 0) {
       accessMessage = "Generation is blocked because no trial or credits remain.";
     } else {
       accessMessage = "Generation is blocked for this request. Check your plan and credits.";
@@ -229,7 +225,7 @@ function resolveEntitlementDetail(input: PremiumAccountSummaryInput): string {
   const trialSummary = trialWindow.isActive
     ? `Trial ${trialRemaining}/${trialWindow.generationCap || PRO_TRIAL_GENERATION_CAP}`
     : `Trial ${trialRemaining}`;
-  const balanceSummary = `${trialSummary} • Subscription credits ${subscriptionCredits} • Purchased credits ${creditBalance}`;
+  const balanceSummary = `${trialSummary} • Subscription credits ${subscriptionCredits}`;
   const rewardedSummary =
     rewardedGrantCount > 0
       ? ` Rewarded grants used: ${rewardedGrantCount}.`
@@ -322,10 +318,6 @@ export function resolvePremiumAccountSummary(input: PremiumAccountSummaryInput):
 function extractEntitlementSnapshot(record: Record<string, unknown>): EntitlementSnapshot {
   const subscriptionCreditsCandidate = record.subscriptionCredits ?? record.subscription_credits;
   const trialRemainingCandidate = record.trialRemaining ?? record.trial_remaining;
-  const proGenerationsRemainingCandidate =
-    record.proGenerationsRemaining ?? record.pro_generations_remaining ?? subscriptionCreditsCandidate;
-  const proGenerationsUsedCandidate = record.proGenerationsUsed ?? record.pro_generations_used;
-  const proGenerationsCapCandidate = record.proGenerationsCap ?? record.pro_generations_cap;
   const rewardedGrantCountCandidate = record.rewardedGrantCount ?? record.rewarded_grant_count;
   const isPremiumCandidate = record.isPremium ?? record.is_premium;
   const premiumExpiresAtCandidate = record.premiumExpiresAt ?? record.premium_expires_at;
@@ -342,9 +334,6 @@ function extractEntitlementSnapshot(record: Record<string, unknown>): Entitlemen
   return {
     subscriptionCredits: parseNonNegativeNumber(subscriptionCreditsCandidate),
     trialRemaining: parseNonNegativeNumber(trialRemainingCandidate),
-    proGenerationsRemaining,
-    proGenerationsUsed,
-    proGenerationsCap,
     rewardedGrantCount: parseNonNegativeNumber(rewardedGrantCountCandidate),
     isPremium: parseBoolean(isPremiumCandidate),
     premiumExpiresAt: parseOptionalIsoTimestamp(premiumExpiresAtCandidate),
@@ -610,18 +599,11 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
   const requiredCreditsCandidate = entitlementRecord.requiredCredits ?? entitlementRecord.required_credits;
   const subscriptionCreditsCandidate = entitlementRecord.subscriptionCredits ?? entitlementRecord.subscription_credits;
   const trialRemainingCandidate = entitlementRecord.trialRemaining ?? entitlementRecord.trial_remaining;
-  const proGenerationsRemainingCandidate =
-    entitlementRecord.proGenerationsRemaining ?? entitlementRecord.pro_generations_remaining;
-  const proGenerationsUsedCandidate = entitlementRecord.proGenerationsUsed ?? entitlementRecord.pro_generations_used;
-  const proGenerationsCapCandidate = entitlementRecord.proGenerationsCap ?? entitlementRecord.pro_generations_cap;
   const rewardedGrantCountCandidate = entitlementRecord.rewardedGrantCount ?? entitlementRecord.rewarded_grant_count;
   const premiumRequiredCandidate = entitlementRecord.premiumRequired ?? entitlementRecord.premium_required;
   const requiredCredits = parseFiniteNumber(requiredCreditsCandidate);
   const subscriptionCredits = parseFiniteNumber(subscriptionCreditsCandidate);
   const trialRemaining = parseFiniteNumber(trialRemainingCandidate);
-  const proGenerationsRemaining = parseFiniteNumber(proGenerationsRemainingCandidate);
-  const proGenerationsUsed = parseFiniteNumber(proGenerationsUsedCandidate);
-  const proGenerationsCap = parseFiniteNumber(proGenerationsCapCandidate);
   const rewardedGrantCount = parseFiniteNumber(rewardedGrantCountCandidate);
 
   return {
@@ -629,9 +611,6 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
     ...(requiredCredits !== null ? { requiredCredits } : {}),
     ...(subscriptionCredits !== null ? { subscriptionCredits } : {}),
     ...(trialRemaining !== null ? { trialRemaining } : {}),
-    ...(proGenerationsRemaining !== null ? { proGenerationsRemaining } : {}),
-    ...(proGenerationsUsed !== null ? { proGenerationsUsed } : {}),
-    ...(proGenerationsCap !== null ? { proGenerationsCap } : {}),
     ...(rewardedGrantCount !== null ? { rewardedGrantCount } : {}),
     ...(typeof premiumRequiredCandidate === "boolean" ? { premiumRequired: premiumRequiredCandidate } : {}),
   };
