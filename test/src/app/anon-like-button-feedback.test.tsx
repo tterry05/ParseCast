@@ -41,6 +41,7 @@ jest.mock("@/src/features/hot-stories", () => ({
 
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
+  useSystemStore: jest.fn(),
   useUserStore: jest.fn(),
 }));
 
