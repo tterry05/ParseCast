@@ -24,6 +24,7 @@ import {
   mapFunctionError as mapSharedFunctionError,
   mapProblem,
 } from "@/src/services/edge-function.service";
+import { showPlaybackVideoAd } from "@/src/services/monetization/ads.service";
 import { PRO_TRIAL_GENERATION_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
 
 function parseFiniteNumber(value: unknown): number | null {

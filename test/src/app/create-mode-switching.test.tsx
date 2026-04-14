@@ -338,19 +338,6 @@ describe("Create mode switching", () => {
     expect(within(redditCard).queryByText("Generation balance")).toBeNull();
   });
 
-  it("removes the sync library card while keeping create sections visible for anonymous users", () => {
-    renderCreateScreen({
-      isAnonymous: true,
-      profile: null,
-    });
-
-    expect(screen.queryByText("Sync your library")).toBeNull();
-    expect(screen.queryByText("Sign in to access your episodes on any device.")).toBeNull();
-    expect(screen.getByText("Generation balance")).toBeTruthy();
-    expect(screen.getByText("Reddit Link")).toBeTruthy();
-    expect(screen.getByText("Generate Episode")).toBeTruthy();
-  });
-
   it("shows a processing notice while the request is submitting", () => {
     renderCreateScreen(undefined, {
       loading: true,

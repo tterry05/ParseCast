@@ -1035,20 +1035,6 @@ const styles = StyleSheet.create({
     flex: 1,
     marginTop: 0,
   },
-  offlineModeCard: {
-    gap: spacing.sm,
-    marginBottom: spacing.md,
-  },
-  offlineModeTitle: {
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  offlineModeBody: {
-    color: colors.light.textSecondary,
-  },
-  offlineModeButton: {
-    marginTop: spacing.xs,
-  },
   searchContainer: {
     marginBottom: spacing.md,
   },

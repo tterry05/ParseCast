@@ -245,39 +245,38 @@ export default function HomeScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
       <ScrollView
         style={ui.screen}
-        contentContainerStyle={[ui.contentContainer, { paddingTop: 0, paddingBottom: insets.bottom + spacing.xxxl }]}
+        contentContainerStyle={[ui.contentContainer, { paddingTop: insets.top + spacing.sm, paddingBottom: insets.bottom + spacing.xxxl }]}
         contentInsetAdjustmentBehavior="automatic"
       >
-        <GreetingHeader profile={profile} ui={ui} insets={insets} />
+        <GenerationForm
+          redditUrl={state.redditUrl}
+          setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
+          isGenerating={isGenerating}
+          onGenerate={handleGeneratePress}
+          showGenerationBalance={!hasPremiumAccess}
+          generationBalance={generationBalance}
+          isAnonymous={isAnonymous}
+          errorMessage={state.errorMessage}
+          generationMode={state.generationMode}
+          setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
+          voicePreference={voicePreference}
+          podcastHostVoiceId={state.podcastHostVoiceId}
+          setHostVoice={(val: VoiceId) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
+          podcastGuestVoiceId={state.podcastGuestVoiceId}
+          setGuestVoice={(val: VoiceId) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
+          palette={palette}
+          ui={ui}
+        />
 
-        <View style={{ paddingHorizontal: spacing.md }}>
-          <GenerationBalanceCard balance={generationBalance} isAnonymous={isAnonymous} palette={palette} ui={ui} />
+        {isAnonymous && !readOnlyModeEnabled && (
+          <AuthCtaCard accountRoute={accountRoute} ui={ui} />
+        )}
 
-          {isAnonymous && !readOnlyModeEnabled && (
-            <AuthCtaCard accountRoute={accountRoute} ui={ui} />
-          )}
-
-          {processingNotice ? (
-            <View style={styles.processingNotice}>
-              <Banner message={processingNotice} type="info" />
-            </View>
-          ) : null}
-
-          <GenerationForm
-            redditUrl={state.redditUrl}
-            setRedditUrl={(val: string) => dispatch({ type: "SET_REDDIT_URL", payload: val })}
-            isGenerating={isGenerating}
-            onGenerate={handleGeneratePress}
-            errorMessage={state.errorMessage}
-            generationMode={state.generationMode}
-            setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
-            podcastHostVoiceId={state.podcastHostVoiceId}
-            setHostVoice={(val: VoiceId) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
-            podcastGuestVoiceId={state.podcastGuestVoiceId}
-            setGuestVoice={(val: VoiceId) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
-            palette={palette}
-            ui={ui}
-          />
+        {processingNotice ? (
+          <View style={styles.processingNotice}>
+            <Banner message={processingNotice} type="info" />
+          </View>
+        ) : null}
 
         {state.cacheReuseNotice && (
           <CacheReuseNotice
@@ -296,16 +295,6 @@ export default function HomeScreen() {
         </View>
       </ScrollView>
     </KeyboardAvoidingView>
-  );
-}
-
-function GreetingHeader({ profile, ui, insets }: any) {
-  const greeting = useMemo(() => resolveGreetingByLocalHour(), []);
-  return (
-    <View style={[ui.headingContainer, { paddingTop: insets.top + spacing.sm, marginBottom: spacing.md }]}>
-      <Text style={ui.headingTitle}>{greeting}{profile?.email ? `, ${profile.email.split("@")[0]}` : ""}</Text>
-      <Text style={ui.headingSubtitle}>Paste a Reddit link to generate a new audio episode.</Text>
-    </View>
   );
 }
 
