@@ -405,7 +405,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
           const warningKey = `${requestKey}:${currentBootstrapStatus}`;
           if (bootstrapSkipWarningKeyRef.current !== warningKey) {
             bootstrapSkipWarningKeyRef.current = warningKey;
-            hotStoriesLogger.debug("hot-stories.fetch.skipped.bootstrap-not-ready", {
+            hotStoriesLogger.warn("hot-stories.fetch.skipped.bootstrap-not-ready", {
               reason,
               requestKey,
               bootstrapStatus: currentBootstrapStatus,

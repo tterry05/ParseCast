@@ -609,7 +609,7 @@ describe("useHotStoriesFeed cache behavior", () => {
     });
 
     expect(audioService.getHotStories).not.toHaveBeenCalled();
-    expect(getEventCalls(mockHotStoriesLogger.debug, "hot-stories.fetch.skipped.bootstrap-not-ready")).toHaveLength(1);
+    expect(getEventCalls(mockHotStoriesLogger.warn, "hot-stories.fetch.skipped.bootstrap-not-ready")).toHaveLength(1);
     expect(getEventCalls(mockHotStoriesLogger.debug, "hot-stories.fetch.start")).toHaveLength(0);
   });
 
