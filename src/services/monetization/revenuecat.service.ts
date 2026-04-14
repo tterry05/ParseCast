@@ -63,6 +63,60 @@ export interface RevenueCatCurrentOffering {
   packages: RevenueCatOfferingPackage[];
 }
 
+export interface RevenueCatTrialWindow {
+  isTrial: boolean;
+  trialStartsAt: string | null;
+  trialEndsAt: string | null;
+  trialGenerationCap: number;
+}
+
+function readOptionalIso(value: unknown): string | null {
+  if (typeof value !== "string" || value.trim().length === 0) {
+    return null;
+  }
+
+  const parsed = Date.parse(value);
+  return Number.isFinite(parsed) ? value : null;
+}
+
+export function resolveRevenueCatTrialWindow(customerInfo: CustomerInfo): RevenueCatTrialWindow {
+  const entitlement = customerInfo.entitlements.active[PRO_ENTITLEMENT_ID] as Record<string, unknown> | undefined;
+  if (!entitlement) {
+    return {
+      isTrial: false,
+      trialStartsAt: null,
+      trialEndsAt: null,
+      trialGenerationCap: 0,
+    };
+  }
+
+  const periodTypeRaw = typeof entitlement.periodType === "string" ? entitlement.periodType.toLowerCase() : "";
+  const isTrial = periodTypeRaw === "trial";
+  if (!isTrial) {
+    return {
+      isTrial: false,
+      trialStartsAt: null,
+      trialEndsAt: null,
+      trialGenerationCap: 0,
+    };
+  }
+
+  const trialEndsAt = readOptionalIso(entitlement.expirationDate);
+  const purchaseDate = readOptionalIso(entitlement.purchaseDate);
+  const latestPurchaseDate = readOptionalIso(entitlement.latestPurchaseDate);
+  const fallbackStart =
+    trialEndsAt && Number.isFinite(Date.parse(trialEndsAt))
+      ? new Date(Date.parse(trialEndsAt) - PRO_TRIAL_DAYS * MS_PER_DAY).toISOString()
+      : null;
+
+  return {
+    isTrial: true,
+    trialStartsAt: purchaseDate ?? latestPurchaseDate ?? fallbackStart,
+    trialEndsAt,
+    trialGenerationCap: PRO_TRIAL_GENERATION_CAP,
+  };
+}
+
 export function getSubscriptionStoreLabel(platform: "ios" | "android"): string {
   return platform === "ios" ? "App Store" : "Google Play";
 }

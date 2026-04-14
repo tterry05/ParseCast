@@ -60,7 +60,6 @@ function createServiceClient(results: {
     credit_balance: number;
     subscription_credits: number;
     trial_generations_remaining: number;
-    pro_generations_used?: number;
   }>;
   userQuotaUpdate?: QueryResult<{ user_id: string }>;
   userQuotaInsert?: QueryResult<any>;
@@ -580,6 +579,61 @@ describe("supabase/functions/revenuecat-webhook", () => {
           subscription_credits: 0,
           trial_generations_remaining: 50,
           pro_generations_used: 0,
+        })
+      );
+    });
+
+    it("applies trial credits for trial purchases", async () => {
+      const userId = "550e8400-e29b-41d4-a716-446655440000";
+      const eventId = "evt_trial_purchase";
+
+      const serviceClient = createServiceClient({
+        idempotencyMarkerUpsert: { data: { key: `revenuecat-webhook:${eventId}` }, error: null },
+        profileSelect: { data: { id: userId }, error: null },
+        profileUpdate: { data: { id: userId }, error: null },
+        userQuotaSelect: {
+          data: { user_id: userId, credit_balance: 0, subscription_credits: 0, trial_generations_remaining: 0 },
+          error: null,
+        },
+        userQuotaUpdate: { data: { user_id: userId }, error: null },
+      });
+
+      const { handler, readSupabaseEnvMock, createClientMock } = await loadWebhookHandler();
+
+      readSupabaseEnvMock.mockReturnValue({
+        supabaseUrl: "https://test.supabase.co",
+        supabaseAnonKey: "test-anon-key",
+        serviceRoleKey: "test-service-key",
+      });
+      createClientMock.mockReturnValue(serviceClient);
+
+      const response = await handler(
+        createWebhookRequest({
+          event: {
+            id: eventId,
+            type: "INITIAL_PURCHASE",
+            app_user_id: userId,
+            product_id: "postcast_premium_monthly_25",
+            period_type: "trial",
+            expiration_at_ms: 1735689600000,
+            event_timestamp_ms: 1234567890000,
+          },
+        })
+      );
+      const payload = await response.json();
+
+      expect(response.status).toBe(200);
+      expect(payload).toEqual({
+        accepted: true,
+        duplicate: false,
+        event_id: eventId,
+        event_type: "INITIAL_PURCHASE",
+        app_user_id: userId,
+      });
+      expect(serviceClient.userQuotaUpdatePayloads).toContainEqual(
+        expect.objectContaining({
+          subscription_credits: 0,
+          trial_generations_remaining: 50,
         })
       );
     });

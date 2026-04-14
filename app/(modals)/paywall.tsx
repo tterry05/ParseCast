@@ -242,7 +242,9 @@ export default function PaywallModalScreen() {
   }, [purchasePackageId, refreshMonetizationState, restoringPurchases]);
 
   const premiumCtaLabel = primaryPremiumPackage
-    ? `Start Premium (auto-renews monthly) — ${primaryPremiumPackage.localizedPrice}`
+    ? trialPackage
+      ? `Start ${PRO_TRIAL_DAYS}-day Pro trial — then ${primaryPremiumPackage.localizedPrice}/mo`
+      : `Start Premium (auto-renews monthly) — ${primaryPremiumPackage.localizedPrice}`
     : "Premium unavailable";
   const isPurchasingPremium =
     purchasePackageId !== null &&
