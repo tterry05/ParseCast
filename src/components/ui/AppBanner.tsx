@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 
 import { Banner } from "@/src/components/ui/Banner";
-import { useUserStore } from "@/src/store";
+import { useSystemStore, useUserStore } from "@/src/store";
 import { spacing } from "@/src/theme";
 
 interface AppBannerProps {
@@ -16,40 +16,68 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
   const insets = useSafeAreaInsets();
   const bannerMessage = useUserStore((state) => state.safetyToggles.bannerMessage);
   const bannerType = useUserStore((state) => state.safetyToggles.bannerType);
+  const isOffline = useSystemStore((state) => state.isOffline);
   const [dismissedBannerKey, setDismissedBannerKey] = useState<string | null>(null);
 
-  const bannerKey = useMemo(() => {
+  const resolvedBanner = useMemo(() => {
+    if (isOffline) {
+      return {
+        message: "You're offline. ParseCast is in downloaded-only mode.",
+        type: "warning" as const,
+        dismissible: false,
+      };
+    }
+
     if (!bannerMessage || !bannerType) {
       return null;
     }
 
-    return `${bannerType}:${bannerMessage}`;
-  }, [bannerMessage, bannerType]);
+    return {
+      message: bannerMessage,
+      type: bannerType,
+      dismissible: true,
+    };
+  }, [bannerMessage, bannerType, isOffline]);
 
-  if (!bannerMessage || !bannerType || bannerKey === dismissedBannerKey) {
+  const bannerKey = useMemo(() => {
+    if (!resolvedBanner) {
+      return null;
+    }
+
+    return `${resolvedBanner.type}:${resolvedBanner.message}`;
+  }, [resolvedBanner]);
+
+  if (!resolvedBanner) {
     return null;
   }
 
-  const dismissTextColor = getDismissTextColor(bannerType);
+  if (resolvedBanner.dismissible && bannerKey === dismissedBannerKey) {
+    return null;
+  }
+
+  const dismissTextColor = getDismissTextColor(resolvedBanner.type);
   const dismissButtonRight = insets.right + spacing.lg;
   const containerPaddingRight = dismissButtonRight + DISMISS_BUTTON_SIZE;
+  const containerPadding = resolvedBanner.dismissible ? { paddingRight: containerPaddingRight } : null;
 
   return (
     <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
-      <View style={[styles.container, { paddingRight: containerPaddingRight }]} testID="app-banner-container">
-        <Banner message={bannerMessage} type={bannerType} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss admin banner"
-          hitSlop={8}
-          onPress={() => {
-            setDismissedBannerKey(bannerKey);
-          }}
-          style={[styles.dismissButton, { right: dismissButtonRight }]}
-          testID="app-banner-dismiss"
-        >
-          <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
-        </Pressable>
+      <View style={[styles.container, containerPadding]} testID="app-banner-container">
+        <Banner message={resolvedBanner.message} type={resolvedBanner.type} />
+        {resolvedBanner.dismissible ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss admin banner"
+            hitSlop={8}
+            onPress={() => {
+              setDismissedBannerKey(bannerKey);
+            }}
+            style={[styles.dismissButton, { right: dismissButtonRight }]}
+            testID="app-banner-dismiss"
+          >
+            <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

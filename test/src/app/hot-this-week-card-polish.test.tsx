@@ -1,11 +1,12 @@
 import React from "react";
 import { fireEvent, render, screen } from "@testing-library/react-native";
-import { StyleSheet } from "react-native";
+import { Alert, StyleSheet } from "react-native";
 
 import HomeScreen from "@/app/(tabs)/index";
 import { useDownloads, type DownloadsState } from "@/src/features/downloads";
 import { useHotStoriesFeed } from "@/src/features/hot-stories";
 import type { HotStoryCardModel, UseHotStoriesFeedResult } from "@/src/features/hot-stories/hooks/useHotStoriesFeed";
+import { useOfflineState } from "@/src/hooks/useOfflineState";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -43,6 +44,10 @@ jest.mock("@/src/features/downloads", () => ({
   useDownloads: jest.fn(),
 }));
 
+jest.mock("@/src/hooks/useOfflineState", () => ({
+  useOfflineState: jest.fn(),
+}));
+
 jest.mock("@/src/store", () => ({
   useAudioStore: jest.fn(),
   useUserStore: jest.fn(),
@@ -50,6 +55,7 @@ jest.mock("@/src/store", () => ({
 
 const mockUseHotStoriesFeed = useHotStoriesFeed as jest.MockedFunction<typeof useHotStoriesFeed>;
 const mockUseDownloads = useDownloads as jest.MockedFunction<typeof useDownloads>;
+const mockUseOfflineState = useOfflineState as jest.MockedFunction<typeof useOfflineState>;
 const mockUseAudioStore = useAudioStore as jest.MockedFunction<typeof useAudioStore>;
 const mockUseUserStore = useUserStore as jest.MockedFunction<typeof useUserStore>;
 
@@ -191,6 +197,7 @@ function mockStores(overrides?: { user?: Partial<UserState>; audio?: Partial<Aud
 describe("Hot This Week card polish", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseOfflineState.mockReturnValue(false);
     mockStores();
     mockUseDownloads.mockReturnValue(createDownloadsState());
     mockUseHotStoriesFeed.mockReturnValue({
@@ -329,5 +336,26 @@ describe("Hot This Week card polish", () => {
 
     expect(screen.getByText("Story title")).toBeTruthy();
     expect(screen.queryByText("Swearing story")).toBeNull();
+  });
+
+  it("shows offline mode and blocks like actions without connectivity", () => {
+    const toggleLike = jest.fn(async () => null);
+    const alertSpy = jest.spyOn(Alert, "alert").mockImplementation(() => undefined);
+
+    mockUseOfflineState.mockReturnValue(true);
+    mockUseHotStoriesFeed.mockReturnValue(
+      createHotStoriesState({
+        toggleLike,
+      })
+    );
+
+    render(<HomeScreen />);
+
+    expect(screen.getByTestId("hot-this-week-offline-card")).toBeTruthy();
+    fireEvent.press(screen.getByText(/^\s*Like\s*$/));
+
+    expect(toggleLike).not.toHaveBeenCalled();
+    expect(alertSpy).toHaveBeenCalledWith("You're offline", "Likes are unavailable offline. Reconnect to save likes.");
+    alertSpy.mockRestore();
   });
 });

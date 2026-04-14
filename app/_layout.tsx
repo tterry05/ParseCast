@@ -11,6 +11,7 @@ import { AppBanner } from "@/src/components/ui/AppBanner";
 import { BootstrapGate } from "@/src/features/bootstrap/components/BootstrapGate";
 import { PlayerProvider } from "@/src/features/player";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useOfflineStatusSync } from "@/src/hooks/useOfflineStatusSync";
 import { colors } from "@/src/theme";
 import { ensureReactNativeVersionCompat } from "@/src/utils/react-native-version-compat";
 
@@ -34,6 +35,7 @@ export default function RootLayout() {
 
 function RootLayoutNav() {
   const colorScheme = useColorScheme();
+  useOfflineStatusSync();
 
   useEffect(() => {
     void SplashScreen.hideAsync();
