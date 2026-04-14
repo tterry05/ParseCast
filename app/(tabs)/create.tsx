@@ -117,6 +117,7 @@ export default function HomeScreen() {
   const isAnonymous = useUserStore((state) => state.isAnonymous);
   const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
+  const isOffline = useOfflineState();
   const generationBalance = useMemo(() => resolveGenerationBalance(entitlements), [entitlements]);
   const hasPremiumAccess =
     planTier === "pro" || entitlements.proAccess === "active";

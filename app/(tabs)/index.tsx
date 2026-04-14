@@ -287,6 +287,14 @@ export default function HotStoriesScreen() {
       return;
     }
 
+    if (isOffline) {
+      Alert.alert(
+        "You're offline",
+        "Feed refresh and search need internet access. Open Library to play downloaded episodes."
+      );
+      return;
+    }
+
     const query = searchQueryDraft.trim();
     dispatch({ type: "START_SEARCH" });
 
@@ -303,7 +311,7 @@ export default function HotStoriesScreen() {
     } finally {
       dispatch({ type: "FINISH_SEARCH" });
     }
-  }, [filters.age, filters.sort, isApplyingSearch, refetch, searchQueryDraft]);
+  }, [filters.age, filters.sort, isApplyingSearch, isOffline, refetch, searchQueryDraft]);
 
   const handleAccountPress = useCallback(() => {
     router.push(accountRoute);
@@ -1034,6 +1042,20 @@ const styles = StyleSheet.create({
   authCtaSecondaryButton: {
     flex: 1,
     marginTop: 0,
+  },
+  offlineModeCard: {
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  offlineModeTitle: {
+    fontSize: 15,
+    fontWeight: "800",
+  },
+  offlineModeBody: {
+    color: colors.light.textSecondary,
+  },
+  offlineModeButton: {
+    marginTop: spacing.xs,
   },
   searchContainer: {
     marginBottom: spacing.md,

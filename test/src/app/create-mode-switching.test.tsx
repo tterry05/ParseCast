@@ -6,7 +6,6 @@ import CreateScreen from "@/app/(tabs)/create";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
 import { useOfflineState } from "@/src/hooks/useOfflineState";
-import { getSupportedVoices } from "@/src/services";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import type { MonetizationState } from "@/src/types/monetization";
@@ -166,6 +165,7 @@ function renderCreateScreen(overrides?: Partial<CreateUserState>, generateOverri
 describe("Create mode switching", () => {
   beforeEach(() => {
     jest.clearAllMocks();
+    mockUseOfflineState.mockReturnValue(false);
   });
 
   it("renders the Reddit card first and removes the greeting header", () => {
@@ -345,5 +345,20 @@ describe("Create mode switching", () => {
     });
 
     expect(screen.getByText("Submitting to the queue...")).toBeTruthy();
+  });
+
+  it("blocks generation requests while offline", async () => {
+    mockUseOfflineState.mockReturnValue(true);
+    renderCreateScreen();
+
+    fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), "https://www.reddit.com/r/reactnative/comments/abc123/example_post/");
+
+    await act(async () => {
+      fireEvent.press(screen.getByText("Generate Episode"));
+      await Promise.resolve();
+    });
+
+    expect(mockGenerateAudio).not.toHaveBeenCalled();
+    expect(screen.getByText("You're offline. Connect to the internet to generate new episodes.")).toBeTruthy();
   });
 });

@@ -62,20 +62,22 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
 
   return (
     <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
-      <View style={[styles.container, { paddingRight: Math.max(spacing.md, insets.right + spacing.md) }]}>
-        <Banner message={bannerMessage} type={bannerType} />
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Dismiss admin banner"
-          hitSlop={8}
-          onPress={() => {
-            setDismissedBannerKey(bannerKey);
-          }}
-          style={[styles.dismissButton, { right: Math.max(spacing.md, insets.right + spacing.sm) }]}
-          testID="app-banner-dismiss"
-        >
-          <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
-        </Pressable>
+      <View style={[styles.container, containerPadding]} testID="app-banner-container">
+        <Banner message={resolvedBanner.message} type={resolvedBanner.type} />
+        {resolvedBanner.dismissible ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss admin banner"
+            hitSlop={8}
+            onPress={() => {
+              setDismissedBannerKey(bannerKey);
+            }}
+            style={[styles.dismissButton, { right: dismissButtonRight }]}
+            testID="app-banner-dismiss"
+          >
+            <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>
+          </Pressable>
+        ) : null}
       </View>
     </View>
   );

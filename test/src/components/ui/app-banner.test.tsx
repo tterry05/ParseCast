@@ -190,5 +190,25 @@ describe("AppBanner", () => {
     expect(buttonProps.accessibilityLabel).toBe("Dismiss admin banner");
     expect(buttonProps.accessibilityRole).toBe("button");
   });
+
+  it("shows a non-dismissible offline banner when connectivity is lost", () => {
+    setOfflineState(true);
+    setBannerState(null, null);
+
+    render(<AppBanner topInset={12} />);
+
+    expect(screen.getByText("You're offline. ParseCast is in downloaded-only mode.")).toBeTruthy();
+    expect(screen.queryByTestId("app-banner-dismiss")).toBeNull();
+  });
+
+  it("prioritizes the offline message over admin banners", () => {
+    setOfflineState(true);
+    setBannerState("Maintenance tonight", "warning");
+
+    render(<AppBanner topInset={12} />);
+
+    expect(screen.getByText("You're offline. ParseCast is in downloaded-only mode.")).toBeTruthy();
+    expect(screen.queryByText("Maintenance tonight")).toBeNull();
+  });
 });
 
