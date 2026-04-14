@@ -11,12 +11,8 @@ describe("BackgroundAudioService", () => {
   let service: BackgroundAudioService;
 
   beforeEach(() => {
-    BackgroundAudioService.resetForTests();
+    // Get fresh instance for each test
     service = BackgroundAudioService.getInstance();
-  });
-
-  afterEach(() => {
-    BackgroundAudioService.resetForTests();
   });
 
   describe("singleton pattern", () => {
