@@ -13,9 +13,6 @@ Create `.env.local`:
 ```env
 EXPO_PUBLIC_SUPABASE_URL=
 EXPO_PUBLIC_SUPABASE_ANON_KEY=
-EXPO_PUBLIC_HCAPTCHA_SITE_KEY=
-# Optional override (defaults to https://hcaptcha.com)
-EXPO_PUBLIC_HCAPTCHA_BASE_URL=
 ```
 
 RevenueCat/AdMob keys are optional for early testing.
@@ -66,6 +63,7 @@ For features requiring native integration (background playback, advanced audio l
 ### Building a Dev Client
 
 **Android (APK):**
+
 ```bash
 # Cloud build via EAS
 npm run build:dev:android
@@ -75,6 +73,7 @@ npm run build:dev:android:local
 ```
 
 **iOS (Physical device only):**
+
 ```bash
 npm run build:dev:ios
 ```
