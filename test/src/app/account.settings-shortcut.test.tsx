@@ -3,7 +3,6 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react-nativ
 import { Linking, Platform } from "react-native";
 
 import AccountScreen from "@/app/(tabs)/account";
-import { resolvePremiumAccountSummary } from "@/src/services";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
 import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
@@ -201,16 +200,6 @@ const baseAudioState: AccountAudioState = {
   resetAudioState: jest.fn(),
 };
 const signupBonusMessage = `Create an account to get ${SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.`;
-const premiumExpiryDateFormat: Intl.DateTimeFormatOptions = {
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-  timeZone: "UTC",
-};
-
-function formatPremiumExpiryDate(value: string): string {
-  return new Date(value).toLocaleDateString("en-US", premiumExpiryDateFormat);
-}
 
 function createMonetizationState(
   overrides?: Partial<AppStore["monetization"]> & {

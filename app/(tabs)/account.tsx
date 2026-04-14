@@ -17,7 +17,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { ACCOUNT_DELETE_URL } from "@/src/features/trust/constants";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { ProfileService, resolvePremiumAccountSummary } from "@/src/services";
-import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization";
+import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
+import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { EntitlementStatus, Entitlements, PremiumAccountSummary, UserProfile } from "@/src/types";
@@ -29,11 +30,6 @@ const ACCOUNT_PAYWALL_ROUTE = "/(modals)/paywall";
 const APPLE_SUBSCRIPTION_MANAGE_URL = "https://apps.apple.com/account/subscriptions";
 const GOOGLE_SUBSCRIPTION_MANAGE_URL = "https://play.google.com/store/account/subscriptions";
 const SIGNUP_BONUS_MESSAGE = `Create an account to get ${SIGNUP_BONUS_GENERATIONS} extra generations and keep your library synced.`;
-const PREMIUM_EXPIRY_DATE_FORMAT: Intl.DateTimeFormatOptions = {
-  year: "numeric",
-  month: "long",
-  day: "numeric",
-};
 
 type AuthMode = "signin" | "signup";
 type AuthStep = "credentials" | "verify-email";
@@ -576,6 +572,11 @@ export default function AccountScreen() {
         <View style={ui.heroCard}>
           <Text style={ui.heroTitle}>Account</Text>
           <Text style={ui.heroSubtitle}>Sign in to manage subscriptions, sync your library, and update account preferences.</Text>
+        </View>
+
+        <View style={ui.card}>
+          <Text style={ui.sectionTitle}>Why create an account</Text>
+          <Text style={ui.bodyText}>{SIGNUP_BONUS_MESSAGE}</Text>
         </View>
 
         {readOnlyModeEnabled && (
