@@ -25,7 +25,7 @@ import {
   mapProblem,
 } from "@/src/services/edge-function.service";
 import { showPlaybackVideoAd } from "@/src/services/monetization/ads.service";
-import { resolveTrialWindow } from "@/src/services/monetization/trial";
+import { PRO_GENERATIONS_CAP, resolveTrialWindow } from "@/src/services/monetization/trial";
 
 function parseFiniteNumber(value: unknown): number | null {
   if (typeof value === "number" && Number.isFinite(value)) {
@@ -139,6 +139,7 @@ export interface PremiumAccountSummaryInput {
   generationAccess: Entitlements["generationAccess"];
   trialGenerationsRemaining: number;
   subscriptionCredits: number;
+  proGenerationsRemaining?: number;
   rewardedGrantCount: number;
 }
 
@@ -290,13 +291,29 @@ export function resolvePremiumAccountSummary(input: PremiumAccountSummaryInput):
 function extractEntitlementSnapshot(record: Record<string, unknown>): EntitlementSnapshot {
   const subscriptionCreditsCandidate = record.subscriptionCredits ?? record.subscription_credits;
   const trialRemainingCandidate = record.trialRemaining ?? record.trial_remaining;
+  const proGenerationsRemainingCandidate =
+    record.proGenerationsRemaining ?? record.pro_generations_remaining ?? subscriptionCreditsCandidate;
+  const proGenerationsUsedCandidate = record.proGenerationsUsed ?? record.pro_generations_used;
+  const proGenerationsCapCandidate = record.proGenerationsCap ?? record.pro_generations_cap;
   const rewardedGrantCountCandidate = record.rewardedGrantCount ?? record.rewarded_grant_count;
   const isPremiumCandidate = record.isPremium ?? record.is_premium;
   const premiumExpiresAtCandidate = record.premiumExpiresAt ?? record.premium_expires_at;
+  const proGenerationsCap = Math.max(parseNonNegativeNumber(proGenerationsCapCandidate, PRO_GENERATIONS_CAP), PRO_GENERATIONS_CAP);
+  const proGenerationsRemaining = Math.min(parseNonNegativeNumber(proGenerationsRemainingCandidate), proGenerationsCap);
+  const parsedProGenerationsUsed = parseFiniteNumber(proGenerationsUsedCandidate);
+  const proGenerationsUsed =
+    parsedProGenerationsUsed === null
+      ? proGenerationsRemaining > 0
+        ? Math.max(proGenerationsCap - proGenerationsRemaining, 0)
+        : 0
+      : Math.min(Math.max(parsedProGenerationsUsed, 0), proGenerationsCap);
 
   return {
     subscriptionCredits: parseNonNegativeNumber(subscriptionCreditsCandidate),
     trialRemaining: parseNonNegativeNumber(trialRemainingCandidate),
+    proGenerationsRemaining,
+    proGenerationsUsed,
+    proGenerationsCap,
     rewardedGrantCount: parseNonNegativeNumber(rewardedGrantCountCandidate),
     isPremium: parseBoolean(isPremiumCandidate),
     premiumExpiresAt: parseOptionalIsoTimestamp(premiumExpiresAtCandidate),
@@ -562,11 +579,18 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
   const requiredCreditsCandidate = entitlementRecord.requiredCredits ?? entitlementRecord.required_credits;
   const subscriptionCreditsCandidate = entitlementRecord.subscriptionCredits ?? entitlementRecord.subscription_credits;
   const trialRemainingCandidate = entitlementRecord.trialRemaining ?? entitlementRecord.trial_remaining;
+  const proGenerationsRemainingCandidate =
+    entitlementRecord.proGenerationsRemaining ?? entitlementRecord.pro_generations_remaining;
+  const proGenerationsUsedCandidate = entitlementRecord.proGenerationsUsed ?? entitlementRecord.pro_generations_used;
+  const proGenerationsCapCandidate = entitlementRecord.proGenerationsCap ?? entitlementRecord.pro_generations_cap;
   const rewardedGrantCountCandidate = entitlementRecord.rewardedGrantCount ?? entitlementRecord.rewarded_grant_count;
   const premiumRequiredCandidate = entitlementRecord.premiumRequired ?? entitlementRecord.premium_required;
   const requiredCredits = parseFiniteNumber(requiredCreditsCandidate);
   const subscriptionCredits = parseFiniteNumber(subscriptionCreditsCandidate);
   const trialRemaining = parseFiniteNumber(trialRemainingCandidate);
+  const proGenerationsRemaining = parseFiniteNumber(proGenerationsRemainingCandidate);
+  const proGenerationsUsed = parseFiniteNumber(proGenerationsUsedCandidate);
+  const proGenerationsCap = parseFiniteNumber(proGenerationsCapCandidate);
   const rewardedGrantCount = parseFiniteNumber(rewardedGrantCountCandidate);
 
   return {
@@ -574,6 +598,9 @@ function extractEntitlementProblemMetadata(payload: unknown): ProblemDetails["en
     ...(requiredCredits !== null ? { requiredCredits } : {}),
     ...(subscriptionCredits !== null ? { subscriptionCredits } : {}),
     ...(trialRemaining !== null ? { trialRemaining } : {}),
+    ...(proGenerationsRemaining !== null ? { proGenerationsRemaining } : {}),
+    ...(proGenerationsUsed !== null ? { proGenerationsUsed } : {}),
+    ...(proGenerationsCap !== null ? { proGenerationsCap } : {}),
     ...(rewardedGrantCount !== null ? { rewardedGrantCount } : {}),
     ...(typeof premiumRequiredCandidate === "boolean" ? { premiumRequired: premiumRequiredCandidate } : {}),
   };

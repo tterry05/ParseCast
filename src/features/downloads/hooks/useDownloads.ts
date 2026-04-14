@@ -203,9 +203,12 @@ export function useDownloads(): DownloadsState {
         void downloadService.markAccessed(userId, episode.id);
       }
 
+      const remoteAudioUrl = episode.remoteAudioUrl ?? episode.audioUrl;
+
       return {
         ...episode,
         audioUrl: downloaded.localFileUri,
+        remoteAudioUrl,
       };
     },
     [downloadByEpisodeId, isAnonymous, userId]

@@ -13,6 +13,7 @@ export interface Episode {
   sourcePostId: string | null;
   sourceAuthor: string | null;
   audioUrl: string;
+  remoteAudioUrl?: string;
   audioMimeType: string;
   durationSeconds: number | null;
   voiceId: VoiceId;

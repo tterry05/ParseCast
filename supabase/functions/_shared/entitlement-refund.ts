@@ -34,6 +34,7 @@ interface UserQuotaCounterRow {
   subscription_credits: number;
   trial_generations_remaining: number;
   credit_balance: number;
+  pro_generations_used: number;
 }
 
 interface RewardedGrantRow {
@@ -43,6 +44,7 @@ interface RewardedGrantRow {
 type UsageLedgerState = "marked" | "already_refunded" | "missing_ledger";
 
 const MAX_QUOTA_REFUND_RETRIES = 5;
+const PRO_GENERATIONS_CAP = 75;
 const USER_ENTITLEMENT_LEDGER_TABLE = "generation_character_usage_ledger";
 const ANONYMOUS_ENTITLEMENT_LEDGER_TABLE = "anonymous_character_usage_ledger";
 
@@ -186,7 +188,7 @@ async function restoreUsageLedgerFlag(
 async function withUserQuotaCounterUpdate(
   authContext: AuthContext,
   updateCounter: (row: UserQuotaCounterRow) => {
-    field: "subscription_credits" | "trial_generations_remaining" | "credit_balance";
+    field: "trial_generations_remaining" | "credit_balance";
     from: number;
     to: number;
   }
@@ -194,7 +196,7 @@ async function withUserQuotaCounterUpdate(
   for (let attempt = 0; attempt < MAX_QUOTA_REFUND_RETRIES; attempt += 1) {
     const { data: quotaRow, error: quotaError } = await authContext.serviceClient
       .from("user_quotas")
-      .select("user_id, subscription_credits, trial_generations_remaining, credit_balance")
+      .select("user_id, subscription_credits, trial_generations_remaining, credit_balance, pro_generations_used")
       .eq("user_id", authContext.userId)
       .limit(1)
       .maybeSingle<UserQuotaCounterRow>();
@@ -235,11 +237,58 @@ async function refundSubscriptionCredits(
   authContext: AuthContext,
   requiredCredits: number
 ): Promise<void> {
-  await withUserQuotaCounterUpdate(authContext, (row) => ({
-    field: "subscription_credits",
-    from: row.subscription_credits,
-    to: row.subscription_credits + Math.max(1, Math.floor(requiredCredits)),
-  }));
+  const creditIncrement = Math.max(1, Math.floor(requiredCredits));
+
+  for (let attempt = 0; attempt < MAX_QUOTA_REFUND_RETRIES; attempt += 1) {
+    const { data: quotaRow, error: quotaError } = await authContext.serviceClient
+      .from("user_quotas")
+      .select("user_id, subscription_credits, pro_generations_used")
+      .eq("user_id", authContext.userId)
+      .limit(1)
+      .maybeSingle<Pick<UserQuotaCounterRow, "user_id" | "subscription_credits" | "pro_generations_used">>();
+
+    if (quotaError) {
+      throw new Error(`Could not load user quota for refund: ${quotaError.message}`);
+    }
+
+    if (!quotaRow) {
+      throw new Error("Could not load user quota for refund: row not found.");
+    }
+
+    const refundableCredits = Math.min(
+      creditIncrement,
+      Math.max(PRO_GENERATIONS_CAP - quotaRow.subscription_credits, 0)
+    );
+
+    if (refundableCredits === 0) {
+      return;
+    }
+
+    const nextSubscriptionCredits = quotaRow.subscription_credits + refundableCredits;
+    const nextProGenerationsUsed = Math.max(quotaRow.pro_generations_used - refundableCredits, 0);
+    const { data: updatedRow, error: updateError } = await authContext.serviceClient
+      .from("user_quotas")
+      .update({
+        subscription_credits: nextSubscriptionCredits,
+        pro_generations_used: nextProGenerationsUsed,
+      })
+      .eq("user_id", authContext.userId)
+      .eq("subscription_credits", quotaRow.subscription_credits)
+      .eq("pro_generations_used", quotaRow.pro_generations_used)
+      .select("user_id")
+      .limit(1)
+      .maybeSingle<{ user_id: string }>();
+
+    if (updateError) {
+      throw new Error(`Could not update user quota refund: ${updateError.message}`);
+    }
+
+    if (updatedRow) {
+      return;
+    }
+  }
+
+  throw new Error("Could not apply entitlement refund due to concurrent quota updates.");
 }
 
 async function refundTrialGeneration(authContext: AuthContext): Promise<void> {

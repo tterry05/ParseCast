@@ -487,6 +487,8 @@ export default function AccountScreen() {
       generationAccess,
       trialGenerationsRemaining: entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining,
       subscriptionCredits: entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits,
+      proGenerationsRemaining:
+        entitlements?.proGenerationsRemaining ?? entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits,
       rewardedGrantCount: entitlements?.rewardedGrantCount ?? accountProfile.rewardedGrantCount,
     });
   }, [monetizationState, profile]);
@@ -516,7 +518,9 @@ export default function AccountScreen() {
     const accountProfile = profile as AccountProfile;
     const entitlements = monetizationState?.entitlements;
     const membershipBalances = {
-      subscriptionCredits: toNonNegativeInt(entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits),
+      proGenerationsRemaining: toNonNegativeInt(
+        entitlements?.proGenerationsRemaining ?? entitlements?.subscriptionCredits ?? accountProfile.subscriptionCredits
+      ),
       trialGenerationsRemaining: toNonNegativeInt(
         entitlements?.trialGenerationsRemaining ?? accountProfile.trialGenerationsRemaining
       ),
@@ -563,7 +567,7 @@ export default function AccountScreen() {
             onPress={handleOpenDeletePage}
             disabled={state.loading}
           >
-            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>Delete Account or Account Data</Text>
+            <Text style={[ui.secondaryButtonText, styles.deleteLinkText]}>Delete Account/Account Data</Text>
           </Pressable>
         </View>
       </ScrollView>
@@ -632,7 +636,7 @@ interface UserProfileSectionProps {
   premiumSummary: PremiumAccountSummary | null;
   premiumExpiration: PremiumExpirationMetadata | null;
   membershipBalances: {
-    subscriptionCredits: number;
+    proGenerationsRemaining: number;
     trialGenerationsRemaining: number;
   };
   onOpenPremiumPlans: () => void;
@@ -697,6 +701,7 @@ function UserProfileSection({
       generationAccess: "unknown",
       trialGenerationsRemaining: profile.trialGenerationsRemaining,
       subscriptionCredits: profile.subscriptionCredits,
+      proGenerationsRemaining: profile.subscriptionCredits,
       rewardedGrantCount: profile.rewardedGrantCount,
     });
   const badgeStyle = resolveStatusBadgeStyle(summary.status, palette);

@@ -2,7 +2,7 @@ import type { ProfileRow, UserProfile, UserQuotaRow } from "@/src/types";
 import type { User } from "@supabase/supabase-js";
 import { runtimeConfig } from "@/src/config/runtime";
 import { invokeEdgeFunction, mapFunctionError } from "@/src/services/edge-function.service";
-import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
+import { INSTALL_BONUS_GENERATIONS, PRO_GENERATIONS_CAP } from "@/src/services/monetization/trial";
 import { supabase } from "@/src/services/supabase";
 
 function getErrorMessage(error: unknown, fallback: string): string {
@@ -40,10 +40,14 @@ export function mapProfileRow(row: ProfileRow): UserProfile {
   const adRewardChars = row.ad_reward_chars ?? 0;
   const totalBudgetChars = Math.max(baseCharLimit + adRewardChars, 0);
   const remainingChars = Math.max(totalBudgetChars - charsUsedToday, 0);
-  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? SIGNUP_BONUS_GENERATIONS, 0);
-  const subscriptionCredits = Math.max(row.subscription_credits ?? 0, 0);
+  const trialGenerationsRemaining = Math.max(row.trial_generations_remaining ?? INSTALL_BONUS_GENERATIONS, 0);
   const isPremium = Boolean(row.is_premium);
   const premiumExpiresAt = row.premium_expires_at ?? null;
+  const premiumExpiresAtMs = Date.parse(premiumExpiresAt ?? "");
+  const hasActivePremium = isPremium && Number.isFinite(premiumExpiresAtMs) && premiumExpiresAtMs > Date.now();
+  const subscriptionCredits = hasActivePremium
+    ? Math.min(Math.max(row.subscription_credits ?? 0, 0), PRO_GENERATIONS_CAP)
+    : 0;
   const rewardedGrantCount = Math.max(row.rewarded_grant_count ?? 0, 0);
 
   return {
@@ -1023,7 +1027,7 @@ export class ProfileService implements IProfileService {
       lastResetAt: null,
       createdAt: null,
       updatedAt: null,
-      trialGenerationsRemaining: SIGNUP_BONUS_GENERATIONS,
+      trialGenerationsRemaining: INSTALL_BONUS_GENERATIONS,
       subscriptionCredits: 0,
       isPremium: false,
       premiumExpiresAt: null,
@@ -1048,7 +1052,7 @@ export class ProfileService implements IProfileService {
     const { error: quotaUpsertError } = await supabase.from("user_quotas").upsert(
       {
         user_id: userId,
-        trial_generations_remaining: SIGNUP_BONUS_GENERATIONS,
+        trial_generations_remaining: 0,
       },
       {
         onConflict: "user_id",

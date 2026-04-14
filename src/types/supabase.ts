@@ -36,6 +36,7 @@ export interface UserQuotaRow {
   last_reset_at: string;
   trial_generations_remaining: number;
   subscription_credits: number;
+  pro_generations_used: number;
   credit_balance: number;
   rewarded_grant_count: number;
   created_at: string;

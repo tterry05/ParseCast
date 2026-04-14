@@ -7,7 +7,7 @@ import { ACCOUNT_DELETE_URL } from "@/src/features/trust/constants";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
-const DELETE_ACCOUNT_ACTION_LABEL = "Delete Account or Account Data";
+const DELETE_ACCOUNT_ACTION_LABEL = "Delete Account/Account Data";
 
 type MockProfileService = {
   signUpWithEmail: jest.Mock;

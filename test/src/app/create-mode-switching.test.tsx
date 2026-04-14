@@ -6,6 +6,7 @@ import CreateScreen from "@/app/(tabs)/create";
 import { useGenerateAudio } from "@/src/features/generation";
 import { useLibrary } from "@/src/features/library";
 import { useOfflineState } from "@/src/hooks/useOfflineState";
+import { getSupportedVoices } from "@/src/services";
 import { useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 import type { MonetizationState } from "@/src/types/monetization";
@@ -251,17 +252,20 @@ describe("Create mode switching", () => {
   it("queues a podcast request with user-selected non-default host and guest voices", async () => {
     renderCreateScreen();
     mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
+    const supportedVoices = getSupportedVoices();
+    const expectedHostVoice = supportedVoices[(supportedVoices.indexOf("Zephyr") + 1) % supportedVoices.length]!;
+    const expectedGuestVoice = supportedVoices[(supportedVoices.indexOf("Kore") + 1) % supportedVoices.length]!;
 
     act(() => {
       fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
     });
 
-    await waitFor(() => expect(screen.getByTestId("host-voice-Kore")).toBeTruthy());
-    await waitFor(() => expect(screen.getByTestId("guest-voice-Puck")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("podcast-host-voice-picker")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("podcast-guest-voice-picker")).toBeTruthy());
 
     act(() => {
-      fireEvent.press(screen.getByTestId("host-voice-Kore"));
-      fireEvent.press(screen.getByTestId("guest-voice-Puck"));
+      fireEvent.press(screen.getByTestId("podcast-host-voice-picker"));
+      fireEvent.press(screen.getByTestId("podcast-guest-voice-picker"));
     });
 
     const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
@@ -276,10 +280,10 @@ describe("Create mode switching", () => {
       expect(mockGenerateAudio).toHaveBeenCalledWith(
         expect.objectContaining({
           redditUrl,
-          voiceId: "Kore",
+          voiceId: expectedHostVoice,
           mode: "podcast",
-          podcastHostVoiceId: "Kore",
-          podcastGuestVoiceId: "Puck",
+          podcastHostVoiceId: expectedHostVoice,
+          podcastGuestVoiceId: expectedGuestVoice,
         })
       )
     );
@@ -288,18 +292,35 @@ describe("Create mode switching", () => {
   it("allows selecting the same voice for podcast host and speaker", async () => {
     renderCreateScreen();
     mockGenerateAudio.mockResolvedValue({ outcome: "queued" } as never);
+    const supportedVoices = getSupportedVoices();
+    const sharedVoice = "Puck";
+    const hostSelectionSteps =
+      (supportedVoices.indexOf(sharedVoice) - supportedVoices.indexOf("Zephyr") + supportedVoices.length) %
+      supportedVoices.length;
+    const guestSelectionSteps =
+      (supportedVoices.indexOf(sharedVoice) - supportedVoices.indexOf("Kore") + supportedVoices.length) %
+      supportedVoices.length;
 
     act(() => {
       fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
     });
 
-    await waitFor(() => expect(screen.getByTestId("host-voice-Puck")).toBeTruthy());
-    await waitFor(() => expect(screen.getByTestId("guest-voice-Puck")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("podcast-host-voice-picker")).toBeTruthy());
+    await waitFor(() => expect(screen.getByTestId("podcast-guest-voice-picker")).toBeTruthy());
 
-    act(() => {
-      fireEvent.press(screen.getByTestId("host-voice-Puck"));
-      fireEvent.press(screen.getByTestId("guest-voice-Puck"));
-    });
+    for (let i = 0; i < hostSelectionSteps; i += 1) {
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("podcast-host-voice-picker"));
+        await Promise.resolve();
+      });
+    }
+
+    for (let i = 0; i < guestSelectionSteps; i += 1) {
+      await act(async () => {
+        fireEvent.press(screen.getByTestId("podcast-guest-voice-picker"));
+        await Promise.resolve();
+      });
+    }
 
     const redditUrl = "https://www.reddit.com/r/reactnative/comments/abc123/example_post/";
     fireEvent.changeText(screen.getByPlaceholderText("https://reddit.com/r/..."), redditUrl);
@@ -313,10 +334,10 @@ describe("Create mode switching", () => {
       expect(mockGenerateAudio).toHaveBeenCalledWith(
         expect.objectContaining({
           redditUrl,
-          voiceId: "Puck",
+          voiceId: sharedVoice,
           mode: "podcast",
-          podcastHostVoiceId: "Puck",
-          podcastGuestVoiceId: "Puck",
+          podcastHostVoiceId: sharedVoice,
+          podcastGuestVoiceId: sharedVoice,
         })
       )
     );
@@ -391,7 +412,7 @@ describe("Create mode switching", () => {
     expect(within(inlineBalance).getByText("Create an account to unlock more generations.")).toBeTruthy();
   });
 
-  it("hides inline generation balance for pro users", () => {
+  it("shows inline pro generation balance for pro users", () => {
     renderCreateScreen({
       monetization: {
         ...baseMonetizationState,
@@ -399,14 +420,20 @@ describe("Create mode switching", () => {
         entitlements: {
           ...baseMonetizationState.entitlements,
           proAccess: "active",
+          trialGenerationsRemaining: 0,
+          subscriptionCredits: 42,
+          proGenerationsRemaining: 42,
+          proGenerationsCap: 75,
           isPremium: true,
         },
       },
     });
 
     const redditCard = screen.getByTestId("create-reddit-card");
-    expect(within(redditCard).queryByTestId("create-inline-generation-balance")).toBeNull();
-    expect(within(redditCard).queryByText("Generation balance")).toBeNull();
+    const inlineBalance = within(redditCard).getByTestId("create-inline-generation-balance");
+    expect(inlineBalance).toBeTruthy();
+    expect(within(inlineBalance).getByText("42 generations remaining")).toBeTruthy();
+    expect(within(inlineBalance).queryByText(/Trial\s+\d+/i)).toBeNull();
   });
 
   it("removes the sync library card while keeping create sections visible for anonymous users", () => {

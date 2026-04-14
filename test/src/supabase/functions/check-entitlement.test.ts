@@ -140,4 +140,22 @@ describe("supabase/functions/check-entitlement", () => {
     expect(source).toContain("const requiredCredits: 1 | 2 = requestedRequiredCredits === 2 ? 1 : requestedRequiredCredits;");
     expect(source).toContain("entitlement-required-credits-normalized");
   });
+
+  it("consumes capped pro balance instead of raw legacy subscription credits", () => {
+    const source = readCheckEntitlementSource();
+
+    expect(source).toContain("availableSubscriptionCredits: number");
+    expect(source).toContain("const cappedAvailableCredits = Math.min(");
+    expect(source).toContain("proGenerationSnapshot.remaining");
+  });
+
+  it("syncs install and signup trial rewards via device-backed server state", () => {
+    const source = readCheckEntitlementSource();
+
+    expect(source).toContain("const INSTALL_BONUS_GENERATIONS = 1;");
+    expect(source).toContain("const SIGNUP_BONUS_GENERATIONS = 2;");
+    expect(source).toContain("trial_generations_remaining: authContext.isAnonymous ? INSTALL_BONUS_GENERATIONS : 0");
+    expect(source).toContain("syncDeviceGenerationRewards(authContext, deviceId, requestId, request)");
+    expect(source).toContain("signup_bonus_awarded_user_id");
+  });
 });
