@@ -978,7 +978,7 @@ export function usePlayer(): PlayerState {
   const startContentPlayback = useCallback(
     async (requestId: string): Promise<void> => {
       if (!soundRef.current || !currentEpisode) {
-        logger.warn("playback.content.start-skipped", {
+        logger.debug("playback.content.start-skipped", {
           requestId,
           episodeId: currentEpisode?.id ?? null,
           hasPlayer: Boolean(soundRef.current),
@@ -988,7 +988,7 @@ export function usePlayer(): PlayerState {
 
       const activeEpisodeId = activeContentEpisodeIdRef.current;
       if (activeEpisodeId !== currentEpisode.id) {
-        logger.warn("playback.content.start-skipped.episode-mismatch", {
+        logger.debug("playback.content.start-skipped.episode-mismatch", {
           requestId,
           requestedEpisodeId: currentEpisode.id,
           activeEpisodeId,
@@ -1035,7 +1035,7 @@ export function usePlayer(): PlayerState {
   const playCurrentEpisode = useCallback(
     async ({ requestId, source }: PlaybackRequestOptions): Promise<void> => {
       if (!currentEpisode) {
-        logger.warn("playback.request.ignored.no-episode", {
+        logger.debug("playback.request.ignored.no-episode", {
           requestId,
           source,
         });
@@ -1188,7 +1188,10 @@ export function usePlayer(): PlayerState {
 
   const togglePlayback = useCallback(async () => {
     if (!currentEpisode) {
-      logger.warn("playback.toggle.ignored.no-episode");
+      logger.debug("playback.toggle.ignored.no-episode", {
+        playbackStatus,
+        loading,
+      });
       setAudioError("No episode is available to play yet.");
       setStatus("error");
       return;
