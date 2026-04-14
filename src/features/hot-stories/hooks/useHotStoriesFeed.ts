@@ -405,7 +405,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
           const warningKey = `${requestKey}:${currentBootstrapStatus}`;
           if (bootstrapSkipWarningKeyRef.current !== warningKey) {
             bootstrapSkipWarningKeyRef.current = warningKey;
-            hotStoriesLogger.warn("hot-stories.fetch.skipped.bootstrap-not-ready", {
+            hotStoriesLogger.debug("hot-stories.fetch.skipped.bootstrap-not-ready", {
               reason,
               requestKey,
               bootstrapStatus: currentBootstrapStatus,
@@ -427,7 +427,7 @@ export function useHotStoriesFeed(): UseHotStoriesFeedResult {
       if (isAutoReason) {
         const authSessionReady = await waitForAuthSessionReady();
         if (!authSessionReady) {
-          hotStoriesLogger.warn("hot-stories.fetch.auth-session-delay", {
+          hotStoriesLogger.debug("hot-stories.fetch.auth-session-delay", {
             reason,
             requestKey,
           });

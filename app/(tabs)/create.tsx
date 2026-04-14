@@ -175,7 +175,7 @@ export default function HomeScreen() {
       try {
         await refreshLibrary();
       } catch (error) {
-        logger.warn("generation.cache-reused.refresh-failed", {
+        logger.debug("generation.cache-reused.refresh-failed", {
           requestKey,
           errorMessage: error instanceof Error ? error.message : "Unknown refresh failure.",
         });
