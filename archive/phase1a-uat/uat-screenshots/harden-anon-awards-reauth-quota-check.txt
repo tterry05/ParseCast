@@ -1,0 +1,17 @@
+Feature: harden-anon-generation-awards
+Account: uat.phase1a.20260414@example.com (user_id=c7a2a44c-8197-4015-97ce-5964a4375c30)
+
+Baseline quota snapshot (before sign-out/sign-in cycle):
+- subscription_credits: 100
+- trial_generations_remaining: 0
+- credit_balance: 0
+- rewarded_grant_count: 0
+
+Post re-auth quota snapshot (after sign-out/sign-in cycle):
+- subscription_credits: 100
+- trial_generations_remaining: 0
+- credit_balance: 0
+- rewarded_grant_count: 0
+
+Observation:
+- Re-auth did not increment or duplicate generation award counters.

@@ -1,0 +1,20 @@
+
+> 04-14 14:20:44.414  6852  6925 I ReactNativeJS:   event: 'audio.current-episode.updated',
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:   metadata: 
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:    { previousEpisodeId: null,
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:      nextEpisodeId: '319dddab-9e01-411d-a7db-b382463d1d67',
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:      hasEpisodeId: true,
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:      hasAudioUrl: true,
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:      audioUrlLength: 187,
+  04-14 14:20:44.414  6852  6925 I ReactNativeJS:      audioUrlHost: 'rlusbqxbsmueiwlfancr.supabase.co' } }
+  04-14 14:20:44.471  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:44.468Z',
+> 04-14 14:44:50.327  6852  6925 I ReactNativeJS:   event: 'audio.current-episode.updated',
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:   metadata: 
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:    { previousEpisodeId: null,
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:      nextEpisodeId: '319dddab-9e01-411d-a7db-b382463d1d67',
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:      hasEpisodeId: true,
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:      hasAudioUrl: true,
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:      audioUrlLength: 104,
+  04-14 14:44:50.327  6852  6925 I ReactNativeJS:      audioUrlHost: '' } }
+  04-14 14:44:50.523  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:44:50.513Z',
+

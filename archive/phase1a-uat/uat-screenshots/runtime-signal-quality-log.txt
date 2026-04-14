@@ -1,0 +1,967 @@
+04-14 14:05:08.852  5097  5207 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:05:08.846Z',
+04-14 14:05:08.852  5097  5207 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:05:08.852  5097  5207 I ReactNativeJS:   event: 'background-audio-service.initialize' }
+04-14 14:05:12.111  5097  5207 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:05:12.109Z',
+04-14 14:05:12.111  5097  5207 I ReactNativeJS:   context: 'player-hook',
+04-14 14:05:12.183  5097  5207 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:05:12.179Z',
+04-14 14:05:12.183  5097  5207 I ReactNativeJS:   context: 'player-hook',
+04-14 14:05:12.195  5097  5207 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:05:12.192Z',
+04-14 14:05:12.195  5097  5207 I ReactNativeJS:   context: 'player-hook',
+04-14 14:05:12.215  5097  5207 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:05:12.197Z',
+04-14 14:05:12.215  5097  5207 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:05:12.215  5097  5207 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:05:12.219  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:12.216Z',
+04-14 14:05:12.228  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:12.219Z',
+04-14 14:05:12.785  5097  5207 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:05:12.779Z',
+04-14 14:05:12.785  5097  5207 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:05:12.785  5097  5207 I ReactNativeJS:   event: 'background-audio-service.initialized-successfully' }
+04-14 14:05:12.787  5097  5207 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:05:12.786Z',
+04-14 14:05:12.790  5097  5207 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:05:12.789Z',
+04-14 14:05:12.790  5097  5207 I ReactNativeJS:   context: 'player-hook',
+04-14 14:05:15.565  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:15.553Z',
+04-14 14:05:15.576  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:15.574Z',
+04-14 14:05:15.668  5097  5207 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:05:15.664Z',
+04-14 14:05:15.673  5097  5207 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:05:15.669Z',
+04-14 14:05:17.133  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:17.130Z',
+04-14 14:05:17.417  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:17.416Z',
+04-14 14:05:17.427  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:17.424Z',
+04-14 14:05:17.433  5097  5207 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:05:17.429Z',
+04-14 14:05:17.530  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:17.524Z',
+04-14 14:05:17.543  5097  5207 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:05:17.539Z',
+04-14 14:05:17.543  5097  5207 I ReactNativeJS:   context: 'audio-service',
+04-14 14:05:17.546  5097  5207 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:05:17.544Z',
+04-14 14:05:17.553  5097  5207 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:05:17.547Z',
+04-14 14:05:17.557  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:17.554Z',
+04-14 14:05:17.568  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:17.566Z',
+04-14 14:05:17.570  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:17.569Z',
+04-14 14:05:17.574  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:17.572Z',
+04-14 14:05:19.013  5097  5207 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:05:19.012Z',
+04-14 14:05:19.013  5097  5207 I ReactNativeJS:   context: 'audio-service',
+04-14 14:05:19.023  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:19.021Z',
+04-14 14:05:19.025  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:19.023Z',
+04-14 14:05:20.256  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:20.244Z',
+04-14 14:05:20.264  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:20.256Z',
+04-14 14:05:21.111  5097  5207 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:05:21.109Z',
+04-14 14:05:46.476   707   916 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=exp+parsecast://expo-development-client/... flg=0x10000000 xflg=0x4 cmp=com.parsecast.app/.MainActivity} with LAUNCH_SINGLE_TASK from uid 2000 (BAL_ALLOW_PERMISSION) result code=3
+04-14 14:05:46.506  5097  5207 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:05:46.505Z',
+04-14 14:05:46.767   707  1709 I ActivityTaskManager: START u0 {act=android.intent.action.VIEW dat=exp+parsecast://expo-development-client/... flg=0x10018000 xflg=0x4 cmp=com.parsecast.app/.MainActivity} with LAUNCH_SINGLE_TASK from uid 10220 (BAL_ALLOW_VISIBLE_WINDOW) result code=0
+04-14 14:05:46.866  5097  5097 E TransactionExecutor: tId:-1270623814     LaunchActivityItem{activityToken=android.os.BinderProxy@35535a5,intent=Intent { act=android.intent.action.VIEW dat=exp+parsecast://expo-development-client/... flg=0x10018000 xflg=0x4 cmp=com.parsecast.app/.MainActivity },ident=238360088,info=ActivityInfo{1c94cef com.parsecast.app.MainActivity},curConfig={1.0 310mcc260mnc [en_US] ldltr sw411dp w411dp h923dp 420dpi nrml long port finger qwerty/v/v dpad/v winConfig={ mBounds=Rect(0, 0 - 1080, 2424) mAppBounds=Rect(0, 0 - 1080, 2424) mMaxBounds=Rect(0, 0 - 1080, 2424) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=undefined mAlwaysOnTop=undefined mRotation=ROTATION_0} as.3 s.61 fontWeightAdjustment=0},overrideConfig={1.0 310mcc260mnc [en_US] ldltr sw411dp w411dp h923dp 420dpi nrml long port finger qwerty/v/v dpad/v winConfig={ mBounds=Rect(0, 0 - 1080, 2424) mAppBounds=Rect(0, 0 - 1080, 2424) mMaxBounds=Rect(0, 0 - 1080, 2424) mDisplayRotation=ROTATION_0 mWindowingMode=fullscreen mActivityType=standard mAlwaysOnTop=undefined mRotation=ROTATION_0} as.3 s.2 fontWeightAdjustment=0},deviceId=0,referrer=com.parsecast.app,procState=2,state=null,persistentState=null,pendingResults=null,pendingNewIntents=null,sceneTransitionInfo=null,profilerInfo=null,assistToken=android.os.BinderProxy@d01cad0,shareableActivityToken=android.os.BinderProxy@26eeac9,activityWindowInfo=ActivityWindowInfo{isEmbedded=false, taskBounds=Rect(0, 0 - 1080, 2424), taskFragmentBounds=Rect(0, 0 - 1080, 2424)}}
+04-14 14:05:47.013  5097  5207 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:05:47.012Z',
+04-14 14:05:47.075  5097  5207 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:05:47.074Z',
+04-14 14:05:47.075  5097  5207 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:05:47.075  5097  5207 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:06:13.812  5359  5447 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:06:13.808Z',
+04-14 14:06:13.812  5359  5447 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:06:13.812  5359  5447 I ReactNativeJS:   event: 'background-audio-service.initialize' }
+04-14 14:06:18.498  5359  5447 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:06:18.492Z',
+04-14 14:06:18.498  5359  5447 I ReactNativeJS:   context: 'player-hook',
+04-14 14:06:18.635  5359  5447 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:06:18.624Z',
+04-14 14:06:18.635  5359  5447 I ReactNativeJS:   context: 'player-hook',
+04-14 14:06:18.677  5359  5447 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:06:18.663Z',
+04-14 14:06:18.677  5359  5447 I ReactNativeJS:   context: 'player-hook',
+04-14 14:06:18.701  5359  5447 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:06:18.683Z',
+04-14 14:06:18.701  5359  5447 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:06:18.701  5359  5447 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:06:18.711  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:18.702Z',
+04-14 14:06:18.725  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:18.711Z',
+04-14 14:06:19.288  5359  5447 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:06:19.287Z',
+04-14 14:06:19.288  5359  5447 I ReactNativeJS:   context: 'player-hook',
+04-14 14:06:19.303  5359  5447 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:06:19.300Z',
+04-14 14:06:19.303  5359  5447 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:06:19.303  5359  5447 I ReactNativeJS:   event: 'background-audio-service.initialized-successfully' }
+04-14 14:06:19.308  5359  5447 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:06:19.305Z',
+04-14 14:06:21.367  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:21.365Z',
+04-14 14:06:21.377  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:21.375Z',
+04-14 14:06:21.468  5359  5447 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:06:21.465Z',
+04-14 14:06:21.479  5359  5447 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:06:21.472Z',
+04-14 14:06:23.076  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:23.067Z',
+04-14 14:06:23.087  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:23.086Z',
+04-14 14:06:23.101  5359  5447 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:06:23.087Z',
+04-14 14:06:23.311  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:23.304Z',
+04-14 14:06:23.350  5359  5447 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:06:23.346Z',
+04-14 14:06:23.350  5359  5447 I ReactNativeJS:   context: 'audio-service',
+04-14 14:06:23.362  5359  5447 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:06:23.351Z',
+04-14 14:06:23.365  5359  5447 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:06:23.363Z',
+04-14 14:06:23.375  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:23.368Z',
+04-14 14:06:23.389  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:23.385Z',
+04-14 14:06:23.433  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:23.394Z',
+04-14 14:06:23.436  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:23.434Z',
+04-14 14:06:23.458  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:23.436Z',
+04-14 14:06:24.839  5359  5447 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:06:24.839Z',
+04-14 14:06:24.839  5359  5447 I ReactNativeJS:   context: 'audio-service',
+04-14 14:06:24.869  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:24.866Z',
+04-14 14:06:24.870  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:24.870Z',
+04-14 14:06:27.394  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:27.389Z',
+04-14 14:06:27.400  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:27.394Z',
+04-14 14:06:28.329  5359  5447 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:06:28.320Z',
+04-14 14:06:44.716  5359  5447 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:06:44.712Z',
+04-14 14:06:44.716  5359  5447 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:06:44.716  5359  5447 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:07:04.885  5359  5607 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:07:04.880Z',
+04-14 14:07:04.885  5359  5607 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:07:04.885  5359  5607 I ReactNativeJS:   event: 'background-audio-service.initialize' }
+04-14 14:07:10.201  5359  5607 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:07:10.198Z',
+04-14 14:07:10.201  5359  5607 I ReactNativeJS:   context: 'player-hook',
+04-14 14:07:10.226  5359  5607 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:07:10.222Z',
+04-14 14:07:10.226  5359  5607 I ReactNativeJS:   context: 'player-hook',
+04-14 14:07:10.275  5359  5607 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:07:10.261Z',
+04-14 14:07:10.275  5359  5607 I ReactNativeJS:   context: 'player-hook',
+04-14 14:07:10.282  5359  5607 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:07:10.279Z',
+04-14 14:07:10.282  5359  5607 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:07:10.282  5359  5607 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:07:10.288  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:10.283Z',
+04-14 14:07:10.296  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:10.288Z',
+04-14 14:07:10.786  5359  5607 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:07:10.786Z',
+04-14 14:07:10.786  5359  5607 I ReactNativeJS:   context: 'player-hook',
+04-14 14:07:10.820  5359  5607 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:07:10.799Z',
+04-14 14:07:10.820  5359  5607 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:07:10.820  5359  5607 I ReactNativeJS:   event: 'background-audio-service.initialized-successfully' }
+04-14 14:07:10.824  5359  5607 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:07:10.820Z',
+04-14 14:07:11.741  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:11.739Z',
+04-14 14:07:11.758  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:11.756Z',
+04-14 14:07:11.790  5359  5607 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:07:11.787Z',
+04-14 14:07:11.791  5359  5607 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:07:11.790Z',
+04-14 14:07:12.800  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:12.799Z',
+04-14 14:07:12.810  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:12.805Z',
+04-14 14:07:12.832  5359  5607 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:07:12.810Z',
+04-14 14:07:12.933  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:12.929Z',
+04-14 14:07:12.949  5359  5607 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:07:12.945Z',
+04-14 14:07:12.949  5359  5607 I ReactNativeJS:   context: 'audio-service',
+04-14 14:07:12.951  5359  5607 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:07:12.949Z',
+04-14 14:07:12.954  5359  5607 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:07:12.951Z',
+04-14 14:07:12.960  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:12.958Z',
+04-14 14:07:12.969  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:12.966Z',
+04-14 14:07:12.971  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:12.970Z',
+04-14 14:07:12.976  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:12.972Z',
+04-14 14:07:12.979  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:12.977Z',
+04-14 14:07:13.926  5359  5607 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:07:13.926Z',
+04-14 14:07:13.926  5359  5607 I ReactNativeJS:   context: 'audio-service',
+04-14 14:07:13.931  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:13.930Z',
+04-14 14:07:13.933  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:13.931Z',
+04-14 14:07:14.848  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:14.844Z',
+04-14 14:07:14.854  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:14.849Z',
+04-14 14:07:15.449  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:07:15.446Z',
+04-14 14:10:10.649  5359  5607 I ReactNativeJS: '[parsecast:tabs-layout]', { timestamp: '2026-04-14T19:10:10.647Z',
+04-14 14:10:10.785  5359  5607 I ReactNativeJS: '[parsecast:report-issue-modal]', { timestamp: '2026-04-14T19:10:10.782Z',
+04-14 14:10:57.415  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:10:57.412Z',
+04-14 14:13:50.028  5359  5607 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:13:50.004Z',
+04-14 14:14:52.446  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:14:52.437Z',
+04-14 14:14:52.446  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:14:52.446  6852  6925 I ReactNativeJS:   event: 'background-audio-service.initialize' }
+04-14 14:14:54.865  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:14:54.861Z',
+04-14 14:14:54.865  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:14:54.915  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:14:54.912Z',
+04-14 14:14:54.915  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:14:54.926  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:14:54.923Z',
+04-14 14:14:54.926  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:14:54.933  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:14:54.930Z',
+04-14 14:14:54.933  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:14:54.933  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:14:54.937  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:54.934Z',
+04-14 14:14:54.942  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:54.938Z',
+04-14 14:14:55.353  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:14:55.352Z',
+04-14 14:14:55.353  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:14:55.359  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:14:55.357Z',
+04-14 14:14:55.359  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:14:55.359  6852  6925 I ReactNativeJS:   event: 'background-audio-service.initialized-successfully' }
+04-14 14:14:55.360  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:14:55.359Z',
+04-14 14:14:57.331  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:57.325Z',
+04-14 14:14:57.339  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:57.334Z',
+04-14 14:14:57.424  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:14:57.420Z',
+04-14 14:14:57.425  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:14:57.424Z',
+04-14 14:14:58.732  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:58.730Z',
+04-14 14:14:58.738  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:58.737Z',
+04-14 14:14:58.740  6852  6925 I ReactNativeJS: '[parsecast:bootstrap]', { timestamp: '2026-04-14T19:14:58.738Z',
+04-14 14:14:58.799  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:58.798Z',
+04-14 14:14:58.807  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:14:58.806Z',
+04-14 14:14:58.807  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:14:58.808  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:14:58.807Z',
+04-14 14:14:58.813  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:14:58.810Z',
+04-14 14:14:58.817  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:58.816Z',
+04-14 14:14:58.820  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:58.819Z',
+04-14 14:14:58.822  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:58.821Z',
+04-14 14:14:58.826  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:58.822Z',
+04-14 14:14:58.830  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:58.827Z',
+04-14 14:14:59.732  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:14:59.727Z',
+04-14 14:14:59.732  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:14:59.738  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:59.736Z',
+04-14 14:14:59.740  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:14:59.738Z',
+04-14 14:15:00.883  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:15:00.872Z',
+04-14 14:15:00.891  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:15:00.884Z',
+04-14 14:15:01.680  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:15:01.678Z',
+04-14 14:15:47.175  6852  6925 I ReactNativeJS: '[parsecast:generation-hook]', { timestamp: '2026-04-14T19:15:47.173Z',
+04-14 14:15:47.175  6852  6925 I ReactNativeJS:   event: 'generation.start',
+04-14 14:15:47.182  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:15:47.181Z',
+04-14 14:15:47.182  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:15:47.182  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.start',
+04-14 14:15:47.215  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:15:47.214Z',
+04-14 14:15:47.215  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:15:47.215  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.canonicalized',
+04-14 14:15:47.475  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:15:47.470Z',
+04-14 14:15:47.475  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:15:47.475  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.reddit-fetch.success',
+04-14 14:15:47.480  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:15:47.475Z',
+04-14 14:15:47.483  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:15:47.481Z',
+04-14 14:15:49.985  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:15:49.981Z',
+04-14 14:15:49.985  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:15:49.985  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.success',
+04-14 14:15:49.991  6852  6925 I ReactNativeJS: '[parsecast:generation-hook]', { timestamp: '2026-04-14T19:15:49.987Z',
+04-14 14:15:50.027  6852  6925 I ReactNativeJS: '[parsecast:generation-hook]', { timestamp: '2026-04-14T19:15:49.991Z',
+04-14 14:15:50.031  6852  6925 I ReactNativeJS: '[parsecast:home-screen]', { timestamp: '2026-04-14T19:15:50.030Z',
+04-14 14:16:26.110  6852  6925 I ReactNativeJS: '[parsecast:settings-screen]', { timestamp: '2026-04-14T19:16:26.106Z',
+04-14 14:16:26.115  6852  6925 I ReactNativeJS: '[parsecast:settings-screen]', { timestamp: '2026-04-14T19:16:26.112Z',
+04-14 14:17:17.129  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:17:17.128Z',
+04-14 14:17:18.574  6852  6925 E ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:17:18.571Z',
+04-14 14:17:22.311  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:17:22.310Z',
+04-14 14:17:22.478  6852  6925 E ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:17:22.476Z',
+04-14 14:17:36.862  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:17:36.859Z',
+04-14 14:19:34.045  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:19:34.040Z',
+04-14 14:20:24.390  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:20:24.357Z',
+04-14 14:20:31.984  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:20:31.980Z',
+04-14 14:20:44.414  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:20:44.413Z',
+04-14 14:20:44.414  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:20:44.471  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:44.468Z',
+04-14 14:20:44.471  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:44.473  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:20:44.471Z',
+04-14 14:20:44.473  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:20:44.478  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:20:44.477Z',
+04-14 14:20:44.478  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:20:44.478  6852  6925 I ReactNativeJS:   event: 'background-audio-service.load-track',
+04-14 14:20:44.481  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:20:44.479Z',
+04-14 14:20:44.481  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:20:44.481  6852  6925 I ReactNativeJS:   event: 'background-audio-service.pause' }
+04-14 14:20:44.653  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:44.652Z',
+04-14 14:20:44.653  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:45.579  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:45.578Z',
+04-14 14:20:45.579  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:45.580  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:20:45.579Z',
+04-14 14:20:45.584  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:20:45.580Z',
+04-14 14:20:46.508  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:20:46.507Z',
+04-14 14:20:46.508  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:20:59.717  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:59.715Z',
+04-14 14:20:59.717  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:59.728  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:59.727Z',
+04-14 14:20:59.728  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:59.733  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:59.732Z',
+04-14 14:20:59.733  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:59.781  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:20:59.779Z',
+04-14 14:20:59.781  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:20:59.783  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:59.782Z',
+04-14 14:20:59.783  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:59.786  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:20:59.785Z',
+04-14 14:20:59.787  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:59.786Z',
+04-14 14:20:59.787  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:59.792  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:20:59.791Z',
+04-14 14:20:59.851  6852  6925 I ReactNativeJS: '[parsecast:preload-next-episode]', { timestamp: '2026-04-14T19:20:59.848Z',
+04-14 14:20:59.862  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:20:59.859Z',
+04-14 14:20:59.862  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:20:59.862  6852  6925 I ReactNativeJS:   event: 'background-audio-service.play' }
+04-14 14:20:59.864  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:20:59.863Z',
+04-14 14:20:59.865  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:20:59.864Z',
+04-14 14:20:59.865  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:20:59.865Z',
+04-14 14:20:59.865  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:20:59.866  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:20:59.866Z',
+04-14 14:21:00.166  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.164Z',
+04-14 14:21:00.166  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.166  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:00.171  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.168Z',
+04-14 14:21:00.171  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.171  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:00.339  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.336Z',
+04-14 14:21:00.339  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.339  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:00.346  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.343Z',
+04-14 14:21:00.346  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.346  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:00.458  6852  6925 I ReactNativeJS: '[parsecast:preload-next-episode]', { timestamp: '2026-04-14T19:21:00.458Z',
+04-14 14:21:00.578  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.577Z',
+04-14 14:21:00.578  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.578  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:00.585  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.583Z',
+04-14 14:21:00.585  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.585  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:00.831  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.830Z',
+04-14 14:21:00.831  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.831  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:00.836  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:00.834Z',
+04-14 14:21:00.836  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:00.836  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:01.074  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.073Z',
+04-14 14:21:01.074  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.074  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:01.079  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.077Z',
+04-14 14:21:01.079  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.079  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:01.336  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.334Z',
+04-14 14:21:01.336  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.336  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:01.347  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.345Z',
+04-14 14:21:01.347  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.347  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:01.582  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.581Z',
+04-14 14:21:01.582  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.582  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:01.585  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.584Z',
+04-14 14:21:01.585  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.585  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:01.865  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.862Z',
+04-14 14:21:01.865  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.865  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:01.874  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:01.870Z',
+04-14 14:21:01.874  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:01.874  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:02.117  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.110Z',
+04-14 14:21:02.117  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.117  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:02.130  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.127Z',
+04-14 14:21:02.130  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.130  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:02.145  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:21:02.144Z',
+04-14 14:21:02.145  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:21:02.348  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.346Z',
+04-14 14:21:02.348  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.348  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:02.351  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.350Z',
+04-14 14:21:02.351  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.351  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:02.601  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.595Z',
+04-14 14:21:02.601  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.601  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:02.605  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.603Z',
+04-14 14:21:02.605  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.605  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:02.851  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.850Z',
+04-14 14:21:02.851  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.851  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:02.856  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:02.854Z',
+04-14 14:21:02.856  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:02.856  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:03.095  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.094Z',
+04-14 14:21:03.095  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.095  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:03.099  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.097Z',
+04-14 14:21:03.099  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.099  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:03.366  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.364Z',
+04-14 14:21:03.366  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.366  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:03.371  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.369Z',
+04-14 14:21:03.371  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.371  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:03.606  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.604Z',
+04-14 14:21:03.606  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.606  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:03.620  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.618Z',
+04-14 14:21:03.620  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.620  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:03.851  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.850Z',
+04-14 14:21:03.851  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.851  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:03.855  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:03.853Z',
+04-14 14:21:03.855  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:03.855  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:04.127  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.126Z',
+04-14 14:21:04.127  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.127  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:04.132  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.129Z',
+04-14 14:21:04.132  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.132  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:04.358  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.357Z',
+04-14 14:21:04.358  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.358  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:04.361  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.360Z',
+04-14 14:21:04.361  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.361  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:04.637  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.635Z',
+04-14 14:21:04.637  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.637  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:04.647  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.644Z',
+04-14 14:21:04.647  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.647  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:04.864  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.862Z',
+04-14 14:21:04.864  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.864  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:04.867  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:04.866Z',
+04-14 14:21:04.867  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:04.867  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:05.119  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.118Z',
+04-14 14:21:05.119  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.119  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:05.125  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.123Z',
+04-14 14:21:05.125  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.125  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:05.413  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.411Z',
+04-14 14:21:05.413  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.413  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:05.421  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.416Z',
+04-14 14:21:05.421  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.421  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:05.688  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.685Z',
+04-14 14:21:05.688  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.688  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:05.698  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.693Z',
+04-14 14:21:05.698  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.698  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:05.872  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.871Z',
+04-14 14:21:05.872  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.872  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:05.888  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:05.875Z',
+04-14 14:21:05.888  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:05.888  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:06.146  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.135Z',
+04-14 14:21:06.146  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.146  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:06.157  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.150Z',
+04-14 14:21:06.157  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.157  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:06.379  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.377Z',
+04-14 14:21:06.379  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.379  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:06.384  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.382Z',
+04-14 14:21:06.384  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.384  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:06.628  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.627Z',
+04-14 14:21:06.628  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.628  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:06.632  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.630Z',
+04-14 14:21:06.632  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.632  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:06.883  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.880Z',
+04-14 14:21:06.883  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.883  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:06.888  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:06.886Z',
+04-14 14:21:06.888  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:06.888  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:07.138  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.136Z',
+04-14 14:21:07.138  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.138  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:07.150  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.142Z',
+04-14 14:21:07.150  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.150  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:07.382  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.380Z',
+04-14 14:21:07.382  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.382  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:07.385  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.384Z',
+04-14 14:21:07.385  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.385  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:07.635  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.634Z',
+04-14 14:21:07.635  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.635  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:07.639  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.637Z',
+04-14 14:21:07.639  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.639  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:07.883  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.882Z',
+04-14 14:21:07.883  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.883  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:07.886  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:07.885Z',
+04-14 14:21:07.886  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:07.886  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:08.139  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.137Z',
+04-14 14:21:08.139  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.139  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:08.143  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.141Z',
+04-14 14:21:08.143  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.143  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:08.395  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.394Z',
+04-14 14:21:08.395  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.395  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:08.398  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.397Z',
+04-14 14:21:08.398  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.398  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:08.641  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.639Z',
+04-14 14:21:08.641  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.641  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:08.646  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.645Z',
+04-14 14:21:08.646  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.646  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:08.891  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.890Z',
+04-14 14:21:08.891  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.891  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:08.894  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:08.893Z',
+04-14 14:21:08.894  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:08.894  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:09.153  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.151Z',
+04-14 14:21:09.153  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.153  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:09.159  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.156Z',
+04-14 14:21:09.159  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.159  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:09.394  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.393Z',
+04-14 14:21:09.394  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.394  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:09.404  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.401Z',
+04-14 14:21:09.404  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.404  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:09.646  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.645Z',
+04-14 14:21:09.646  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.646  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:09.650  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.649Z',
+04-14 14:21:09.650  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.650  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:09.896  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.895Z',
+04-14 14:21:09.896  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.896  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:09.905  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:09.903Z',
+04-14 14:21:09.905  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:09.905  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:10.149  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.147Z',
+04-14 14:21:10.149  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.149  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:10.158  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.151Z',
+04-14 14:21:10.158  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.158  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:10.400  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.399Z',
+04-14 14:21:10.400  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.400  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:10.408  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.407Z',
+04-14 14:21:10.408  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.408  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:10.676  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.674Z',
+04-14 14:21:10.676  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.676  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:10.684  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.680Z',
+04-14 14:21:10.684  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.684  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:10.917  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.915Z',
+04-14 14:21:10.917  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.917  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:10.926  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:10.925Z',
+04-14 14:21:10.926  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:10.926  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:11.160  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.159Z',
+04-14 14:21:11.160  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.160  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:11.164  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.162Z',
+04-14 14:21:11.164  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.164  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:11.442  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.440Z',
+04-14 14:21:11.442  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.442  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:11.451  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.448Z',
+04-14 14:21:11.451  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.451  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:11.509  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:21:11.506Z',
+04-14 14:21:11.509  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:21:11.512  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:21:11.510Z',
+04-14 14:21:11.512  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:21:11.556  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.554Z',
+04-14 14:21:11.556  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.556  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:21:11.565  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.562Z',
+04-14 14:21:11.565  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.565  6852  6925 I ReactNativeJS:   event: 'background-audio-service.pause' }
+04-14 14:21:11.566  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:21:11.565Z',
+04-14 14:21:11.566  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:21:11.566  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:21:11.567  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:21:11.567Z',
+04-14 14:21:43.949  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:21:43.946Z',
+04-14 14:22:25.024  6852  6925 I ReactNativeJS: '[parsecast:settings-screen]', { timestamp: '2026-04-14T19:22:25.020Z',
+04-14 14:22:25.027  6852  6925 I ReactNativeJS: '[parsecast:settings-screen]', { timestamp: '2026-04-14T19:22:25.024Z',
+04-14 14:24:10.597  6852  6925 I ReactNativeJS: '[parsecast:generation-hook]', { timestamp: '2026-04-14T19:24:10.592Z',
+04-14 14:24:10.597  6852  6925 I ReactNativeJS:   event: 'generation.start',
+04-14 14:24:10.599  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:24:10.598Z',
+04-14 14:24:10.599  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:24:10.599  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.start',
+04-14 14:24:10.629  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:24:10.628Z',
+04-14 14:24:10.629  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:24:10.629  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.canonicalized',
+04-14 14:24:11.020  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:24:11.018Z',
+04-14 14:24:11.020  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:24:11.020  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.reddit-fetch.success',
+04-14 14:24:11.023  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:24:11.020Z',
+04-14 14:24:11.029  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:24:11.023Z',
+04-14 14:24:13.886  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:24:13.884Z',
+04-14 14:24:13.886  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:24:13.886  6852  6925 I ReactNativeJS:   event: 'generation-job.submit.success',
+04-14 14:24:13.888  6852  6925 I ReactNativeJS: '[parsecast:generation-hook]', { timestamp: '2026-04-14T19:24:13.887Z',
+04-14 14:24:13.891  6852  6925 I ReactNativeJS: '[parsecast:generation-hook]', { timestamp: '2026-04-14T19:24:13.889Z',
+04-14 14:24:13.896  6852  6925 I ReactNativeJS: '[parsecast:home-screen]', { timestamp: '2026-04-14T19:24:13.895Z',
+04-14 14:29:42.968  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:29:42.964Z',
+04-14 14:32:01.429  6852  6925 I ReactNativeJS: '[parsecast:tabs-layout]', { timestamp: '2026-04-14T19:32:01.426Z',
+04-14 14:32:01.546  6852  6925 I ReactNativeJS: '[parsecast:report-issue-modal]', { timestamp: '2026-04-14T19:32:01.540Z',
+04-14 14:32:05.939  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:32:05.938Z',
+04-14 14:32:22.050  6852  6925 I ReactNativeJS: '[parsecast:settings-screen]', { timestamp: '2026-04-14T19:32:22.047Z',
+04-14 14:32:22.053  6852  6925 I ReactNativeJS: '[parsecast:settings-screen]', { timestamp: '2026-04-14T19:32:22.050Z',
+04-14 14:35:07.576  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:35:07.572Z',
+04-14 14:36:25.310  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:36:25.309Z',
+04-14 14:36:25.310  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:36:25.340  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:36:25.336Z',
+04-14 14:36:25.340  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:36:25.344  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:36:25.343Z',
+04-14 14:36:25.344  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:36:25.346  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:36:25.344Z',
+04-14 14:36:25.346  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:36:25.346  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:36:25.349  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:36:25.348Z',
+04-14 14:36:25.349  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:36:25.352  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:36:25.350Z',
+04-14 14:36:25.352  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:36:25.352  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:37:08.913  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:37:08.910Z',
+04-14 14:37:43.590  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:37:43.588Z',
+04-14 14:39:02.883  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:39:02.826Z',
+04-14 14:42:16.793  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:42:16.792Z',
+04-14 14:42:16.793  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:43:26.255  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:43:26.166Z',
+04-14 14:44:02.804  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:44:02.761Z',
+04-14 14:44:50.327  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:44:50.314Z',
+04-14 14:44:50.327  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:44:50.523  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:44:50.513Z',
+04-14 14:44:50.523  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:44:50.528  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:44:50.523Z',
+04-14 14:44:50.528  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:44:50.546  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:44:50.538Z',
+04-14 14:44:50.546  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:44:50.546  6852  6925 I ReactNativeJS:   event: 'background-audio-service.load-track',
+04-14 14:44:50.553  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:44:50.546Z',
+04-14 14:44:50.553  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:44:50.553  6852  6925 I ReactNativeJS:   event: 'background-audio-service.pause' }
+04-14 14:44:50.834  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:44:50.834Z',
+04-14 14:44:50.834  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:44:52.800  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:44:52.799Z',
+04-14 14:44:52.800  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:44:52.804  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:44:52.800Z',
+04-14 14:44:52.806  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:44:52.804Z',
+04-14 14:44:53.111  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:44:53.110Z',
+04-14 14:44:53.111  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:45:03.652  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:03.619Z',
+04-14 14:45:03.652  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:03.669  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:03.657Z',
+04-14 14:45:03.669  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:03.681  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:03.676Z',
+04-14 14:45:03.681  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:03.800  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:45:03.798Z',
+04-14 14:45:03.800  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:45:03.821  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:03.801Z',
+04-14 14:45:03.821  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:03.840  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:45:03.827Z',
+04-14 14:45:03.844  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:03.840Z',
+04-14 14:45:03.844  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:03.856  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:45:03.846Z',
+04-14 14:45:03.917  6852  6925 I ReactNativeJS: '[parsecast:preload-next-episode]', { timestamp: '2026-04-14T19:45:03.909Z',
+04-14 14:45:03.924  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:03.919Z',
+04-14 14:45:03.924  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:03.924  6852  6925 I ReactNativeJS:   event: 'background-audio-service.play' }
+04-14 14:45:03.925  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:45:03.924Z',
+04-14 14:45:03.927  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:45:03.926Z',
+04-14 14:45:03.928  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:03.927Z',
+04-14 14:45:03.928  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:03.929  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:45:03.929Z',
+04-14 14:45:04.284  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.192Z',
+04-14 14:45:04.284  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.284  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:04.305  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.301Z',
+04-14 14:45:04.305  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.305  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:04.326  6852  6925 I ReactNativeJS: '[parsecast:preload-next-episode]', { timestamp: '2026-04-14T19:45:04.325Z',
+04-14 14:45:04.433  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.432Z',
+04-14 14:45:04.433  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.433  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:04.443  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.436Z',
+04-14 14:45:04.443  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.443  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:04.647  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.645Z',
+04-14 14:45:04.647  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.647  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:04.666  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.660Z',
+04-14 14:45:04.666  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.666  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:04.894  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.890Z',
+04-14 14:45:04.894  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.894  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:04.900  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:04.898Z',
+04-14 14:45:04.900  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:04.900  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:05.168  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.167Z',
+04-14 14:45:05.168  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.168  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:05.175  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.170Z',
+04-14 14:45:05.175  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.175  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:05.410  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.409Z',
+04-14 14:45:05.410  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.410  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:05.417  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.414Z',
+04-14 14:45:05.417  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.417  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:05.653  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.650Z',
+04-14 14:45:05.653  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.653  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:05.658  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.656Z',
+04-14 14:45:05.658  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.658  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:05.919  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.917Z',
+04-14 14:45:05.919  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.919  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:05.927  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:05.924Z',
+04-14 14:45:05.927  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:05.927  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:06.170  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.169Z',
+04-14 14:45:06.170  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.170  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:06.176  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.174Z',
+04-14 14:45:06.176  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.176  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:06.446  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.436Z',
+04-14 14:45:06.446  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.446  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:06.511  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.508Z',
+04-14 14:45:06.511  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.511  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:06.726  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.714Z',
+04-14 14:45:06.726  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.726  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:06.751  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.736Z',
+04-14 14:45:06.751  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.751  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:06.953  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.952Z',
+04-14 14:45:06.953  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.953  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:06.963  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:06.961Z',
+04-14 14:45:06.963  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:06.963  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:07.208  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:07.205Z',
+04-14 14:45:07.208  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:07.208  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:07.219  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:07.217Z',
+04-14 14:45:07.219  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:07.219  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:07.464  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:07.461Z',
+04-14 14:45:07.464  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:07.464  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:07.478  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:07.475Z',
+04-14 14:45:07.478  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:07.478  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:07.850  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:07.781Z',
+04-14 14:45:07.850  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:07.850  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:07.854  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:07.852Z',
+04-14 14:45:07.854  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:07.854  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:08.074  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:08.073Z',
+04-14 14:45:08.074  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:08.074  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:08.228  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:08.077Z',
+04-14 14:45:08.228  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:08.228  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:08.410  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:08.408Z',
+04-14 14:45:08.410  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:08.410  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:08.418  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:08.415Z',
+04-14 14:45:08.418  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:08.418  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:08.510  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:08.509Z',
+04-14 14:45:08.510  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:08.577  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:08.576Z',
+04-14 14:45:08.577  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:08.577  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:08.581  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:08.579Z',
+04-14 14:45:08.581  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:08.581  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:09.449  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.444Z',
+04-14 14:45:09.449  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.449  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:09.480  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.460Z',
+04-14 14:45:09.480  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.480  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:09.551  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.528Z',
+04-14 14:45:09.551  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.551  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:09.586  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.563Z',
+04-14 14:45:09.586  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.586  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:09.630  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.619Z',
+04-14 14:45:09.630  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.630  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:09.656  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.640Z',
+04-14 14:45:09.656  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.656  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:09.926  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.891Z',
+04-14 14:45:09.926  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.926  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:09.933  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:09.931Z',
+04-14 14:45:09.933  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:09.933  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:10.151  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.144Z',
+04-14 14:45:10.151  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.151  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:10.169  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.155Z',
+04-14 14:45:10.169  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.169  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:10.398  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.394Z',
+04-14 14:45:10.398  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.398  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:10.413  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.401Z',
+04-14 14:45:10.413  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.413  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:10.657  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.644Z',
+04-14 14:45:10.657  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.657  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:10.676  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.662Z',
+04-14 14:45:10.676  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.676  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:10.905  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.891Z',
+04-14 14:45:10.905  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.905  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:10.923  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:10.915Z',
+04-14 14:45:10.923  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:10.923  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:11.164  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.148Z',
+04-14 14:45:11.164  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.164  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:11.181  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.166Z',
+04-14 14:45:11.181  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.181  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:11.446  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.435Z',
+04-14 14:45:11.446  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.446  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:11.461  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.448Z',
+04-14 14:45:11.461  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.461  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:11.663  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.644Z',
+04-14 14:45:11.663  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.663  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:11.676  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.666Z',
+04-14 14:45:11.676  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.676  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:11.961  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.948Z',
+04-14 14:45:11.961  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.961  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:11.979  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:11.968Z',
+04-14 14:45:11.979  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:11.979  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:12.177  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.175Z',
+04-14 14:45:12.177  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.177  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:12.182  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.180Z',
+04-14 14:45:12.182  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.182  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:12.422  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.420Z',
+04-14 14:45:12.422  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.422  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:12.434  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.431Z',
+04-14 14:45:12.434  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.434  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:12.686  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.684Z',
+04-14 14:45:12.686  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.686  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:12.692  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.688Z',
+04-14 14:45:12.692  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.692  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:12.932  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.931Z',
+04-14 14:45:12.932  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.932  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:12.941  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:12.939Z',
+04-14 14:45:12.941  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:12.941  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:13.179  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.177Z',
+04-14 14:45:13.179  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.179  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:13.195  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.193Z',
+04-14 14:45:13.195  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.195  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:13.424  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.421Z',
+04-14 14:45:13.424  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.424  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:13.429  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.427Z',
+04-14 14:45:13.429  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.429  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:13.691  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.689Z',
+04-14 14:45:13.691  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.691  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:13.696  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.694Z',
+04-14 14:45:13.696  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.696  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:13.924  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.922Z',
+04-14 14:45:13.924  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.924  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:13.930  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:13.928Z',
+04-14 14:45:13.930  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:13.930  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:14.200  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.199Z',
+04-14 14:45:14.200  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.200  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:14.205  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.202Z',
+04-14 14:45:14.205  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.205  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:14.477  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.475Z',
+04-14 14:45:14.477  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.477  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:14.494  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.491Z',
+04-14 14:45:14.494  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.494  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:14.697  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.692Z',
+04-14 14:45:14.697  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.697  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:14.701  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.700Z',
+04-14 14:45:14.701  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.701  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:14.950  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:14.949Z',
+04-14 14:45:14.950  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:14.950  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:15.012  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.010Z',
+04-14 14:45:15.012  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.012  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:15.221  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.219Z',
+04-14 14:45:15.221  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.221  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:15.232  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.227Z',
+04-14 14:45:15.232  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.232  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:15.803  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.802Z',
+04-14 14:45:15.803  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.803  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:15.807  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.806Z',
+04-14 14:45:15.807  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.807  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:15.839  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.837Z',
+04-14 14:45:15.839  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.839  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:15.922  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.920Z',
+04-14 14:45:15.922  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.922  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:15.982  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.980Z',
+04-14 14:45:15.982  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.982  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:15.993  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:15.987Z',
+04-14 14:45:15.993  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:15.993  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:16.013  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:45:16.008Z',
+04-14 14:45:16.013  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:45:16.017  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:45:16.016Z',
+04-14 14:45:16.017  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:45:16.074  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:16.071Z',
+04-14 14:45:16.074  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:16.074  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:45:16.096  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:16.090Z',
+04-14 14:45:16.096  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:16.096  6852  6925 I ReactNativeJS:   event: 'background-audio-service.pause' }
+04-14 14:45:16.100  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:45:16.098Z',
+04-14 14:45:16.100  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:45:16.100  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:45:16.101  6852  6925 I ReactNativeJS: '[parsecast:use-background-audio]', { timestamp: '2026-04-14T19:45:16.100Z',
+04-14 14:47:32.368  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:47:32.367Z',
+04-14 14:47:32.373  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:47:32.369Z',
+04-14 14:47:32.373  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:47:32.374  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:47:32.373Z',
+04-14 14:47:32.374  6852  6925 I ReactNativeJS: '[parsecast:anonymous-device-service]', { timestamp: '2026-04-14T19:47:32.374Z',
+04-14 14:47:35.469  6852  6925 I ReactNativeJS: '[parsecast:audio-service]', { timestamp: '2026-04-14T19:47:35.467Z',
+04-14 14:47:35.469  6852  6925 I ReactNativeJS:   context: 'audio-service',
+04-14 14:47:35.477  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:47:35.474Z',
+04-14 14:47:35.680  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:47:35.671Z',
+04-14 14:47:35.687  6852  6925 I ReactNativeJS: '[parsecast:hot-stories-feed]', { timestamp: '2026-04-14T19:47:35.681Z',
+04-14 14:47:56.833  6852  6925 I ReactNativeJS: '[parsecast:audio-store]', { timestamp: '2026-04-14T19:47:56.829Z',
+04-14 14:47:56.833  6852  6925 I ReactNativeJS:   context: 'audio-store',
+04-14 14:47:56.905  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:47:56.903Z',
+04-14 14:47:56.905  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:47:56.917  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:47:56.910Z',
+04-14 14:47:56.917  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:47:56.919  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:47:56.917Z',
+04-14 14:47:56.919  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:47:56.919  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-removed' }
+04-14 14:47:56.929  6852  6925 I ReactNativeJS: '[parsecast:player-hook]', { timestamp: '2026-04-14T19:47:56.922Z',
+04-14 14:47:56.929  6852  6925 I ReactNativeJS:   context: 'player-hook',
+04-14 14:47:56.936  6852  6925 I ReactNativeJS: '[parsecast:background-audio-service]', { timestamp: '2026-04-14T19:47:56.932Z',
+04-14 14:47:56.936  6852  6925 I ReactNativeJS:   context: 'background-audio-service',
+04-14 14:47:56.936  6852  6925 I ReactNativeJS:   event: 'background-audio-service.state-change-listener-registered' }
+04-14 14:48:33.852  6852  6925 I ReactNativeJS: '[parsecast:account-auth]', { timestamp: '2026-04-14T19:48:33.846Z',
