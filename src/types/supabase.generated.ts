@@ -299,8 +299,6 @@ export type Database = {
           created_at: string
           daily_char_limit: number
           daily_chars_used: number
-          daily_count: number
-          daily_limit: number
           device_id: string
           last_reset_at: string
           updated_at: string
@@ -311,8 +309,6 @@ export type Database = {
           created_at?: string
           daily_char_limit?: number
           daily_chars_used?: number
-          daily_count?: number
-          daily_limit?: number
           device_id: string
           last_reset_at?: string
           updated_at?: string
@@ -323,8 +319,6 @@ export type Database = {
           created_at?: string
           daily_char_limit?: number
           daily_chars_used?: number
-          daily_count?: number
-          daily_limit?: number
           device_id?: string
           last_reset_at?: string
           updated_at?: string
