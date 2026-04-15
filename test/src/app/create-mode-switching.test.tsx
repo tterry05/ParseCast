@@ -64,6 +64,7 @@ jest.mock("@/src/services", () => ({
   adminService: {},
   audioService: {},
   subredditIconService: {},
+  getPodcastVoices: jest.fn(() => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]),
   getSupportedVoices: jest.fn(() => ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]),
 }));
 
@@ -182,7 +183,7 @@ describe("Create mode switching", () => {
   it("updates the visible mode copy when the toggle changes", () => {
     renderCreateScreen();
     expect(screen.getByText("Narration ready")).toBeTruthy();
-    expect(screen.getByText("Narration mode will queue a single-voice episode using Zephyr.")).toBeTruthy();
+    expect(screen.getByText("Narration mode will queue a single-voice episode using Heart.")).toBeTruthy();
 
     act(() => {
       fireEvent.press(screen.getByText("Podcast Mode (Experimental)"));
@@ -190,7 +191,7 @@ describe("Create mode switching", () => {
 
     expect(screen.queryByText("Narration ready")).toBeNull();
     expect(screen.getByText("Podcast ready")).toBeTruthy();
-    expect(screen.getByText("Podcast mode will queue a two-voice episode using Zephyr and Kore.")).toBeTruthy();
+    expect(screen.getByText("Podcast mode will queue a two-voice episode using Puck and Kore.")).toBeTruthy();
   });
 
   it("queues a narration request with the selected voice and returns to library on success", async () => {
@@ -209,7 +210,7 @@ describe("Create mode switching", () => {
       expect(mockGenerateAudio).toHaveBeenCalledWith(
         expect.objectContaining({
           redditUrl,
-          voiceId: "Zephyr",
+          voiceId: "Heart",
           mode: "narration",
         })
       )
@@ -238,9 +239,9 @@ describe("Create mode switching", () => {
       expect(mockGenerateAudio).toHaveBeenCalledWith(
         expect.objectContaining({
           redditUrl,
-          voiceId: "Zephyr",
+          voiceId: "Puck",
           mode: "podcast",
-          podcastHostVoiceId: "Zephyr",
+          podcastHostVoiceId: "Puck",
           podcastGuestVoiceId: "Kore",
         })
       )
