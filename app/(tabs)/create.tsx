@@ -194,6 +194,7 @@ export default function HomeScreen() {
   });
   const [previewPlayback, setPreviewPlayback] = useState<VoicePreviewPlaybackState>(idleVoicePreviewPlaybackState);
   const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewLifecycleIdRef = useRef(0);
   const previewPlayerRef = useRef<{
     addListener: (eventName: "playbackStatusUpdate", callback: (status: { didJustFinish?: boolean }) => void) => { remove: () => void };
     play: () => void;
@@ -206,6 +207,8 @@ export default function HomeScreen() {
   const previewSubscriptionRef = useRef<{ remove: () => void } | null>(null);
 
   const stopVoicePreview = useCallback(async (): Promise<void> => {
+    previewLifecycleIdRef.current += 1;
+
     const subscription = previewSubscriptionRef.current;
     previewSubscriptionRef.current = null;
     if (subscription) {
@@ -271,6 +274,8 @@ export default function HomeScreen() {
     }
 
     setPreviewPlayback({ phase: "starting", voiceId });
+    const lifecycleId = previewLifecycleIdRef.current + 1;
+    previewLifecycleIdRef.current = lifecycleId;
 
     try {
       await audioModule.setAudioModeAsync({
@@ -281,12 +286,24 @@ export default function HomeScreen() {
         interruptionMode: "duckOthers",
       });
 
+      if (previewLifecycleIdRef.current !== lifecycleId) {
+        return;
+      }
+
       const player = audioModule.createAudioPlayer(sampleAsset, { updateInterval: 100 });
       const subscription = player.addListener("playbackStatusUpdate", (status) => {
         if (status.didJustFinish) {
-          void stopVoicePreview();
+          if (previewLifecycleIdRef.current === lifecycleId) {
+            void stopVoicePreview();
+          }
         }
       });
+
+      if (previewLifecycleIdRef.current !== lifecycleId) {
+        subscription.remove();
+        player.remove();
+        return;
+      }
 
       previewPlayerRef.current = player;
       previewSubscriptionRef.current = subscription;
