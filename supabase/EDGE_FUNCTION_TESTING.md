@@ -42,7 +42,7 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - Headers: `Authorization`
 - Body: none
 - Query params: none
-- What it does: returns the public `remote_config` payload used by the client.
+- What it does: returns the public `app_control_config` payload used by the client.
 
 ## `usage-quota`
 
@@ -106,6 +106,40 @@ No Edge Function currently reads URL query params. Keep query params empty for a
   - `submit`: normalizes Reddit URL, enqueues generation, and immediately returns a pending job payload.
   - `list`: returns recent jobs for the caller so clients can poll for completion/failure.
 - Job processing runs asynchronously in `generation-jobs` and executes the shared `GenerationEngine` pipeline directly; completed jobs include `episodeId`.
+
+## Lemonfox critical E2E runner (app-accurate submit + persistence checks)
+
+Run this from the ParseCast repo root to exercise the same submit contract used by the app and verify both DB + storage persistence:
+
+```bash
+npm run lemonfox:e2e:generation-jobs
+```
+
+Optional override to force a specific Reddit post:
+
+```bash
+npm run lemonfox:e2e:generation-jobs -- --reddit-url "https://www.reddit.com/r/tifu/comments/<postId>/..."
+```
+
+What the runner does:
+- Authenticates (UAT user credentials if provided, otherwise anonymous session + `x-parsecast-anonymous-device-id`).
+- Supports an opt-in fallback for constrained test environments: set `UAT_ALLOW_EPHEMERAL_USER=1` (and optionally `UAT_PREFER_EPHEMERAL_USER=1`) to use a temporary seeded user instead of anonymous auth.
+- Fetches Reddit JSON locally and builds the inline `reddit` payload the app submits through `audio.service.submitGenerationJob`.
+- Calls `generation-jobs` with `mode: "submit"` and app-shaped fields (`redditUrl`, `voiceId`, `generationMode`, `triggerSource`, `requestId`, `reddit`).
+- Polls `mode: "list"` until the queued job resolves to `succeeded` with `episodeId`.
+- Verifies `public.episodes` row metadata (`generation_mode`, `voice_id`, hash/model/prompt/storage fields).
+- Downloads the generated storage object and verifies byte length is greater than zero.
+
+Required env for the runner:
+- `EXPO_PUBLIC_SUPABASE_URL` or `SUPABASE_URL`
+- `EXPO_PUBLIC_SUPABASE_ANON_KEY` or `SUPABASE_ANON_KEY`
+- `SUPABASE_SECRET_KEY`, `SERVICE_ROLE_KEY`, or `SUPABASE_SERVICE_ROLE_KEY`
+
+Optional auth env:
+- `UAT_USER_EMAIL` + `UAT_USER_PASSWORD` (otherwise anonymous auth is used)
+- `UAT_DEVICE_ID` or `UAT_ANON_DEVICE_ID` (optional explicit device id; auto-generated if omitted)
+- `UAT_ALLOW_EPHEMERAL_USER=1` (allow temporary seeded-user fallback when anonymous auth is unsuitable)
+- `UAT_PREFER_EPHEMERAL_USER=1` (force seeded-user fallback; requires `UAT_ALLOW_EPHEMERAL_USER=1`)
 
 ## `hot-stories-current`
 
@@ -258,3 +292,13 @@ The old manual curation run/publish endpoints were removed from the active deplo
 4. Paste JSON body when required.
 5. Leave query params empty.
 6. Send request and confirm status/body against expected behavior above.
+
+## 7) Required rollout order for Lemonfox changes
+
+Always deploy in this order:
+
+```bash
+npx --yes supabase db push
+npm run supabase:deploy:functions
+npm run lemonfox:e2e:generation-jobs
+```
