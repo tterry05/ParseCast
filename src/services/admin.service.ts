@@ -38,7 +38,19 @@ function parseFiniteNumber(value: unknown): number | null {
 
 const ADMIN_CONFIG_ROW_ID = 1;
 
-const SUPPORTED_VOICE_IDS = [
+// Lemonfox narration voices (for reading story text)
+const LEMONFOX_NARRATION_VOICES = [
+  "Heart",
+  "Aoede",
+  "Nova",
+  "River",
+  "Echo",
+  "Liam",
+  "Adam",
+] as const;
+
+// Legacy Gemini TTS voices (deprecated for narration, kept for backward compatibility)
+const LEGACY_GEMINI_VOICES = [
   "Puck",
   "Kore",
   "Iapetus",
@@ -48,6 +60,12 @@ const SUPPORTED_VOICE_IDS = [
   "Leda",
   "Pulcherrima",
   "Zephyr",
+] as const;
+
+// All supported narration voice IDs (Lemonfox primary, legacy Gemini for backward compat)
+const SUPPORTED_VOICE_IDS = [
+  ...LEMONFOX_NARRATION_VOICES,
+  ...LEGACY_GEMINI_VOICES,
 ] as const;
 const SUPPORTED_VOICE_ID_BY_LOWER = new Map<string, (typeof SUPPORTED_VOICE_IDS)[number]>(
   SUPPORTED_VOICE_IDS.map((voiceId) => [voiceId.toLowerCase(), voiceId] as const)
@@ -68,10 +86,14 @@ const SUPPORTED_ADMIN_CONFIG_KEYS = [
   "cache_precedence_mode",
   "gemini_text_model",
   "gemini_tts_model",
+  "podcast_text_model",
+  "podcast_tts_model",
   "free_post_char_cap",
   "pro_post_char_cap",
-  "default_voice_id",
-  "premium_voice_allowlist",
+  "default_voice_id", // legacy storage key
+  "default_narration_voice_id", // alias for narration terminology; writes to default_voice_id
+  "premium_voice_allowlist", // legacy storage key
+  "premium_narration_voice_allowlist", // alias for narration terminology; writes to premium_voice_allowlist
   "read_only_mode_enabled",
   "banner_message",
   "banner_type",
@@ -98,6 +120,8 @@ const POSITIVE_INTEGER_ADMIN_CONFIG_KEYS = new Set<SupportedAdminConfigKey>([
 const TEXT_ADMIN_CONFIG_KEYS = new Set<SupportedAdminConfigKey>([
   "gemini_text_model",
   "gemini_tts_model",
+  "podcast_text_model",
+  "podcast_tts_model",
 ]);
 
 interface NormalizedAdminConfigUpdateRequest {
@@ -204,8 +228,13 @@ function normalizeAdminConfigUpdateRequest(request: AdminConfigUpdateRequest): {
         ),
       };
     }
-
-    return { data: { key, value: rawValue.trim() }, error: null };
+    const storageKey =
+      key === "podcast_text_model"
+        ? "gemini_text_model"
+        : key === "podcast_tts_model"
+          ? "gemini_tts_model"
+          : key;
+    return { data: { key: storageKey, value: rawValue.trim() }, error: null };
   }
 
   if (key === "cache_precedence_mode") {
@@ -229,14 +258,14 @@ function normalizeAdminConfigUpdateRequest(request: AdminConfigUpdateRequest): {
     return { data: { key, value: rawValue }, error: null };
   }
 
-  if (key === "default_voice_id") {
+  if (key === "default_voice_id" || key === "default_narration_voice_id") {
     if (typeof rawValue !== "string" || rawValue.trim().length === 0) {
       return {
         data: null,
         error: mapProblem(
           400,
           "Config validation failed",
-          "default_voice_id must be a non-empty string",
+          `${key} must be a non-empty string`,
           "urn:parsecast:problems:config-validation-failed"
         ),
       };
@@ -249,23 +278,25 @@ function normalizeAdminConfigUpdateRequest(request: AdminConfigUpdateRequest): {
         error: mapProblem(
           400,
           "Config validation failed",
-          `default_voice_id must be one of: ${SUPPORTED_VOICE_IDS.join(", ")}`,
+          `${key} must be one of: ${SUPPORTED_VOICE_IDS.join(", ")}`,
           "urn:parsecast:problems:config-validation-failed"
         ),
       };
     }
 
-    return { data: { key, value: normalizedVoiceId }, error: null };
+    // Keep storage backward-compatible on the legacy config key.
+    const storageKey = key === "default_narration_voice_id" ? "default_voice_id" : key;
+    return { data: { key: storageKey, value: normalizedVoiceId }, error: null };
   }
 
-  if (key === "premium_voice_allowlist") {
+  if (key === "premium_voice_allowlist" || key === "premium_narration_voice_allowlist") {
     if (!Array.isArray(rawValue)) {
       return {
         data: null,
         error: mapProblem(
           400,
           "Config validation failed",
-          "premium_voice_allowlist must be an array of supported voice IDs",
+          `${key} must be an array of supported voice IDs`,
           "urn:parsecast:problems:config-validation-failed"
         ),
       };
@@ -279,7 +310,7 @@ function normalizeAdminConfigUpdateRequest(request: AdminConfigUpdateRequest): {
           error: mapProblem(
             400,
             "Config validation failed",
-            "premium_voice_allowlist must be an array of non-empty strings",
+            `${key} must be an array of non-empty strings`,
             "urn:parsecast:problems:config-validation-failed"
           ),
         };
@@ -292,7 +323,7 @@ function normalizeAdminConfigUpdateRequest(request: AdminConfigUpdateRequest): {
           error: mapProblem(
             400,
             "Config validation failed",
-            `premium_voice_allowlist contains unsupported voice '${candidate.trim()}'`,
+            `${key} contains unsupported voice '${candidate.trim()}'`,
             "urn:parsecast:problems:config-validation-failed"
           ),
         };
@@ -301,7 +332,9 @@ function normalizeAdminConfigUpdateRequest(request: AdminConfigUpdateRequest): {
       normalizedVoiceIds.push(normalizedVoiceId);
     }
 
-    return { data: { key, value: Array.from(new Set(normalizedVoiceIds)) }, error: null };
+    // Keep storage backward-compatible on the legacy config key.
+    const storageKey = key === "premium_narration_voice_allowlist" ? "premium_voice_allowlist" : key;
+    return { data: { key: storageKey, value: Array.from(new Set(normalizedVoiceIds)) }, error: null };
   }
 
   if (key === "banner_message") {
