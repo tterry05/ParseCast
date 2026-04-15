@@ -42,7 +42,7 @@ No Edge Function currently reads URL query params. Keep query params empty for a
 - Headers: `Authorization`
 - Body: none
 - Query params: none
-- What it does: returns the public `remote_config` payload used by the client.
+- What it does: returns the public `app_control_config` payload used by the client.
 
 ## `usage-quota`
 

@@ -172,7 +172,12 @@ function loadDotEnvFile(filePath: string): void {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       continue;
     }
-    const value = trimmed.slice(separatorIndex + 1).trim();
+    const rawValue = trimmed.slice(separatorIndex + 1).trim();
+    const value =
+      (rawValue.startsWith('"') && rawValue.endsWith('"')) ||
+      (rawValue.startsWith("'") && rawValue.endsWith("'"))
+        ? rawValue.slice(1, -1)
+        : rawValue;
     if (!Object.prototype.hasOwnProperty.call(process.env, key)) {
       process.env[key] = value;
     }
@@ -671,7 +676,9 @@ async function discoverRedditCandidates(
     let payload: unknown;
     try {
       payload = await fetchJson(listingUrl.toString());
-    } catch {
+    } catch (err) {
+      const detail = err instanceof Error ? err.message : "Unknown error";
+      process.stdout.write(`  [discovery] skipping r/${subreddit}: ${detail}\n`);
       continue;
     }
 
