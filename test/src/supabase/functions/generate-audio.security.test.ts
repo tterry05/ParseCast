@@ -79,16 +79,22 @@ describe("supabase/functions/generate-audio Gemini safeguards", () => {
     expect(handlerSource).toContain("urn:parsecast:problems:nsfw-refund-failed");
   });
 
-  it("enforces supported system voice ids in request validation", () => {
+  it("enforces mode-specific voice validation and Lemonfox narration routing", () => {
     const source = readGenerateAudioHandlerSource();
 
     expect(source).toContain(
-      "const SUPPORTED_VOICE_IDS = [\"Puck\", \"Kore\", \"Iapetus\", \"Sulafat\", \"Umbriel\", \"Laomedeia\", \"Leda\", \"Pulcherrima\", \"Zephyr\"] as const;"
+      "const GEMINI_VOICE_IDS = [\"Puck\", \"Kore\", \"Iapetus\", \"Sulafat\", \"Umbriel\", \"Laomedeia\", \"Leda\", \"Pulcherrima\", \"Zephyr\"] as const;"
     );
+    expect(source).toContain('from "../_shared/lemonfox.ts";');
+    expect(source).toContain("const lemonfoxApiKey = Deno.env.get(\"LEMONFOX_API_KEY\");");
+    expect(source).toContain("function getSupportedVoicesForMode(mode: \"narration\" | \"podcast\")");
     expect(source).toContain("function hasInvalidSupportedVoiceInput");
-    expect(source).toContain("detail: `voiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`");
-    expect(source).toContain("detail: `podcastHostVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`");
-    expect(source).toContain("detail: `podcastGuestVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`");
+    expect(source).toContain("detail: `voiceId must be one of: ${getSupportedVoicesForMode(generationMode)}.`");
+    expect(source).toContain("detail: `podcastHostVoiceId must be one of: ${GEMINI_VOICE_ID_LIST}.`");
+    expect(source).toContain("detail: `podcastGuestVoiceId must be one of: ${GEMINI_VOICE_ID_LIST}.`");
+    expect(source).toContain("if (input.generationMode === \"narration\") {");
+    expect(source).toContain("callLemonfoxAudio({");
+    expect(source).toContain("type: \"urn:parsecast:problems:lemonfox-generation\"");
   });
 
   it("uses zod schemas for reddit payload validation", () => {
