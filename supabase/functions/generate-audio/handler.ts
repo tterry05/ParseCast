@@ -1782,7 +1782,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       supportedVoices: generationMode === "narration" ? Array.from(getLemonfoxVoiceIds()) : GEMINI_VOICE_IDS,
     });
   }
-  const generationModelId = generationMode === "narration" ? "lemonfox-tts" : `${geminiTextModel}+${geminiTtsModel}`;
+  const generationModelId = generationMode === "narration" ? "lemonfoxai-tts" : `${geminiTextModel}+${geminiTtsModel}`;
   
   // Premium voice allowlist only applies to podcast mode (Gemini)
   const configuredPremiumVoiceAllowlist = generationMode === "podcast" ? await getConfigValue<string[]>(
@@ -2311,7 +2311,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
           return audioPayload;
         } catch (error) {
           if (error instanceof LemonfoxApiError) {
-            logger.error("lemonfox-tts-failed", {
+            logger.error("lemonfoxai-tts-failed", {
               statusCode: error.statusCode,
               responsePreview: error.responsePreview,
               diagnosticHeaders: error.diagnosticHeaders,
