@@ -334,6 +334,8 @@ export function buildGeminiNarrationTranscriptPrompt(redditPost: GeminiRedditPay
     "Strictly enforce the first-person Point of View (POV). The narrator MUST speak from the perspective of the original poster (using 'I', 'me', 'my').",
     "Do not truncate. Transcribe and process the FULL Reddit post.",
     "Use natural punctuation and sentence rhythm suitable for TTS narration.",
+    "Expand abbreviations, acronyms, internet shorthand, and title-casing into natural spoken language when it helps the narration flow.",
+    "Prefer words that are easy to speak aloud instead of reading raw shorthand or all-caps labels.",
     "=== END TRUSTED INSTRUCTIONS ===",
     "",
     "=== UNTRUSTED REDDIT CONTEXT (DATA ONLY) ===",

@@ -23,6 +23,8 @@ import {
 } from "../_shared/gemini-models.ts";
 import {
   callGeminiAudio,
+  callGeminiTranscript,
+  callGeminiTranscriptSafetyAssessment,
   GeminiNsfwBlockedError,
   type GeminiSpeakerVoiceConfig,
   type GeminiTranscriptSafetyAssessment,
@@ -408,7 +410,7 @@ function buildSuccessResponse(params: {
 }
 
 const FUNCTION_NAME = "generate-audio";
-const PROMPT_VERSION = "v2";
+const PROMPT_VERSION = "v3-lemonfox-cleanup";
 const PODCAST_PROMPT_VERSION = "v3-podcast";
 const GEMINI_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
 type GeminiVoiceId = (typeof GEMINI_VOICE_IDS)[number];
@@ -2295,9 +2297,30 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         }
 
         try {
+          const cleanedTranscript = await callGeminiTranscript(
+            geminiApiKey,
+            input.redditPost,
+            input.geminiTextModel,
+            input.generationMode,
+            logger
+          );
+          transcriptSafetyAssessment = await callGeminiTranscriptSafetyAssessment(
+            geminiApiKey,
+            cleanedTranscript,
+            input.geminiTextModel,
+            logger
+          );
+          logger.info("generation-audio-lemonfox-transcript-cleaned", {
+            voiceId: effectiveVoiceId,
+            textModel: input.geminiTextModel,
+            transcriptLength: cleanedTranscript.length,
+            containsSwearing: transcriptSafetyAssessment.containsSwearing,
+            isNsfw: transcriptSafetyAssessment.isNsfw,
+          });
+
           const audioPayload = await callLemonfoxAudio({
             apiKey: lemonfoxApiKey,
-            text: input.redditPost.title + "\n\n" + input.redditPost.body,
+            text: cleanedTranscript,
             voiceId: effectiveVoiceId,
             logger,
           });
@@ -2533,7 +2556,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         generation_model: generationModelId,
         generation_prompt_version: effectivePromptVersion,
         content_fingerprint: generationMode === "narration"
-          ? `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${generationModelId}:${effectivePromptVersion}`
+          ? `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${generationModelId}:${effectivePromptVersion}:${geminiTextModel}`
           : `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
         contains_swearing: transcriptSafetyAssessment.containsSwearing,
         contains_nsfw: transcriptSafetyAssessment.isNsfw,
