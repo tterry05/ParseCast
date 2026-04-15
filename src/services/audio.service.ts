@@ -21,7 +21,7 @@ import type {
   UsageQuotaResponse,
   VoiceId,
 } from "@/src/types";
-import { SUPPORTED_VOICE_IDS } from "@/src/types";
+import { SUPPORTED_VOICE_IDS, NARRATION_VOICE_IDS, PODCAST_VOICE_IDS } from "@/src/types";
 import { runtimeConfig } from "@/src/config/runtime";
 import {
   invokeEdgeFunction,
@@ -1114,4 +1114,17 @@ export const audioService = new AudioService();
 export function getSupportedVoices(): VoiceId[] {
   return [...SUPPORTED_VOICE_IDS];
 }
+
+export function getPodcastVoices(): VoiceId[] {
+  return [...PODCAST_VOICE_IDS];
+}
+
+export function getNarrationVoices(): VoiceId[] {
+  return [...NARRATION_VOICE_IDS];
+}
+
+export function getVoicesForMode(mode: GenerationMode): VoiceId[] {
+  return mode === "narration" ? getNarrationVoices() : getPodcastVoices();
+}
+
 

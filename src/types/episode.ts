@@ -1,6 +1,13 @@
 export type CacheStatus = "hit" | "miss";
 
-export const SUPPORTED_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
+// Podcast voices (Gemini)
+export const PODCAST_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
+
+// Narration voices (Lemonfox)
+export const NARRATION_VOICE_IDS = ["Heart", "Aoede", "Nova", "River", "Echo", "Liam", "Adam"] as const;
+
+// All supported voices
+export const SUPPORTED_VOICE_IDS = [...PODCAST_VOICE_IDS, ...NARRATION_VOICE_IDS] as const;
 export type VoiceId = (typeof SUPPORTED_VOICE_IDS)[number];
 export type GenerationMode = "narration" | "podcast";
 

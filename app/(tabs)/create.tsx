@@ -1,5 +1,5 @@
 import { router, useFocusEffect } from "expo-router";
-import React, { useCallback, useEffect, useMemo, useReducer, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useReducer, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Alert,
@@ -19,6 +19,7 @@ import { useLibrary } from "@/src/features/library";
 import { Banner } from "@/src/components/ui/Banner";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
 import { useOfflineState } from "@/src/hooks/useOfflineState";
+import { resolveAccountEntryRoute } from "@/src/features/auth";
 import { useUserStore } from "@/src/store";
 import { colors, createAppUiStyles, spacing } from "@/src/theme";
 import type { Entitlements } from "@/src/types/monetization";
@@ -29,7 +30,8 @@ import type {
   VoiceId,
 } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
-import { getSupportedVoices } from "@/src/services";
+import { getPodcastVoices } from "@/src/services";
+import { getVoicePreviewSampleAsset, NARRATION_VOICES } from "@/src/config/voice-config";
 import { PRO_GENERATIONS_CAP } from "@/src/services/monetization/trial";
 
 const logger = createClientLogger("home-screen");
@@ -39,6 +41,7 @@ interface GenerationState {
   errorMessage: string | null;
   cacheReuseNotice: GenerationJobCacheReusedResponse | null;
   generationMode: GenerationMode;
+  narrationVoiceId: VoiceId;
   podcastHostVoiceId: VoiceId;
   podcastGuestVoiceId: VoiceId;
 }
@@ -48,8 +51,19 @@ type GenerationAction =
   | { type: "SET_ERROR_MESSAGE"; payload: string | null }
   | { type: "SET_CACHE_REUSE_NOTICE"; payload: GenerationJobCacheReusedResponse | null }
   | { type: "SET_GENERATION_MODE"; payload: GenerationMode }
+  | { type: "SET_NARRATION_VOICE"; payload: VoiceId }
   | { type: "SET_HOST_VOICE"; payload: VoiceId }
   | { type: "SET_GUEST_VOICE"; payload: VoiceId };
+
+interface VoicePreviewPlaybackState {
+  phase: "idle" | "starting" | "playing";
+  voiceId: VoiceId | null;
+}
+
+const idleVoicePreviewPlaybackState: VoicePreviewPlaybackState = {
+  phase: "idle",
+  voiceId: null,
+};
 
 function generationReducer(state: GenerationState, action: GenerationAction): GenerationState {
   switch (action.type) {
@@ -57,6 +71,7 @@ function generationReducer(state: GenerationState, action: GenerationAction): Ge
     case "SET_ERROR_MESSAGE": return { ...state, errorMessage: action.payload };
     case "SET_CACHE_REUSE_NOTICE": return { ...state, cacheReuseNotice: action.payload };
     case "SET_GENERATION_MODE": return { ...state, generationMode: action.payload };
+    case "SET_NARRATION_VOICE": return { ...state, narrationVoiceId: action.payload };
     case "SET_HOST_VOICE": return { ...state, podcastHostVoiceId: action.payload };
     case "SET_GUEST_VOICE": return { ...state, podcastGuestVoiceId: action.payload };
     default: return state;
@@ -95,7 +110,7 @@ function resolveGenerationBalance(entitlements: Entitlements, hasPremiumAccess: 
   };
 }
 
-function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, guestVoiceId: VoiceId): { label: string; body: string } {
+function describeGenerationMode(mode: GenerationMode, narrationVoiceId: VoiceId, hostVoiceId: VoiceId, guestVoiceId: VoiceId): { label: string; body: string } {
   if (mode === "podcast") {
     return {
       label: "Podcast ready",
@@ -109,15 +124,46 @@ function describeGenerationMode(mode: GenerationMode, hostVoiceId: VoiceId, gues
   };
 }
 
+function loadExpoAudioModule() {
+  try {
+    const module = require("expo-audio") as {
+      createAudioPlayer?: (asset: number, options?: { updateInterval?: number }) => {
+        addListener: (eventName: "playbackStatusUpdate", callback: (status: { didJustFinish?: boolean }) => void) => { remove: () => void };
+        play: () => void;
+        pause: () => void;
+        remove: () => void;
+        seekTo: (time: number) => Promise<void>;
+        playing?: boolean;
+        currentStatus?: { isLoaded?: boolean; currentTime?: number };
+      };
+      setAudioModeAsync?: (mode: {
+        allowsRecording: boolean;
+        playsInSilentMode: boolean;
+        shouldPlayInBackground: boolean;
+        shouldRouteThroughEarpiece: boolean;
+        interruptionMode: "duckOthers";
+      }) => Promise<void>;
+    };
+    if (!module.createAudioPlayer || !module.setAudioModeAsync) {
+      return null;
+    }
+    return module;
+  } catch {
+    return null;
+  }
+}
+
 export default function HomeScreen() {
   const insets = useSafeAreaInsets();
   const colorScheme = useColorScheme();
   const palette = colorScheme === "dark" ? colors.dark : colors.light;
   const ui = useMemo(() => createAppUiStyles(palette), [palette]);
   
-  const voicePreference = useUserStore((state) => state.voicePreference);
   const profile = useUserStore((state) => state.profile);
   const isAnonymous = useUserStore((state) => state.isAnonymous);
+  const readOnlyModeEnabled = useUserStore((state) => state.safetyToggles.readOnlyModeEnabled);
+  const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
+  const accountRoute = resolveAccountEntryRoute(accountTabEnabled);
   const planTier = useUserStore((state) => state.monetization.planTier);
   const entitlements = useUserStore((state) => state.monetization.entitlements);
   const hasPremiumAccess =
@@ -129,22 +175,152 @@ export default function HomeScreen() {
 
   const { refresh: refreshLibrary, pendingGenerations: activeJobs } = useLibrary();
   const { loading: isGenerating, generate, statusMessage } = useGenerateAudio();
+  const isOffline = useOfflineState();
   const [processingNotice, setProcessingNotice] = useState<string | null>(null);
+
+  // Get podcast voices for default selection
+  const podcastVoices = useMemo(() => getPodcastVoices(), []);
+  const defaultPodcastHost = podcastVoices[0] ?? ("Puck" as VoiceId);
+  const defaultPodcastGuest = podcastVoices[1] ?? ("Kore" as VoiceId);
 
   const [state, dispatch] = useReducer(generationReducer, {
     redditUrl: "",
     errorMessage: null,
     cacheReuseNotice: null,
     generationMode: "narration",
-    podcastHostVoiceId: voicePreference,
-    podcastGuestVoiceId: voicePreference === "Kore" ? "Puck" : "Kore",
+    narrationVoiceId: "Heart" as VoiceId,
+    podcastHostVoiceId: defaultPodcastHost,
+    podcastGuestVoiceId: defaultPodcastGuest,
   });
+  const [previewPlayback, setPreviewPlayback] = useState<VoicePreviewPlaybackState>(idleVoicePreviewPlaybackState);
+  const [previewError, setPreviewError] = useState<string | null>(null);
+  const previewPlayerRef = useRef<{
+    addListener: (eventName: "playbackStatusUpdate", callback: (status: { didJustFinish?: boolean }) => void) => { remove: () => void };
+    play: () => void;
+    pause: () => void;
+    remove: () => void;
+    seekTo: (time: number) => Promise<void>;
+    playing?: boolean;
+    currentStatus?: { isLoaded?: boolean; currentTime?: number };
+  } | null>(null);
+  const previewSubscriptionRef = useRef<{ remove: () => void } | null>(null);
+
+  const stopVoicePreview = useCallback(async (): Promise<void> => {
+    const subscription = previewSubscriptionRef.current;
+    previewSubscriptionRef.current = null;
+    if (subscription) {
+      subscription.remove();
+    }
+
+    const player = previewPlayerRef.current;
+    previewPlayerRef.current = null;
+    if (player) {
+      try {
+        if (player.playing) {
+          player.pause();
+        }
+      } catch (error) {
+        logger.warn("create.voice-preview.pause-failed", {
+          errorMessage: error instanceof Error ? error.message : "Unknown pause error",
+        });
+      }
+
+      try {
+        if (player.currentStatus?.isLoaded && typeof player.currentStatus.currentTime === "number" && player.currentStatus.currentTime > 0) {
+          await player.seekTo(0);
+        }
+      } catch (error) {
+        logger.warn("create.voice-preview.seek-failed", {
+          errorMessage: error instanceof Error ? error.message : "Unknown seek error",
+        });
+      }
+
+      try {
+        player.remove();
+      } catch (error) {
+        logger.warn("create.voice-preview.remove-failed", {
+          errorMessage: error instanceof Error ? error.message : "Unknown remove error",
+        });
+      }
+    }
+
+    setPreviewPlayback(idleVoicePreviewPlaybackState);
+  }, []);
+
+  const handleVoicePreviewPress = useCallback(async (voiceId: VoiceId): Promise<void> => {
+    setPreviewError(null);
+    const sampleAsset = getVoicePreviewSampleAsset(voiceId);
+    if (sampleAsset === null) {
+      setPreviewError(`Preview unavailable for ${voiceId}.`);
+      return;
+    }
+
+    if (previewPlayback.voiceId === voiceId && previewPlayback.phase !== "idle") {
+      await stopVoicePreview();
+      return;
+    }
+
+    if (previewPlayback.phase !== "idle") {
+      await stopVoicePreview();
+    }
+
+    const audioModule = loadExpoAudioModule();
+    if (!audioModule) {
+      setPreviewError("Voice preview is unavailable in this app build.");
+      return;
+    }
+
+    setPreviewPlayback({ phase: "starting", voiceId });
+
+    try {
+      await audioModule.setAudioModeAsync({
+        allowsRecording: false,
+        playsInSilentMode: true,
+        shouldPlayInBackground: false,
+        shouldRouteThroughEarpiece: false,
+        interruptionMode: "duckOthers",
+      });
+
+      const player = audioModule.createAudioPlayer(sampleAsset, { updateInterval: 100 });
+      const subscription = player.addListener("playbackStatusUpdate", (status) => {
+        if (status.didJustFinish) {
+          void stopVoicePreview();
+        }
+      });
+
+      previewPlayerRef.current = player;
+      previewSubscriptionRef.current = subscription;
+      setPreviewPlayback({ phase: "playing", voiceId });
+      player.play();
+    } catch (error) {
+      logger.warn("create.voice-preview.playback-failed", {
+        voiceId,
+        errorMessage: error instanceof Error ? error.message : "Unknown playback error",
+      });
+      setPreviewError("Couldn't play this voice preview right now.");
+      await stopVoicePreview();
+    }
+  }, [previewPlayback.phase, previewPlayback.voiceId, stopVoicePreview]);
 
   useFocusEffect(
     useCallback(() => {
       void refreshLibrary();
-    }, [refreshLibrary])
+      return () => {
+        void stopVoicePreview();
+      };
+    }, [refreshLibrary, stopVoicePreview])
   );
+
+  useEffect(() => {
+    return () => {
+      void stopVoicePreview();
+    };
+  }, [stopVoicePreview]);
+
+  useEffect(() => {
+    void stopVoicePreview();
+    setPreviewError(null);
+  }, [state.generationMode, stopVoicePreview]);
 
   useEffect(() => {
     if (isGenerating) {
@@ -234,7 +410,7 @@ export default function HomeScreen() {
     
     const requestPayload: GenerateAudioRequest = {
       redditUrl: cleanUrl,
-      voiceId: isPodcastMode ? state.podcastHostVoiceId : voicePreference,
+      voiceId: isPodcastMode ? state.podcastHostVoiceId : state.narrationVoiceId,
       mode: state.generationMode,
       requestId: `mobile-submit-${Date.now()}`,
       ...(isPodcastMode
@@ -243,9 +419,9 @@ export default function HomeScreen() {
             podcastGuestVoiceId: state.podcastGuestVoiceId,
           }
         : {}),
-    };
+      };
     await submitGenerationRequest(requestPayload, false);
-  }, [isOffline, state.redditUrl, state.generationMode, state.podcastHostVoiceId, state.podcastGuestVoiceId, voicePreference, submitGenerationRequest]);
+  }, [isOffline, state.redditUrl, state.generationMode, state.narrationVoiceId, state.podcastHostVoiceId, state.podcastGuestVoiceId, submitGenerationRequest]);
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === "ios" ? "padding" : "height"} style={{ flex: 1 }}>
@@ -266,11 +442,15 @@ export default function HomeScreen() {
           errorMessage={state.errorMessage}
           generationMode={state.generationMode}
           setGenerationMode={(val: GenerationMode) => dispatch({ type: "SET_GENERATION_MODE", payload: val })}
-          voicePreference={voicePreference}
+          narrationVoiceId={state.narrationVoiceId}
+          setNarrationVoice={(val: VoiceId) => dispatch({ type: "SET_NARRATION_VOICE", payload: val })}
           podcastHostVoiceId={state.podcastHostVoiceId}
           setHostVoice={(val: VoiceId) => dispatch({ type: "SET_HOST_VOICE", payload: val })}
           podcastGuestVoiceId={state.podcastGuestVoiceId}
           setGuestVoice={(val: VoiceId) => dispatch({ type: "SET_GUEST_VOICE", payload: val })}
+          previewPlayback={previewPlayback}
+          previewError={previewError}
+          onPreviewVoice={handleVoicePreviewPress}
           palette={palette}
           ui={ui}
         />
@@ -299,7 +479,6 @@ export default function HomeScreen() {
         )}
 
         <ActiveJobsSection activeJobs={activeJobs} ui={ui} />
-        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -329,16 +508,20 @@ function GenerationForm({
   errorMessage,
   generationMode,
   setGenerationMode,
-  voicePreference,
+  narrationVoiceId,
+  setNarrationVoice,
   podcastHostVoiceId,
   setHostVoice,
   podcastGuestVoiceId,
   setGuestVoice,
+  previewPlayback,
+  previewError,
+  onPreviewVoice,
   palette,
   ui,
 }: any) {
-  const modePreview = describeGenerationMode(generationMode, voicePreference, podcastHostVoiceId, podcastGuestVoiceId);
-  const supportedVoices = getSupportedVoices();
+  const modePreview = describeGenerationMode(generationMode, narrationVoiceId, podcastHostVoiceId, podcastGuestVoiceId);
+  const podcastVoices = getPodcastVoices();
   const generationLabel = generationBalance.total === 1 ? "generation" : "generations";
 
   return (
@@ -399,6 +582,69 @@ function GenerationForm({
         </View>
       </View>
 
+      {generationMode === "narration" && (
+        <View style={{ marginTop: spacing.md }}>
+          <Text style={ui.sectionTitle}>Narration Voice</Text>
+          <View style={styles.narrationVoicesContainer}>
+            {NARRATION_VOICES.map((voiceConfig) => {
+              const previewUnavailable = getVoicePreviewSampleAsset(voiceConfig.id) === null;
+              const previewLabel =
+                previewUnavailable
+                  ? "N/A"
+                  : previewPlayback.phase === "starting" && previewPlayback.voiceId === voiceConfig.id
+                    ? "Loading..."
+                    : previewPlayback.phase === "playing" && previewPlayback.voiceId === voiceConfig.id
+                      ? "Stop"
+                      : "Play";
+              return (
+                <Pressable
+                  key={voiceConfig.id}
+                  style={[
+                    styles.narrationVoiceCard,
+                    narrationVoiceId === voiceConfig.id && styles.narrationVoiceCardSelected,
+                    { borderColor: palette.border }
+                  ]}
+                  onPress={() => setNarrationVoice(voiceConfig.id)}
+                  testID={`narration-voice-${voiceConfig.id}`}
+                >
+                  <Text style={[styles.narrationVoiceLabel, { color: palette.textPrimary }]}>
+                    {voiceConfig.label}
+                  </Text>
+                  {voiceConfig.badge && (
+                    <Text style={[styles.narrationVoiceBadge, { color: palette.accent }]}>
+                      {voiceConfig.badge}
+                    </Text>
+                  )}
+                  <Pressable
+                    style={[
+                      styles.previewControlButton,
+                      { borderColor: palette.border, backgroundColor: palette.surfaceElevated },
+                      previewUnavailable ? styles.previewControlButtonDisabled : null,
+                    ]}
+                    onPress={(event) => {
+                      event.stopPropagation();
+                      void onPreviewVoice(voiceConfig.id);
+                    }}
+                    disabled={previewUnavailable}
+                    testID={`narration-preview-${voiceConfig.id}`}
+                  >
+                    <Text style={[styles.previewControlText, { color: previewUnavailable ? palette.textMuted : palette.accent }]}>
+                      {previewLabel}
+                    </Text>
+                  </Pressable>
+                  {narrationVoiceId === voiceConfig.id && (
+                    <View style={[styles.narrationVoiceCheckmark, { backgroundColor: palette.accent }]} />
+                  )}
+                </Pressable>
+              );
+            })}
+          </View>
+          {previewError ? (
+            <Text style={[styles.previewErrorText, { color: palette.warning }]}>{previewError}</Text>
+          ) : null}
+        </View>
+      )}
+
       {generationMode === "podcast" && (
         <View style={{ marginTop: spacing.md }}>
           <Text style={ui.sectionTitle}>Podcast Voices</Text>
@@ -414,15 +660,30 @@ function GenerationForm({
             <Pressable
               style={[styles.podcastVoicePickerButton, { borderColor: palette.border }]}
               onPress={() => {
-                const currentIndex = supportedVoices.indexOf(podcastHostVoiceId);
-                const nextIndex = (currentIndex + 1) % supportedVoices.length;
-                setHostVoice(supportedVoices[nextIndex]);
+                const currentIndex = podcastVoices.indexOf(podcastHostVoiceId);
+                const nextIndex = (currentIndex + 1) % podcastVoices.length;
+                setHostVoice(podcastVoices[nextIndex]);
               }}
               accessibilityLabel="Change host voice"
               accessibilityHint={`Currently set to ${podcastHostVoiceId}`}
               testID="podcast-host-voice-picker"
             >
               <Text style={[styles.podcastVoicePickerText, { color: palette.accent }]}>Change</Text>
+            </Pressable>
+            <Pressable
+              style={[styles.previewControlButton, { borderColor: palette.border }]}
+              onPress={() => {
+                void onPreviewVoice(podcastHostVoiceId);
+              }}
+              testID="podcast-host-preview"
+            >
+              <Text style={[styles.previewControlText, { color: palette.accent }]}>
+                {previewPlayback.phase === "starting" && previewPlayback.voiceId === podcastHostVoiceId
+                  ? "Loading..."
+                  : previewPlayback.phase === "playing" && previewPlayback.voiceId === podcastHostVoiceId
+                    ? "Stop"
+                    : "Play"}
+              </Text>
             </Pressable>
           </View>
 
@@ -437,9 +698,9 @@ function GenerationForm({
             <Pressable
               style={[styles.podcastVoicePickerButton, { borderColor: palette.border }]}
               onPress={() => {
-                const currentIndex = supportedVoices.indexOf(podcastGuestVoiceId);
-                const nextIndex = (currentIndex + 1) % supportedVoices.length;
-                setGuestVoice(supportedVoices[nextIndex]);
+                const currentIndex = podcastVoices.indexOf(podcastGuestVoiceId);
+                const nextIndex = (currentIndex + 1) % podcastVoices.length;
+                setGuestVoice(podcastVoices[nextIndex]);
               }}
               accessibilityLabel="Change speaker voice"
               accessibilityHint={`Currently set to ${podcastGuestVoiceId}`}
@@ -447,7 +708,25 @@ function GenerationForm({
             >
               <Text style={[styles.podcastVoicePickerText, { color: palette.accent }]}>Change</Text>
             </Pressable>
+            <Pressable
+              style={[styles.previewControlButton, { borderColor: palette.border }]}
+              onPress={() => {
+                void onPreviewVoice(podcastGuestVoiceId);
+              }}
+              testID="podcast-guest-preview"
+            >
+              <Text style={[styles.previewControlText, { color: palette.accent }]}>
+                {previewPlayback.phase === "starting" && previewPlayback.voiceId === podcastGuestVoiceId
+                  ? "Loading..."
+                  : previewPlayback.phase === "playing" && previewPlayback.voiceId === podcastGuestVoiceId
+                    ? "Stop"
+                    : "Play"}
+              </Text>
+            </Pressable>
           </View>
+          {previewError ? (
+            <Text style={[styles.previewErrorText, { color: palette.warning }]}>{previewError}</Text>
+          ) : null}
         </View>
       )}
 
@@ -635,5 +914,63 @@ const styles = StyleSheet.create({
   podcastVoicePickerText: {
     fontSize: 12,
     fontWeight: "600",
+  },
+  previewControlButton: {
+    borderWidth: 1,
+    borderRadius: 6,
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.xs,
+    marginLeft: spacing.md,
+  },
+  previewControlText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  previewControlButtonDisabled: {
+    opacity: 0.55,
+  },
+  previewErrorText: {
+    marginTop: spacing.sm,
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  narrationVoicesContainer: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+    marginTop: spacing.sm,
+  },
+  narrationVoiceCard: {
+    flex: 1,
+    minWidth: "45%",
+    borderWidth: 2,
+    borderRadius: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+    position: "relative",
+  },
+  narrationVoiceCardSelected: {
+    borderColor: colors.dark.accent,
+    backgroundColor: colors.dark.accentMuted,
+  },
+  narrationVoiceLabel: {
+    fontSize: 14,
+    fontWeight: "600",
+    textAlign: "center",
+  },
+  narrationVoiceBadge: {
+    fontSize: 11,
+    fontWeight: "500",
+    marginTop: spacing.xs,
+  },
+  narrationVoiceCheckmark: {
+    position: "absolute",
+    width: 20,
+    height: 20,
+    borderRadius: 10,
+    top: -10,
+    right: -10,
   },
 });
