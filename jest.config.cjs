@@ -13,6 +13,7 @@ module.exports = {
      "^expo-file-system$": "<rootDir>/test/mocks/expo-file-system.ts",
      "^expo-crypto$": "<rootDir>/test/mocks/expo-crypto.ts",
      "^expo-audio$": "<rootDir>/test/mocks/expo-audio.ts",
+     "^expo-network$": "<rootDir>/test/mocks/expo-network.ts",
      "^npm:@sentry/deno$": "<rootDir>/test/mocks/sentry-deno.ts",
      "^react-native-google-mobile-ads$": "<rootDir>/test/mocks/react-native-google-mobile-ads.ts",
      "^react-native-purchases$": "<rootDir>/test/mocks/react-native-purchases.ts",

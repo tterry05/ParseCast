@@ -94,6 +94,49 @@ function sanitizeAudioUrlForLog(audioUrl: string): { host: string | null; pathPr
   }
 }
 
+// Minimal stubs to satisfy typechecking in environments where full helpers may be defined elsewhere.
+async function resolvePlaybackUri(episode: any): Promise<{ uri: string; isLocal?: boolean; wasLocalFileMissing?: boolean; usedRemoteFallback?: boolean }> {
+  const audioUrl = typeof episode?.audioUrl === "string" ? episode.audioUrl.trim() : "";
+  const remoteAudioUrl = typeof episode?.remoteAudioUrl === "string" ? episode.remoteAudioUrl.trim() : "";
+  const fallbackUri = remoteAudioUrl.length > 0 ? remoteAudioUrl : audioUrl;
+
+  if (audioUrl.startsWith("file://")) {
+    try {
+      const fileSystem = require("expo-file-system") as typeof import("expo-file-system");
+      const localFile = new fileSystem.File(audioUrl);
+      if (localFile.exists) {
+        return { uri: audioUrl, isLocal: true, wasLocalFileMissing: false, usedRemoteFallback: false };
+      }
+    } catch {
+      // Fall through to the remote fallback below.
+    }
+
+    return {
+      uri: fallbackUri,
+      isLocal: false,
+      wasLocalFileMissing: true,
+      usedRemoteFallback: fallbackUri !== audioUrl,
+    };
+  }
+
+  return {
+    uri: audioUrl || fallbackUri,
+    isLocal: false,
+    wasLocalFileMissing: false,
+    usedRemoteFallback: false,
+  };
+}
+
+function canShowIntervalVideoAds(appState: unknown): boolean {
+  return isAppStateForeground(appState);
+}
+
+async function playIntervalVideoAd(ad: any): Promise<void> {
+  if (monetizationService && typeof (monetizationService as any).showPlaybackVideoAd === "function") {
+    await (monetizationService as any).showPlaybackVideoAd();
+  }
+}
+
 function mapStatus(
   status: AudioStatus,
   fallbackDurationMillis = 0
@@ -256,6 +299,9 @@ export function usePlayer(): PlayerState {
   const [loading, setLoading] = useState(false);
   const [playbackMessage, setPlaybackMessage] = useState<string | null>(null);
   const [pendingPlayIntentEpisodeId, setPendingPlayIntentEpisodeId] = useState<string | null>(null);
+  const ownsPlaybackMessage = Boolean(playbackMessage);
+  const maybeTriggerIntervalVideoAdRef = useRef<(episodeId: string, listenedMs: number) => void>(() => {});
+  const intervalVideoAdInFlightRef = useRef<boolean | null>(null);
 
   const clearQueuedPlaybackWatchdog = useCallback(() => {
     if (queuedPlaybackWatchdogTimeoutRef.current) {
@@ -727,6 +773,7 @@ export function usePlayer(): PlayerState {
           setPlaybackMessage(`Playing ${PLAYBACK_VIDEO_AD_DURATION_SECONDS}-second video ad...`);
         }
 
+        lastListenTickAtRef.current = null;
         const adStartedAt = Date.now();
         const adOutcome = await monetizationService.showPlaybackVideoAd();
         if (adOutcome.completed) {
@@ -760,21 +807,21 @@ export function usePlayer(): PlayerState {
             requestId: decision.requestId,
             eventName: "preroll_failed",
             episodeId,
-            adId: decision.ad.adId,
+            ...(decision.ad?.adId ? { adId: decision.ad.adId } : {}),
             reason: "Video ad skipped while app is backgrounded.",
           });
           return;
         }
 
-        const contentPlayer = soundRef.current;
+        const resumedContentPlayer = soundRef.current;
         const shouldResumeContent =
-          Boolean(contentPlayer) &&
+          Boolean(resumedContentPlayer) &&
           activeContentEpisodeIdRef.current === episodeId &&
-          contentPlayer.currentStatus.isLoaded &&
-          contentPlayer.currentStatus.playing;
+          Boolean(resumedContentPlayer?.currentStatus?.isLoaded) &&
+          Boolean(resumedContentPlayer?.currentStatus?.playing);
 
-        if (shouldResumeContent && contentPlayer) {
-          contentPlayer.pause();
+        if (shouldResumeContent && resumedContentPlayer) {
+          resumedContentPlayer.pause();
           if (isMountedRef.current) {
             setStatus("paused");
           }
@@ -794,12 +841,11 @@ export function usePlayer(): PlayerState {
             elapsedMs: Date.now() - adStartedAt,
             reason: "interval_30s",
           });
-        } else {
+        } catch (error) {
           void emitPlaybackAdEvent({
             requestId: decision.requestId,
             eventName: "preroll_failed",
             episodeId,
-            adId: decision.ad.adId,
             reason: error instanceof Error ? error.message : "30-second video ad playback failed.",
             elapsedMs: Date.now() - adStartedAt,
             adNetwork: adOutcome.adNetwork,

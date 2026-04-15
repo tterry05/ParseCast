@@ -29,7 +29,7 @@ export const PODCAST_VOICES: PodcastVoiceConfig[] = [
   { id: "Iapetus", label: "Iapetus", sampleAsset: require("../../assets/audio/lapetus.wav") },
   { id: "Sulafat", label: "Sulafat", sampleAsset: require("../../assets/audio/sulafat.wav") },
   { id: "Umbriel", label: "Umbriel", sampleAsset: require("../../assets/audio/umbriel.wav") },
-  { id: "Laomedeia", label: "Laomedeia", sampleAsset: require("../../assets/audio/Laomedeia.wav") },
+  { id: "Laomedeia", label: "Laomedeia", sampleAsset: require("../../assets/audio/laomedeia.wav") },
   { id: "Leda", label: "Leda", sampleAsset: require("../../assets/audio/leda.wav") },
   { id: "Pulcherrima", label: "Pulcherrima", sampleAsset: require("../../assets/audio/pulcherrima.wav") },
   { id: "Zephyr", label: "Zephyr", sampleAsset: require("../../assets/audio/zephyr.wav") },

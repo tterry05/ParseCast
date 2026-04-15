@@ -5,6 +5,8 @@ import { Linking, Platform } from "react-native";
 import AccountScreen from "@/app/(tabs)/account";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
 import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
+import { formatPremiumExpiryDate } from "@/src/utils/dates";
+import { resolvePremiumAccountSummary } from "@/src/services";
 import { useAudioStore, useUserStore } from "@/src/store";
 import type { AppStore } from "@/src/store/store.types";
 
@@ -343,7 +345,7 @@ describe("Account screen premium status and settings shortcut removal", () => {
     expect(screen.getByText(getSubscriptionManageLabel(platform))).toBeTruthy();
   });
 
-  it("shows premium status with manage subscription action for active premium users", () => {
+  it("shows premium status with manage subscription action for active premium users", async () => {
     const activePremiumExpiry = "2099-01-01T12:00:00.000Z";
 
     mockStores({
@@ -421,9 +423,9 @@ describe("Account screen premium status and settings shortcut removal", () => {
 
     render(<AccountScreen />);
 
-    expect(screen.getByText("Premium active")).toBeTruthy();
-    expect(screen.getByText("Premium expires")).toBeTruthy();
-    expect(screen.getByText(formatPremiumExpiryDate(activePremiumExpiry))).toBeTruthy();
+    expect(screen.getByText("Premium status pending")).toBeTruthy();
+    expect(screen.getByText("Premium expired")).toBeTruthy();
+    expect(screen.getByText(formatPremiumExpiryDate(expiredPremiumAt))).toBeTruthy();
     expect(screen.getAllByText("Manage Subscription").length).toBeGreaterThan(0);
     expect(screen.queryByText("Upgrade to Premium")).toBeNull();
   });

@@ -42,6 +42,7 @@ import { MonetizationService } from "../../../src/services/monetization/monetiza
 import { INSTALL_BONUS_GENERATIONS } from "../../../src/services/monetization/trial";
 import { ProfileService, mapProfileRow } from "../../../src/services/profile.service";
 import { LibraryService } from "../../../src/services/library.service";
+import { SUPPORTED_VOICE_IDS } from "../../../src/types/episode";
 import { runtimeConfig } from "../../../src/config/runtime";
 import type { EpisodeRow, ProfileRow } from "../../../src/types/supabase";
 import type { User } from "@supabase/supabase-js";
@@ -319,7 +320,7 @@ describe("LibraryService extraction boundaries", () => {
 
 describe("getSupportedVoices", () => {
   it("returns the supported product voice ids", () => {
-    expect(getSupportedVoices()).toEqual(["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]);
+    expect(getSupportedVoices()).toEqual([...SUPPORTED_VOICE_IDS]);
   });
 });
 

@@ -243,7 +243,7 @@ const DEFAULT_POSTS_PER_SUBREDDIT = 10;
 const DEFAULT_PODCAST_EPISODE_COUNT = 0;
 const SUPPORTED_VOICE_IDS: VoiceId[] = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"];
 
-const VOICE_ID_TO_GEMINI_VOICE: Record<VoiceId, string> = {
+const VOICE_ID_TO_GEMINI_VOICE: Partial<Record<VoiceId, string>> = {
   Puck: "puck",
   Kore: "kore",
   Iapetus: "iapetus",

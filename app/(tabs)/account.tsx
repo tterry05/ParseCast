@@ -20,9 +20,14 @@ import { ProfileService, resolvePremiumAccountSummary } from "@/src/services";
 import { getRecurringSubscriptionDisclosure, getSubscriptionManageLabel } from "@/src/services/monetization/revenuecat.service";
 import { SIGNUP_BONUS_GENERATIONS } from "@/src/services/monetization/trial";
 import { useAudioStore, useUserStore } from "@/src/store";
+import {
+  loadPendingEmailVerification,
+  savePendingEmailVerification,
+} from "@/src/services/pending-verification-storage";
 import { colors, createAppUiStyles, spacing, type AppPalette } from "@/src/theme";
 import type { EntitlementStatus, Entitlements, PremiumAccountSummary, UserProfile } from "@/src/types";
 import { createClientLogger } from "@/src/utils/client-logger";
+import { PREMIUM_EXPIRY_DATE_FORMAT, formatPremiumExpiryDate } from "@/src/utils/dates";
 
 const profileService = new ProfileService();
 const logger = createClientLogger("account-auth");
@@ -93,8 +98,6 @@ function authReducer(state: AuthState, action: AuthAction): AuthState {
       return state;
   }
 }
-
-const PENDING_EMAIL_VERIFICATION_FILE = "pending-email-verification.json";
 
 function resolveEmailDomain(email: string): string {
   const normalized = email.trim().toLowerCase();
@@ -242,18 +245,7 @@ export default function AccountScreen() {
 
   const savePendingVerification = useCallback((value: { email: string } | null) => {
     try {
-      const fileModule = require("expo-file-system") as typeof import("expo-file-system");
-      const directory = new fileModule.Directory(fileModule.Paths.document, "parsecast");
-      if (!directory.exists) {
-        directory.create({ intermediates: true, idempotent: true });
-      }
-      const file = new fileModule.File(directory, PENDING_EMAIL_VERIFICATION_FILE);
-      if (!value) {
-        if (file.exists) file.delete();
-        return;
-      }
-      file.create({ intermediates: true, overwrite: true });
-      file.write(JSON.stringify(value));
+      savePendingEmailVerification(value);
     } catch (error) {
       logger.warn("auth.pending-verification.persist.failed", {
         reason: error instanceof Error ? error.message : "unknown",
@@ -262,34 +254,20 @@ export default function AccountScreen() {
   }, []);
 
   const hydratePendingVerification = useCallback(async () => {
-    let text: string | null = null;
     try {
-      const fileModule = require("expo-file-system") as typeof import("expo-file-system");
-      const file = new fileModule.File(new fileModule.Directory(fileModule.Paths.document, "parsecast"), PENDING_EMAIL_VERIFICATION_FILE);
-      if (file.exists) {
-        text = await file.text();
+      const pending = await loadPendingEmailVerification();
+      if (!pending) {
+        return;
       }
+
+      const restored = { email: pending.email };
+      dispatch({ type: "SET_PENDING_VERIFICATION", payload: restored });
+      dispatch({ type: "SET_EMAIL", payload: restored.email });
+      dispatch({ type: "SET_STEP", payload: "verify-email" });
+      dispatch({ type: "SET_MESSAGE", payload: "Finish creating your account by entering the latest email code." });
+      savePendingVerification(restored);
     } catch (error) {
       logger.warn("auth.pending-verification.hydrate.read-failed", {
-        reason: error instanceof Error ? error.message : "unknown",
-      });
-    }
-
-    if (!text) return;
-
-    try {
-      const parsed = JSON.parse(text);
-      const email = typeof parsed.email === "string" ? parsed.email.trim().toLowerCase() : null;
-      if (email && email.length > 0) {
-        const restored = { email };
-        dispatch({ type: "SET_PENDING_VERIFICATION", payload: restored });
-        dispatch({ type: "SET_EMAIL", payload: restored.email });
-        dispatch({ type: "SET_STEP", payload: "verify-email" });
-        dispatch({ type: "SET_MESSAGE", payload: "Finish creating your account by entering the latest email code." });
-        savePendingVerification(restored);
-      }
-    } catch (error) {
-      logger.warn("auth.pending-verification.hydrate.parse-failed", {
         reason: error instanceof Error ? error.message : "unknown",
       });
     }
@@ -579,6 +557,11 @@ export default function AccountScreen() {
         </View>
 
         <View style={{ paddingHorizontal: spacing.md }}>
+          {!readOnlyModeEnabled && (
+            <View style={[ui.card, { marginBottom: spacing.md }]}>
+              <Text style={ui.bodyText}>{SIGNUP_BONUS_MESSAGE}</Text>
+            </View>
+          )}
           {readOnlyModeEnabled && (
             <View style={[ui.card, { borderColor: palette.warning }]}>
               <Text style={[ui.sectionTitle, { color: palette.warning }]}>Maintenance Mode</Text>

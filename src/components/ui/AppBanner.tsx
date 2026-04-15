@@ -59,6 +59,11 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
   const dismissButtonRight = insets.right + spacing.lg;
   const containerPaddingRight = dismissButtonRight + DISMISS_BUTTON_SIZE;
   const containerPadding = resolvedBanner.dismissible ? { paddingRight: containerPaddingRight } : null;
+  // Compute vertical positioning for the dismiss button:
+  // - If a top inset exists, place the button at that inset (top: insets.top).
+  // - Else if any right inset exists, pin top and bottom to 0 for vertical centering within container.
+  // - Otherwise, let the stylesheet default (top: 12 and bottom: 0) apply.
+  const dismissButtonVerticalStyle = insets.top ? { top: insets.top } : insets.right ? { top: 0, bottom: 0 } : null;
 
   return (
     <View pointerEvents="box-none" style={[styles.overlayRoot, { paddingTop: topInset + spacing.sm }]} testID="app-banner-overlay">
@@ -72,7 +77,7 @@ export function AppBanner({ topInset = 0 }: AppBannerProps): ReactNode {
             onPress={() => {
               setDismissedBannerKey(bannerKey);
             }}
-            style={[styles.dismissButton, { right: dismissButtonRight }]}
+            style={[styles.dismissButton, { right: dismissButtonRight }, dismissButtonVerticalStyle]}
             testID="app-banner-dismiss"
           >
             <Text style={[styles.dismissText, { color: dismissTextColor }]}>×</Text>

@@ -27,7 +27,7 @@ type SafeSymbolIconProps = {
   name: SymbolViewProps["name"];
   size: number;
   tintColor: string;
-  style?: SymbolViewProps["style"];
+  style?: any;
   testID?: string;
 };
 

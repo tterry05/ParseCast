@@ -14,6 +14,7 @@ jest.mock("@/src/services", () => ({
   monetizationService: {
     requestPlaybackAdDecision: jest.fn(),
     trackPlaybackAdEvent: jest.fn(),
+    showPlaybackVideoAd: jest.fn(),
   },
 }));
 
@@ -191,6 +192,7 @@ describe("usePlayer interval video ad orchestration", () => {
         prerollLastServedAt: null,
         prerollLastDayKey: "",
         prerollDailyCount: 0,
+        prerollCooldownSeconds: 30,
         prerollTimeoutMs: 2500,
       },
     });
@@ -200,6 +202,9 @@ describe("usePlayer interval video ad orchestration", () => {
     >;
     const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
       typeof monetizationService.trackPlaybackAdEvent
+    >;
+    const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
+      typeof monetizationService.showPlaybackVideoAd
     >;
     const mockRecordPlay = audioService.recordPlay as jest.MockedFunction<typeof audioService.recordPlay>;
 
@@ -230,6 +235,12 @@ describe("usePlayer interval video ad orchestration", () => {
         accepted: true,
       },
       error: null,
+    });
+    mockShowPlaybackVideoAd.mockResolvedValue({
+      completed: true,
+      adNetwork: "admob",
+      adUnitId: "test-interstitial",
+      durationSeconds: 30,
     });
     mockRecordPlay.mockResolvedValue({
       data: {
@@ -314,15 +325,7 @@ describe("usePlayer interval video ad orchestration", () => {
 
   it("fails open and resumes content playback when interval ad playback throws", async () => {
     const contentPlayer = createControlledPlayer(createStatus());
-    let createAudioPlayerCallCount = 0;
-    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => {
-      createAudioPlayerCallCount += 1;
-      if (createAudioPlayerCallCount === 1) {
-        return contentPlayer.player;
-      }
-
-      throw new Error("video ad player unavailable");
-    });
+    createAudioPlayerSpy = jest.spyOn(expoAudio, "createAudioPlayer").mockImplementation(() => contentPlayer.player);
 
     const mockRequestPlaybackAdDecision = monetizationService.requestPlaybackAdDecision as jest.MockedFunction<
       typeof monetizationService.requestPlaybackAdDecision
@@ -330,12 +333,23 @@ describe("usePlayer interval video ad orchestration", () => {
     const mockTrackPlaybackAdEvent = monetizationService.trackPlaybackAdEvent as jest.MockedFunction<
       typeof monetizationService.trackPlaybackAdEvent
     >;
+    const mockShowPlaybackVideoAd = monetizationService.showPlaybackVideoAd as jest.MockedFunction<
+      typeof monetizationService.showPlaybackVideoAd
+    >;
 
     const { result } = renderHook(() => usePlayer());
 
     await act(async () => {
       await result.current.togglePlayback();
     });
+
+    mockShowPlaybackVideoAd.mockResolvedValueOnce({
+      completed: true,
+      adNetwork: "admob",
+      adUnitId: "test-interstitial",
+      durationSeconds: 30,
+    });
+    mockShowPlaybackVideoAd.mockRejectedValueOnce(new Error("video ad player unavailable"));
 
     await act(async () => {
       jest.advanceTimersByTime(AD_INTERVAL_MS + 1000);
@@ -354,8 +368,8 @@ describe("usePlayer interval video ad orchestration", () => {
 
     const trackedEvents = mockTrackPlaybackAdEvent.mock.calls.map(([request]) => request.eventName);
     expect(trackedEvents).toContain("preroll_requested");
+    expect(trackedEvents).toContain("preroll_played");
     expect(trackedEvents).toContain("preroll_failed");
-    expect(trackedEvents).not.toContain("preroll_played");
   });
 });
 

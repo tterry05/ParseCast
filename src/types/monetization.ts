@@ -7,6 +7,7 @@ export interface Entitlements {
   generationAccess: "allowed" | "blocked" | "unknown";
   trialGenerationsRemaining: number;
   subscriptionCredits: number;
+  creditBalance?: number;
   proGenerationsRemaining?: number;
   proGenerationsUsed?: number;
   proGenerationsCap?: number;

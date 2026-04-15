@@ -124,30 +124,30 @@ function describeGenerationMode(mode: GenerationMode, narrationVoiceId: VoiceId,
   };
 }
 
-function loadExpoAudioModule() {
+function loadExpoAudioModule(): {
+  createAudioPlayer: (asset: number, options?: { updateInterval?: number }) => {
+    addListener: (eventName: "playbackStatusUpdate", callback: (status: { didJustFinish?: boolean }) => void) => { remove: () => void };
+    play: () => void;
+    pause: () => void;
+    remove: () => void;
+    seekTo: (time: number) => Promise<void>;
+    playing?: boolean;
+    currentStatus?: { isLoaded?: boolean; currentTime?: number };
+  };
+  setAudioModeAsync: (mode: {
+    allowsRecording: boolean;
+    playsInSilentMode: boolean;
+    shouldPlayInBackground: boolean;
+    shouldRouteThroughEarpiece: boolean;
+    interruptionMode: "duckOthers";
+  }) => Promise<void>;
+} | null {
   try {
-    const module = require("expo-audio") as {
-      createAudioPlayer?: (asset: number, options?: { updateInterval?: number }) => {
-        addListener: (eventName: "playbackStatusUpdate", callback: (status: { didJustFinish?: boolean }) => void) => { remove: () => void };
-        play: () => void;
-        pause: () => void;
-        remove: () => void;
-        seekTo: (time: number) => Promise<void>;
-        playing?: boolean;
-        currentStatus?: { isLoaded?: boolean; currentTime?: number };
-      };
-      setAudioModeAsync?: (mode: {
-        allowsRecording: boolean;
-        playsInSilentMode: boolean;
-        shouldPlayInBackground: boolean;
-        shouldRouteThroughEarpiece: boolean;
-        interruptionMode: "duckOthers";
-      }) => Promise<void>;
-    };
-    if (!module.createAudioPlayer || !module.setAudioModeAsync) {
+    const module = require("expo-audio");
+    if (!module || typeof module.createAudioPlayer !== "function" || typeof module.setAudioModeAsync !== "function") {
       return null;
     }
-    return module;
+    return module as any;
   } catch {
     return null;
   }
@@ -986,6 +986,17 @@ const styles = StyleSheet.create({
     marginLeft: spacing.md,
   },
   previewControlText: {
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  helperButton: {
+    borderWidth: 1,
+    borderRadius: 8,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    marginTop: spacing.md,
+  },
+  helperButtonText: {
     fontSize: 12,
     fontWeight: "600",
   },

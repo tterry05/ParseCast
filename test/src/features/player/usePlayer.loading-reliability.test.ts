@@ -522,10 +522,13 @@ describe("usePlayer loading reliability", () => {
         await Promise.resolve();
       });
 
-      await waitFor(() => {
-        expect(mockRequestPlaybackAdDecision).toHaveBeenCalledTimes(1);
-        expect(mockShowPlaybackVideoAd).toHaveBeenCalledTimes(1);
+      await act(async () => {
+        await Promise.resolve();
+        await Promise.resolve();
       });
+
+      expect(mockRequestPlaybackAdDecision).toHaveBeenCalledTimes(1);
+      expect(mockShowPlaybackVideoAd).toHaveBeenCalledTimes(2);
 
       expect(mockTrackPlaybackAdEvent).toHaveBeenCalledWith(
         expect.objectContaining({

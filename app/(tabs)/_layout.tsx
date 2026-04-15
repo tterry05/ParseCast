@@ -5,6 +5,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { MiniPlayer } from "@/src/components/ui/MiniPlayer";
 import { isAccountTabAvailable } from "@/src/features/auth";
 import { useColorScheme } from "@/src/hooks/useColorScheme";
+import { useKeyboardVisible } from "@/src/hooks";
 import { useUserStore } from "@/src/store";
 import { colors } from "@/src/theme";
 import { createClientLogger } from "@/src/utils/client-logger";
@@ -17,6 +18,8 @@ export default function TabLayout() {
   const accountTabEnabled = useUserStore((state) => state.safetyToggles.accountTabEnabled);
   const accountRouteAvailable = isAccountTabAvailable(accountTabEnabled);
   const supportsBottomAccessory = Platform.OS === "ios" && Number(Platform.Version) >= 26;
+  const insets = useSafeAreaInsets();
+  const keyboardVisible = useKeyboardVisible();
   const normalizedBottomInset = Number.isFinite(insets.bottom) ? Math.max(0, insets.bottom) : 0;
   const legacyTabBarHeight = Platform.OS === "ios" ? 49 : 56;
   const miniPlayerOffset = normalizedBottomInset + legacyTabBarHeight;
@@ -79,3 +82,5 @@ export default function TabLayout() {
     </View>
   );
 }
+
+const styles = StyleSheet.create({ container: { flex: 1 }, content: { flex: 1 } });

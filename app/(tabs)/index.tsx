@@ -46,6 +46,8 @@ type HotStoriesState = {
   isApplyingSearch: boolean;
   filtersExpanded: boolean;
   hasSearched: boolean;
+  openModalFor: "subreddit" | "voiceId" | null;
+  filterSearchDraft: string;
 };
 
 type HotStoriesAction =
@@ -224,9 +226,11 @@ export default function HotStoriesScreen() {
     isApplyingSearch: false,
     filtersExpanded: hasInitialSearch,
     hasSearched: hasInitialSearch,
+    openModalFor: null,
+    filterSearchDraft: "",
   });
 
-  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched } = state;
+  const { filters, searchQueryDraft, isApplyingSearch, filtersExpanded, hasSearched, openModalFor, filterSearchDraft } = state;
 
   useEffect(() => {
     if (searchParams.query !== undefined || searchParams.subreddit !== undefined || searchParams.sort !== undefined) {

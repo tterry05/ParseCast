@@ -162,7 +162,7 @@ describe("MiniPlayer", () => {
     render(<MiniPlayer bottomOffset={80} />);
 
     const row = screen.getByTestId("mini-player");
-    const flattenedStyle = StyleSheet.flatten(row.props.style) as { bottom?: number; position?: string };
+    const flattenedStyle = StyleSheet.flatten(row.props.style) as { bottom?: number; position?: string; zIndex?: number; elevation?: number };
 
     expect(flattenedStyle.bottom).toBe(80);
     expect(flattenedStyle.zIndex).toBe(30);

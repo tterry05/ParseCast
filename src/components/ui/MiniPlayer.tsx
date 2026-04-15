@@ -19,7 +19,7 @@ interface MiniPlayerProps {
 
 const MINI_PLAYER_PLAY_ICON_SIZE = 20;
 
-export function MiniPlayer({ bottomOffset, placement = "overlay" }: MiniPlayerProps) {
+function MiniPlayerComponent({ bottomOffset, placement = "overlay" }: MiniPlayerProps) {
   const router = useRouter();
   const theme = useColorScheme();
   const palette = colors[theme];
