@@ -194,10 +194,10 @@ export async function callLemonfoxAudio(params: {
 
     const diagnosticHeaders = pickDiagnosticHeaders(response.headers);
     const contentType = response.headers.get("content-type");
-    const responsePreview = await readResponsePreview(response);
-    const responseClass = classifyResponsePreview(contentType, responsePreview);
 
     if (!response.ok) {
+      const responsePreview = await readResponsePreview(response);
+      const responseClass = classifyResponsePreview(contentType, responsePreview);
       logger.info("lemonfox-call-audio-error", {
         requestId,
         statusCode: response.status,
@@ -251,6 +251,7 @@ export async function callLemonfoxAudio(params: {
       elapsedMs: elapsedMs(startTime),
     });
 
-    throw new Error(`Lemonfox TTS generation failed: ${errorToLog(error)}`);
+    const errorMessage = error instanceof Error ? error.message : String(error);
+    throw new Error(`Lemonfox TTS generation failed: ${errorMessage}`);
   }
 }

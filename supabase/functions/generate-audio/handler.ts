@@ -440,14 +440,6 @@ function getSupportedVoicesForMode(mode: "narration" | "podcast"): string {
     return GEMINI_VOICE_ID_LIST;
   }
 }
-
-function validateVoiceForMode(voiceId: string | null, mode: "narration" | "podcast"): boolean {
-  if (mode === "narration") {
-    return validateLemonfoxVoiceId(voiceId);
-  } else {
-    return normalizeGeminiVoiceId(voiceId) !== null;
-  }
-}
 const ENTITLEMENT_CHECK_TIMEOUT_MS = 8000;
 
 function normalizeUsageQuotaSnapshot(row: UsageQuotaCounterRow | null): UsageQuotaSnapshot | null {

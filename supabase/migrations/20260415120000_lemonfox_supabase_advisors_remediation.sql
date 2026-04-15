@@ -30,7 +30,14 @@ create policy "episodes_public_read"
   on public.episodes
   for select
   to anon, authenticated
-  using (true);
+  using (
+    is_public = true
+    or (
+      coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+      and (select auth.uid()) = user_id
+    )
+    or (select public.is_admin_user())
+  );
 
 -- Fix profiles_update_own_non_privileged policy - avoid repeated auth.uid() lookups
 drop policy if exists "profiles_update_own_non_privileged" on public.profiles;
@@ -38,65 +45,100 @@ create policy "profiles_update_own_non_privileged"
   on public.profiles
   for update
   to authenticated
-  using ((select auth.uid()) = id)
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = id
+  )
   with check (
-    (select auth.uid()) = id
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = id
     and role = (select p.role from public.profiles p where p.id = (select auth.uid()))
     and plan_tier = (select p.plan_tier from public.profiles p where p.id = (select auth.uid()))
     and daily_count = (select p.daily_count from public.profiles p where p.id = (select auth.uid()))
     and daily_limit = (select p.daily_limit from public.profiles p where p.id = (select auth.uid()))
     and last_reset_at = (select p.last_reset_at from public.profiles p where p.id = (select auth.uid()))
+    and daily_chars_used = (select p.daily_chars_used from public.profiles p where p.id = (select auth.uid()))
+    and daily_char_limit = (select p.daily_char_limit from public.profiles p where p.id = (select auth.uid()))
+    and ad_reward_chars = (select p.ad_reward_chars from public.profiles p where p.id = (select auth.uid()))
+    and ad_reward_counter = (select p.ad_reward_counter from public.profiles p where p.id = (select auth.uid()))
+    and is_premium = (select p.is_premium from public.profiles p where p.id = (select auth.uid()))
+    and premium_expires_at is not distinct from (select p.premium_expires_at from public.profiles p where p.id = (select auth.uid()))
   );
 
 -- Fix app_control_config policies using is_admin_user() helper
--- These already use a function helper which is optimized, but ensure consistency
 drop policy if exists "app_control_config_admin_read" on public.app_control_config;
 create policy "app_control_config_admin_read"
   on public.app_control_config
   for select
   to authenticated
-  using (public.is_admin_user());
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and public.is_admin_user()
+  );
 
 drop policy if exists "app_control_config_admin_update" on public.app_control_config;
 create policy "app_control_config_admin_update"
   on public.app_control_config
-  for all
+  for update
   to authenticated
-  using (public.is_admin_user())
-  with check (public.is_admin_user());
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and public.is_admin_user()
+    and id = 1
+  )
+  with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and public.is_admin_user()
+    and id = 1
+    and updated_by = (select auth.uid())
+  );
 
 -- Fix playlist and playlist_items policies to wrap auth.uid() in SELECT
--- These policies use single auth.uid() calls which trigger initplan warnings
--- Solution: Wrap in SELECT subquery as recommended by Supabase advisors
 
 drop policy if exists "playlists_select_own" on public.playlists;
 create policy "playlists_select_own"
   on public.playlists
   for select
   to authenticated
-  using ((select auth.uid()) = user_id);
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+  );
 
 drop policy if exists "playlists_insert_own" on public.playlists;
 create policy "playlists_insert_own"
   on public.playlists
   for insert
   to authenticated
-  with check ((select auth.uid()) = user_id);
+  with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+    and is_system = false
+  );
 
 drop policy if exists "playlists_update_own" on public.playlists;
 create policy "playlists_update_own"
   on public.playlists
   for update
   to authenticated
-  using ((select auth.uid()) = user_id)
-  with check ((select auth.uid()) = user_id);
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+  )
+  with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+  );
 
 drop policy if exists "playlists_delete_own" on public.playlists;
 create policy "playlists_delete_own"
   on public.playlists
   for delete
   to authenticated
-  using ((select auth.uid()) = user_id);
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+  );
 
 -- Fix playlist_items policies
 drop policy if exists "playlist_items_select_own" on public.playlist_items;
@@ -105,6 +147,8 @@ create policy "playlist_items_select_own"
   for select
   to authenticated
   using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and
     exists (
       select 1 from public.playlists p
       where p.id = playlist_id and p.user_id = (select auth.uid())
@@ -117,6 +161,8 @@ create policy "playlist_items_insert_own"
   for insert
   to authenticated
   with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and
     exists (
       select 1 from public.playlists p
       where p.id = playlist_id and p.user_id = (select auth.uid())
@@ -129,12 +175,16 @@ create policy "playlist_items_update_own"
   for update
   to authenticated
   using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and
     exists (
       select 1 from public.playlists p
       where p.id = playlist_id and p.user_id = (select auth.uid())
     )
   )
   with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and
     exists (
       select 1 from public.playlists p
       where p.id = playlist_id and p.user_id = (select auth.uid())
@@ -147,6 +197,8 @@ create policy "playlist_items_delete_own"
   for delete
   to authenticated
   using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and
     exists (
       select 1 from public.playlists p
       where p.id = playlist_id and p.user_id = (select auth.uid())
@@ -159,14 +211,20 @@ create policy "episode_likes_insert_authenticated"
   on public.episode_likes
   for insert
   to authenticated
-  with check ((select auth.uid()) = user_id);
+  with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+  );
 
 drop policy if exists "episode_likes_delete_own" on public.episode_likes;
 create policy "episode_likes_delete_own"
   on public.episode_likes
   for delete
   to authenticated
-  using ((select auth.uid()) = user_id);
+  using (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and (select auth.uid()) = user_id
+  );
 
 -- Fix admin_audit_log policies
 drop policy if exists "admin_audit_log_admin_insert" on public.admin_audit_log;
@@ -174,10 +232,14 @@ create policy "admin_audit_log_admin_insert"
   on public.admin_audit_log
   for insert
   to authenticated
-  with check (public.is_admin_user());
+  with check (
+    coalesce((select (auth.jwt() ->> 'is_anonymous')::boolean), false) is false
+    and public.is_admin_user()
+    and actor_user_id = (select auth.uid())
+  );
 
 -- Note: The following existing policies already use helper functions or have optimized auth calls:
--- - episodes_public_read: simple true condition, no auth.uid() calls (now optimized)
+-- - episodes_public_read: restricted to public episodes, owner/admin exception
 -- - user_library_*: all use single auth.uid() calls at top level
 -- - generation_events_select_own: single auth.uid() call at top level
 -- - generation_usage_ledger_select_own: single auth.uid() call at top level
