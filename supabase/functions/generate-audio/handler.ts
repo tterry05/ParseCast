@@ -28,6 +28,12 @@ import {
   type GeminiTranscriptSafetyAssessment,
 } from "../_shared/gemini.ts";
 import {
+  callLemonfoxAudio,
+  LemonfoxApiError,
+  getLemonfoxVoiceIds,
+  validateLemonfoxVoiceId,
+} from "../_shared/lemonfox.ts";
+import {
   describeEntitlementRefundResult,
   refundConsumedEntitlement,
   type EntitlementRefundReason,
@@ -404,17 +410,17 @@ function buildSuccessResponse(params: {
 const FUNCTION_NAME = "generate-audio";
 const PROMPT_VERSION = "v2";
 const PODCAST_PROMPT_VERSION = "v3-podcast";
-const SUPPORTED_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
-type SupportedVoiceId = (typeof SUPPORTED_VOICE_IDS)[number];
-const SUPPORTED_VOICE_ID_SET = new Set<string>(SUPPORTED_VOICE_IDS);
-const SUPPORTED_VOICE_ID_LIST = SUPPORTED_VOICE_IDS.join(", ");
-const DEFAULT_VOICE: SupportedVoiceId = "Puck";
+const GEMINI_VOICE_IDS = ["Puck", "Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"] as const;
+type GeminiVoiceId = (typeof GEMINI_VOICE_IDS)[number];
+const GEMINI_VOICE_ID_SET = new Set<string>(GEMINI_VOICE_IDS);
+const GEMINI_VOICE_ID_LIST = GEMINI_VOICE_IDS.join(", ");
+const DEFAULT_GEMINI_VOICE: GeminiVoiceId = "Puck";
 const DEFAULT_STORAGE_BUCKET = "audio_cache";
 const STORAGE_PATH_PREFIX = "hot";
 const REDDIT_SHARE_RESOLUTION_ERROR_DETAIL =
   "Could not resolve this Reddit share link. Open the post in Reddit, copy the full /comments/... URL, and try again.";
 
-function normalizeVoiceId(value: string | null | undefined): SupportedVoiceId | null {
+function normalizeGeminiVoiceId(value: string | null | undefined): GeminiVoiceId | null {
   if (!value) {
     return null;
   }
@@ -424,7 +430,23 @@ function normalizeVoiceId(value: string | null | undefined): SupportedVoiceId | 
     return null;
   }
 
-  return SUPPORTED_VOICE_ID_SET.has(trimmed) ? (trimmed as SupportedVoiceId) : null;
+  return GEMINI_VOICE_ID_SET.has(trimmed) ? (trimmed as GeminiVoiceId) : null;
+}
+
+function getSupportedVoicesForMode(mode: "narration" | "podcast"): string {
+  if (mode === "narration") {
+    return Array.from(getLemonfoxVoiceIds()).join(", ");
+  } else {
+    return GEMINI_VOICE_ID_LIST;
+  }
+}
+
+function validateVoiceForMode(voiceId: string | null, mode: "narration" | "podcast"): boolean {
+  if (mode === "narration") {
+    return validateLemonfoxVoiceId(voiceId);
+  } else {
+    return normalizeGeminiVoiceId(voiceId) !== null;
+  }
 }
 const ENTITLEMENT_CHECK_TIMEOUT_MS = 8000;
 
@@ -1215,15 +1237,19 @@ function parseGenerationMode(value: unknown): "narration" | "podcast" {
   return value === "podcast" ? "podcast" : "narration";
 }
 
-function parseOptionalVoiceId(value: unknown): SupportedVoiceId | null {
+function parseOptionalVoiceId(value: unknown, mode: "narration" | "podcast"): string | null {
   if (typeof value !== "string") {
     return null;
   }
 
-  return normalizeVoiceId(value);
+  if (mode === "narration") {
+    return validateLemonfoxVoiceId(value) ? value.trim() : null;
+  } else {
+    return normalizeGeminiVoiceId(value) ? value.trim() : null;
+  }
 }
 
-function hasInvalidSupportedVoiceInput(value: unknown, parsedVoiceId: SupportedVoiceId | null): boolean {
+function hasInvalidSupportedVoiceInput(value: unknown, parsedVoiceId: string | null): boolean {
   if (value === undefined || value === null) {
     return false;
   }
@@ -1539,6 +1565,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
   });
 
   const geminiApiKey = Deno.env.get("GEMINI_API_KEY");
+  const lemonfoxApiKey = Deno.env.get("LEMONFOX_API_KEY");
 
   let payload: GenerateAudioRequest;
   try {
@@ -1558,38 +1585,40 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
 
   const { voiceId: requestedVoiceInput, requestId: clientRequestId } = payload;
   const generationMode = parseGenerationMode(payload.mode);
-  const requestedVoiceIdFromPayload = parseOptionalVoiceId(requestedVoiceInput);
-  const podcastHostVoiceId = parseOptionalVoiceId(payload.podcastHostVoiceId);
-  const podcastGuestVoiceId = parseOptionalVoiceId(payload.podcastGuestVoiceId);
+  const requestedVoiceIdFromPayload = parseOptionalVoiceId(requestedVoiceInput, generationMode);
+  const podcastHostVoiceId = generationMode === "podcast" ? parseOptionalVoiceId(payload.podcastHostVoiceId, "podcast") : null;
+  const podcastGuestVoiceId = generationMode === "podcast" ? parseOptionalVoiceId(payload.podcastGuestVoiceId, "podcast") : null;
 
   if (hasInvalidSupportedVoiceInput(requestedVoiceInput, requestedVoiceIdFromPayload)) {
     return problem({
       type: "urn:parsecast:problems:invalid-request",
       title: "Invalid request",
       status: 400,
-      detail: `voiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`,
+      detail: `voiceId must be one of: ${getSupportedVoicesForMode(generationMode)}.`,
       instance: `urn:parsecast:req:${requestId}`,
     });
   }
 
-  if (hasInvalidSupportedVoiceInput(payload.podcastHostVoiceId, podcastHostVoiceId)) {
-    return problem({
-      type: "urn:parsecast:problems:invalid-request",
-      title: "Invalid request",
-      status: 400,
-      detail: `podcastHostVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`,
-      instance: `urn:parsecast:req:${requestId}`,
-    });
-  }
+  if (generationMode === "podcast") {
+    if (hasInvalidSupportedVoiceInput(payload.podcastHostVoiceId, podcastHostVoiceId)) {
+      return problem({
+        type: "urn:parsecast:problems:invalid-request",
+        title: "Invalid request",
+        status: 400,
+        detail: `podcastHostVoiceId must be one of: ${GEMINI_VOICE_ID_LIST}.`,
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
 
-  if (hasInvalidSupportedVoiceInput(payload.podcastGuestVoiceId, podcastGuestVoiceId)) {
-    return problem({
-      type: "urn:parsecast:problems:invalid-request",
-      title: "Invalid request",
-      status: 400,
-      detail: `podcastGuestVoiceId must be one of: ${SUPPORTED_VOICE_ID_LIST}.`,
-      instance: `urn:parsecast:req:${requestId}`,
-    });
+    if (hasInvalidSupportedVoiceInput(payload.podcastGuestVoiceId, podcastGuestVoiceId)) {
+      return problem({
+        type: "urn:parsecast:problems:invalid-request",
+        title: "Invalid request",
+        status: 400,
+        detail: `podcastGuestVoiceId must be one of: ${GEMINI_VOICE_ID_LIST}.`,
+        instance: `urn:parsecast:req:${requestId}`,
+      });
+    }
   }
 
   if (generationMode === "podcast") {
@@ -1679,9 +1708,12 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
     "requested_voice_variant_generation_enabled",
     false
   );
-  const configuredDefaultVoice = await getConfigValue<string>(authContext.serviceClient, "default_voice_id", DEFAULT_VOICE);
-  const normalizedDefaultVoice = normalizeVoiceId(configuredDefaultVoice);
-  const defaultVoice = normalizedDefaultVoice ?? DEFAULT_VOICE;
+  const configuredDefaultVoice = await getConfigValue<string>(authContext.serviceClient, "default_voice_id", 
+    generationMode === "narration" ? "Heart" : DEFAULT_GEMINI_VOICE);
+  const normalizedDefaultVoice = generationMode === "narration" 
+    ? (validateLemonfoxVoiceId(configuredDefaultVoice) ? configuredDefaultVoice : null)
+    : normalizeGeminiVoiceId(configuredDefaultVoice);
+  const defaultVoice = normalizedDefaultVoice ?? (generationMode === "narration" ? "Heart" : DEFAULT_GEMINI_VOICE);
   const voiceGenerationAllowedOnCacheHit = await getConfigValue<boolean>(
     authContext.serviceClient,
     "voice_generation_allowed_on_cache_hit",
@@ -1754,28 +1786,32 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
   if (!normalizedDefaultVoice) {
     logger.warn("request-default-voice-invalid", {
       configuredDefaultVoice,
-      fallbackVoice: DEFAULT_VOICE,
-      supportedVoices: SUPPORTED_VOICE_IDS,
+      fallbackVoice: generationMode === "narration" ? "Heart" : DEFAULT_GEMINI_VOICE,
+      supportedVoices: generationMode === "narration" ? Array.from(getLemonfoxVoiceIds()) : GEMINI_VOICE_IDS,
     });
   }
-  const generationModelId = `${geminiTextModel}+${geminiTtsModel}`;
-  const configuredPremiumVoiceAllowlist = await getConfigValue<string[]>(
+  const generationModelId = generationMode === "narration" ? "lemonfox-tts" : `${geminiTextModel}+${geminiTtsModel}`;
+  
+  // Premium voice allowlist only applies to podcast mode (Gemini)
+  const configuredPremiumVoiceAllowlist = generationMode === "podcast" ? await getConfigValue<string[]>(
     authContext.serviceClient,
     "premium_voice_allowlist",
     ["Kore", "Iapetus", "Sulafat", "Umbriel", "Laomedeia", "Leda", "Pulcherrima", "Zephyr"]
-  );
-  const premiumVoiceAllowlist = Array.from(
+  ) : [];
+  
+  const premiumVoiceAllowlist = generationMode === "podcast" ? Array.from(
     new Set(
       configuredPremiumVoiceAllowlist
-        .map((voice) => normalizeVoiceId(voice))
-        .filter((voice): voice is SupportedVoiceId => voice !== null)
+        .map((voice) => normalizeGeminiVoiceId(voice))
+        .filter((voice): voice is GeminiVoiceId => voice !== null)
     )
-  );
-  if (premiumVoiceAllowlist.length !== configuredPremiumVoiceAllowlist.length) {
+  ) : [];
+  
+  if (generationMode === "podcast" && premiumVoiceAllowlist.length !== configuredPremiumVoiceAllowlist.length) {
     logger.warn("request-premium-voice-allowlist-sanitized", {
       configuredPremiumVoiceAllowlist,
       sanitizedPremiumVoiceAllowlist: premiumVoiceAllowlist,
-      supportedVoices: SUPPORTED_VOICE_IDS,
+      supportedVoices: GEMINI_VOICE_IDS,
     });
   }
   const maxVoiceVariantsPerStory = normalizePositiveInteger(
@@ -2249,114 +2285,176 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       const effectiveVoiceId = input.generationMode === "podcast"
         ? input.podcastHostVoiceId ?? selectedVoiceId
         : selectedVoiceId;
-      try {
-        return await callGeminiAudio(
-          geminiApiKey,
-          input.redditPost,
-          effectiveVoiceId,
-          input.geminiTextModel,
-          input.geminiTtsModel,
-          input.generationMode,
-          input.speakerVoiceConfigs,
-          logger,
-          undefined,
-          {
-            nsfwAllowed,
-            onTranscriptSafetyAssessed: (assessment) => {
-              transcriptSafetyAssessment = assessment;
-              logger.info("generation-safety-assessed", {
-                containsSwearing: assessment.containsSwearing,
-                isNsfw: assessment.isNsfw,
-                nsfwAllowed,
-              });
-            },
-          }
-        );
-      } catch (error) {
-        if (error instanceof GeminiNsfwBlockedError) {
-          transcriptSafetyAssessment = error.assessment;
-          const entitlementSource = parseEntitlementSource(entitlement.source);
-          if (!entitlementSource) {
-            logger.error("request-content-policy-refund-source-invalid", {
-              source: entitlement.source,
-              requiredCredits: entitlement.requiredCredits,
-              canonicalRequestId: input.canonicalRequestId,
-            });
-            throw new GenerateAudioResponseError(problem({
-              type: "urn:parsecast:problems:nsfw-refund-failed",
-              title: "NSFW content blocked",
-              status: 500,
-              detail: "This content was blocked by safety policy, but refund metadata was invalid.",
-              instance: `urn:parsecast:req:${requestId}`,
-            }));
-          }
-
-          let refundResult: Awaited<ReturnType<typeof refundConsumedEntitlement>>;
-          try {
-            refundResult = await refundConsumedEntitlement({
-              authContext,
-              canonicalRequestId: input.canonicalRequestId,
-              source: entitlementSource,
-              requiredCredits: entitlement.requiredCredits,
-              logger,
-            });
-          } catch (refundError) {
-            logger.error("request-content-policy-refund-failed", {
-              source: entitlementSource,
-              requiredCredits: entitlement.requiredCredits,
-              canonicalRequestId: input.canonicalRequestId,
-              error: errorToLog(refundError),
-            });
-            throw new GenerateAudioResponseError(problem({
-              type: "urn:parsecast:problems:nsfw-refund-failed",
-              title: "NSFW content blocked",
-              status: 500,
-              detail: "This content was blocked by safety policy, but the entitlement refund failed.",
-              instance: `urn:parsecast:req:${requestId}`,
-            }));
-          }
-
-          logger.warn("request-content-policy-blocked", {
-            source: entitlementSource,
-            requiredCredits: entitlement.requiredCredits,
-            canonicalRequestId: input.canonicalRequestId,
-            containsSwearing: error.assessment.containsSwearing,
-            isNsfw: error.assessment.isNsfw,
-            refundApplied: refundResult.refunded,
-            refundReason: refundResult.reason,
+      
+      // Route to appropriate provider based on generation mode
+      if (input.generationMode === "narration") {
+        // Use Lemonfox for narration
+        if (!lemonfoxApiKey) {
+          logger.error("lemonfox-api-key-missing", {
+            generationMode: input.generationMode,
           });
-          const detail = refundResult.refunded
-            ? "This request was blocked for NSFW content. Your credit was refunded."
-            : "This request was blocked for NSFW content. No additional credit was consumed.";
           throw new GenerateAudioResponseError(problem({
-            type: "urn:parsecast:problems:nsfw-content-blocked",
-            title: "NSFW content blocked",
-            status: 422,
-            detail,
+            type: "urn:parsecast:problems:lemonfox-configuration",
+            title: "Lemonfox TTS not configured",
+            status: 500,
+            detail: "Lemonfox API key is not configured on the server.",
             instance: `urn:parsecast:req:${requestId}`,
-            code: "nsfw-content-blocked",
           }));
         }
 
-        const detail = error instanceof Error ? error.message : "Unknown Gemini error.";
-        logger.error("request-gemini-failed", {
-          detail,
-          redditUrlHashPrefix: redditUrlHash.slice(0, 12),
-          error: errorToLog(error),
-          textModel: geminiTextModel,
-          ttsModel: geminiTtsModel,
-          requestedVoiceId,
-        });
-        throw new GenerateAudioResponseError(problem({
-          type:
-            detail === "upstream-gemini-timeout"
-              ? "urn:parsecast:problems:upstream-gemini-timeout"
-              : "urn:parsecast:problems:gemini-generation",
-          title: "Gemini generation failed",
-          status: detail === "upstream-gemini-timeout" ? 504 : 500,
-          detail,
-          instance: `urn:parsecast:req:${requestId}`,
-        }));
+        try {
+          const audioPayload = await callLemonfoxAudio({
+            apiKey: lemonfoxApiKey,
+            text: input.redditPost.title + "\n\n" + input.redditPost.body,
+            voiceId: effectiveVoiceId,
+            logger,
+          });
+          
+          logger.info("generation-audio-lemonfox-success", {
+            voiceId: effectiveVoiceId,
+            audioByteLength: audioPayload.bytes.byteLength,
+            mimeType: audioPayload.mimeType,
+          });
+          
+          return audioPayload;
+        } catch (error) {
+          if (error instanceof LemonfoxApiError) {
+            logger.error("lemonfox-tts-failed", {
+              statusCode: error.statusCode,
+              responsePreview: error.responsePreview,
+              diagnosticHeaders: error.diagnosticHeaders,
+            });
+            throw new GenerateAudioResponseError(problem({
+              type: "urn:parsecast:problems:lemonfox-generation",
+              title: "Lemonfox TTS generation failed",
+              status: error.statusCode >= 500 ? 502 : error.statusCode,
+              detail: `Lemonfox TTS generation failed: ${error.message}`,
+              instance: `urn:parsecast:req:${requestId}`,
+            }));
+          }
+          
+          logger.error("lemonfox-generation-exception", {
+            error: errorToLog(error),
+          });
+          throw new GenerateAudioResponseError(problem({
+            type: "urn:parsecast:problems:lemonfox-generation",
+            title: "Lemonfox TTS generation failed",
+            status: 500,
+            detail: error instanceof Error ? error.message : "Unknown Lemonfox error",
+            instance: `urn:parsecast:req:${requestId}`,
+          }));
+        }
+      } else {
+        // Use Gemini for podcast
+        try {
+          return await callGeminiAudio(
+            geminiApiKey,
+            input.redditPost,
+            effectiveVoiceId,
+            input.geminiTextModel,
+            input.geminiTtsModel,
+            input.generationMode,
+            input.speakerVoiceConfigs,
+            logger,
+            undefined,
+            {
+              nsfwAllowed,
+              onTranscriptSafetyAssessed: (assessment) => {
+                transcriptSafetyAssessment = assessment;
+                logger.info("generation-safety-assessed", {
+                  containsSwearing: assessment.containsSwearing,
+                  isNsfw: assessment.isNsfw,
+                  nsfwAllowed,
+                });
+              },
+            }
+          );
+        } catch (error) {
+          if (error instanceof GeminiNsfwBlockedError) {
+            transcriptSafetyAssessment = error.assessment;
+            const entitlementSource = parseEntitlementSource(entitlement.source);
+            if (!entitlementSource) {
+              logger.error("request-content-policy-refund-source-invalid", {
+                source: entitlement.source,
+                requiredCredits: entitlement.requiredCredits,
+                canonicalRequestId: input.canonicalRequestId,
+              });
+              throw new GenerateAudioResponseError(problem({
+                type: "urn:parsecast:problems:nsfw-refund-failed",
+                title: "NSFW content blocked",
+                status: 500,
+                detail: "This content was blocked by safety policy, but refund metadata was invalid.",
+                instance: `urn:parsecast:req:${requestId}`,
+              }));
+            }
+
+            let refundResult: Awaited<ReturnType<typeof refundConsumedEntitlement>>;
+            try {
+              refundResult = await refundConsumedEntitlement({
+                authContext,
+                canonicalRequestId: input.canonicalRequestId,
+                source: entitlementSource,
+                requiredCredits: entitlement.requiredCredits,
+                logger,
+              });
+            } catch (refundError) {
+              logger.error("request-content-policy-refund-failed", {
+                source: entitlementSource,
+                requiredCredits: entitlement.requiredCredits,
+                canonicalRequestId: input.canonicalRequestId,
+                error: errorToLog(refundError),
+              });
+              throw new GenerateAudioResponseError(problem({
+                type: "urn:parsecast:problems:nsfw-refund-failed",
+                title: "NSFW content blocked",
+                status: 500,
+                detail: "This content was blocked by safety policy, but the entitlement refund failed.",
+                instance: `urn:parsecast:req:${requestId}`,
+              }));
+            }
+
+            logger.warn("request-content-policy-blocked", {
+              source: entitlementSource,
+              requiredCredits: entitlement.requiredCredits,
+              canonicalRequestId: input.canonicalRequestId,
+              containsSwearing: error.assessment.containsSwearing,
+              isNsfw: error.assessment.isNsfw,
+              refundApplied: refundResult.refunded,
+              refundReason: refundResult.reason,
+            });
+            const detail = refundResult.refunded
+              ? "This request was blocked for NSFW content. Your credit was refunded."
+              : "This request was blocked for NSFW content. No additional credit was consumed.";
+            throw new GenerateAudioResponseError(problem({
+              type: "urn:parsecast:problems:nsfw-content-blocked",
+              title: "NSFW content blocked",
+              status: 422,
+              detail,
+              instance: `urn:parsecast:req:${requestId}`,
+              code: "nsfw-content-blocked",
+            }));
+          }
+
+          const detail = error instanceof Error ? error.message : "Unknown Gemini error.";
+          logger.error("request-gemini-failed", {
+            detail,
+            redditUrlHashPrefix: redditUrlHash.slice(0, 12),
+            error: errorToLog(error),
+            textModel: geminiTextModel,
+            ttsModel: geminiTtsModel,
+            requestedVoiceId,
+          });
+          throw new GenerateAudioResponseError(problem({
+            type:
+              detail === "upstream-gemini-timeout"
+                ? "urn:parsecast:problems:upstream-gemini-timeout"
+                : "urn:parsecast:problems:gemini-generation",
+            title: "Gemini generation failed",
+            status: detail === "upstream-gemini-timeout" ? 504 : 500,
+            detail,
+            instance: `urn:parsecast:req:${requestId}`,
+          }));
+        }
       }
     },
     persistEpisode: async ({ input, selectedVoiceId, postProcessedAudio, cache }) => {
