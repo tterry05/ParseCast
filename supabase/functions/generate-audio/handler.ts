@@ -2476,7 +2476,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
       const storagePath = buildStoragePath({
         redditUrlHash,
         voiceId: effectiveVoiceId,
-        modelId: geminiTtsModel,
+        modelId: generationMode === "narration" ? generationModelId : geminiTtsModel,
         promptVersion: effectivePromptVersion,
         extension,
       });
@@ -2540,7 +2540,9 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         podcast_guest_voice_id: generationMode === "podcast" ? podcastGuestVoiceId : null,
         generation_model: generationModelId,
         generation_prompt_version: effectivePromptVersion,
-        content_fingerprint: `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
+        content_fingerprint: generationMode === "narration"
+          ? `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${generationModelId}:${effectivePromptVersion}`
+          : `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
         contains_swearing: transcriptSafetyAssessment.containsSwearing,
         contains_nsfw: transcriptSafetyAssessment.isNsfw,
         storage_bucket: generationStorageBucket,
@@ -2580,7 +2582,9 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
           podcast_guest_voice_id: generationMode === "podcast" ? podcastGuestVoiceId : null,
           generation_model: generationModelId,
           generation_prompt_version: effectivePromptVersion,
-          content_fingerprint: `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
+          content_fingerprint: generationMode === "narration"
+            ? `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${generationModelId}:${effectivePromptVersion}`
+            : `${redditUrlHash}:${effectiveVoiceId}:${generationMode}:${podcastHostVoiceId ?? "none"}:${podcastGuestVoiceId ?? "none"}:${geminiTextModel}:${geminiTtsModel}:${effectivePromptVersion}`,
           cache_hit_count: 0,
         };
         const legacyInsert = await authContext.serviceClient
