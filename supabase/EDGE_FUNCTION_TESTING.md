@@ -123,6 +123,7 @@ npm run lemonfox:e2e:generation-jobs -- --reddit-url "https://www.reddit.com/r/t
 
 What the runner does:
 - Authenticates (UAT user credentials if provided, otherwise anonymous session + `x-parsecast-anonymous-device-id`).
+- Supports an opt-in fallback for constrained test environments: set `UAT_ALLOW_EPHEMERAL_USER=1` (and optionally `UAT_PREFER_EPHEMERAL_USER=1`) to use a temporary seeded user instead of anonymous auth.
 - Fetches Reddit JSON locally and builds the inline `reddit` payload the app submits through `audio.service.submitGenerationJob`.
 - Calls `generation-jobs` with `mode: "submit"` and app-shaped fields (`redditUrl`, `voiceId`, `generationMode`, `triggerSource`, `requestId`, `reddit`).
 - Polls `mode: "list"` until the queued job resolves to `succeeded` with `episodeId`.
@@ -132,10 +133,13 @@ What the runner does:
 Required env for the runner:
 - `EXPO_PUBLIC_SUPABASE_URL` or `SUPABASE_URL`
 - `EXPO_PUBLIC_SUPABASE_ANON_KEY` or `SUPABASE_ANON_KEY`
-- `SUPABASE_SECRET_KEY` or `SUPABASE_SERVICE_ROLE_KEY`
+- `SUPABASE_SECRET_KEY`, `SERVICE_ROLE_KEY`, or `SUPABASE_SERVICE_ROLE_KEY`
 
 Optional auth env:
 - `UAT_USER_EMAIL` + `UAT_USER_PASSWORD` (otherwise anonymous auth is used)
+- `UAT_DEVICE_ID` or `UAT_ANON_DEVICE_ID` (optional explicit device id; auto-generated if omitted)
+- `UAT_ALLOW_EPHEMERAL_USER=1` (allow temporary seeded-user fallback when anonymous auth is unsuitable)
+- `UAT_PREFER_EPHEMERAL_USER=1` (force seeded-user fallback; requires `UAT_ALLOW_EPHEMERAL_USER=1`)
 
 ## `hot-stories-current`
 

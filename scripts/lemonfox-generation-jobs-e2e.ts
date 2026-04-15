@@ -153,6 +153,17 @@ const DEFAULT_MIN_BODY_CHARS = 500;
 const DEFAULT_TIMEOUT_MS = 18 * 60 * 1000;
 const DEFAULT_POLL_START_MS = 8_000;
 
+function parseDotEnvValue(raw: string): string {
+  const trimmed = raw.trim();
+  if (
+    (trimmed.startsWith("\"") && trimmed.endsWith("\"")) ||
+    (trimmed.startsWith("'") && trimmed.endsWith("'"))
+  ) {
+    return trimmed.slice(1, -1);
+  }
+  return trimmed.replace(/\s+#.*$/, "").trim();
+}
+
 function loadDotEnvFile(filePath: string): void {
   if (!fs.existsSync(filePath)) {
     return;
@@ -160,7 +171,7 @@ function loadDotEnvFile(filePath: string): void {
   const source = fs.readFileSync(filePath, "utf8");
   const lines = source.split(/\r?\n/);
   for (const line of lines) {
-    const trimmed = line.trim();
+    const trimmed = line.trim().replace(/^export\s+/, "");
     if (trimmed.length === 0 || trimmed.startsWith("#")) {
       continue;
     }
@@ -172,12 +183,7 @@ function loadDotEnvFile(filePath: string): void {
     if (!/^[A-Za-z_][A-Za-z0-9_]*$/.test(key)) {
       continue;
     }
-    const rawValue = trimmed.slice(separatorIndex + 1).trim();
-    const value =
-      (rawValue.startsWith('"') && rawValue.endsWith('"')) ||
-      (rawValue.startsWith("'") && rawValue.endsWith("'"))
-        ? rawValue.slice(1, -1)
-        : rawValue;
+    const value = parseDotEnvValue(trimmed.slice(separatorIndex + 1));
     if (!Object.prototype.hasOwnProperty.call(process.env, key)) {
       process.env[key] = value;
     }
@@ -297,11 +303,13 @@ function printUsage(): void {
       "Env required:",
       "  EXPO_PUBLIC_SUPABASE_URL or SUPABASE_URL",
       "  EXPO_PUBLIC_SUPABASE_ANON_KEY or SUPABASE_ANON_KEY",
-      "  SUPABASE_SECRET_KEY or SUPABASE_SERVICE_ROLE_KEY (for DB/storage verification)",
+      "  SUPABASE_SECRET_KEY, SERVICE_ROLE_KEY, or SUPABASE_SERVICE_ROLE_KEY (for DB/storage verification)",
       "",
       "Optional auth env:",
       "  UAT_USER_EMAIL + UAT_USER_PASSWORD (uses password login)",
-      "  Otherwise anonymous sign-in is used with a generated x-parsecast-anonymous-device-id.",
+      "  UAT_ALLOW_EPHEMERAL_USER=1 enables seeded-user fallback if anonymous auth is unsuitable",
+      "  UAT_PREFER_EPHEMERAL_USER=1 forces seeded-user fallback (requires UAT_ALLOW_EPHEMERAL_USER=1)",
+      "  Otherwise anonymous sign-in is used with x-parsecast-anonymous-device-id.",
       "",
     ].join("\n")
   );
@@ -336,6 +344,14 @@ function readEnvValue(names: string[]): string | null {
   return null;
 }
 
+function isTruthyEnvValue(value: string | null): boolean {
+  if (!value) {
+    return false;
+  }
+  const normalized = value.trim().toLowerCase();
+  return normalized === "1" || normalized === "true" || normalized === "yes" || normalized === "on";
+}
+
 function requireEnvValue(names: string[], label: string): string {
   const value = readEnvValue(names);
   if (!value) {
@@ -346,8 +362,14 @@ function requireEnvValue(names: string[], label: string): string {
 
 function ensureAbsoluteUrl(input: string): URL {
   const trimmed = input.trim();
+  if (trimmed.startsWith("/")) {
+    return new URL(`https://www.reddit.com${trimmed}`);
+  }
+  if (/^(r\/|comments\/)/i.test(trimmed)) {
+    return new URL(`https://www.reddit.com/${trimmed.replace(/^\/+/, "")}`);
+  }
   const withProtocol =
-    trimmed.includes("://") || trimmed.startsWith("/")
+    trimmed.includes("://")
       ? trimmed
       : trimmed.startsWith("reddit.com") ||
           trimmed.startsWith("www.reddit.com") ||
@@ -378,6 +400,16 @@ function normalizePostIdToken(raw: string): string | null {
 }
 
 function normalizeRedditUrl(input: string): NormalizedRedditUrl {
+  const barePostId = normalizePostIdToken(input.trim());
+  if (barePostId) {
+    return {
+      canonicalUrl: `https://www.reddit.com/comments/${barePostId}/`,
+      hashCanonicalUrl: `https://www.reddit.com/comments/${barePostId}/`,
+      subreddit: null,
+      postId: barePostId,
+    };
+  }
+
   const parsed = ensureAbsoluteUrl(input);
   const hostname = parsed.hostname.toLowerCase();
   const isShort = hostname === "redd.it" || hostname === "www.redd.it";
@@ -724,10 +756,11 @@ async function discoverRedditCandidates(
   return candidates.slice(0, maxCandidates);
 }
 
-async function createAuthSession(params: {
+async function createEphemeralUserSession(params: {
   supabaseUrl: string;
   supabaseAnonKey: string;
   serviceRoleKey: string;
+  deviceId: string;
 }): Promise<AuthSession> {
   const authClient = createClient(params.supabaseUrl, params.supabaseAnonKey, {
     auth: {
@@ -736,24 +769,6 @@ async function createAuthSession(params: {
       detectSessionInUrl: false,
     },
   });
-
-  const email = readEnvValue(["UAT_USER_EMAIL"]);
-  const password = readEnvValue(["UAT_USER_PASSWORD"]);
-  if (email && password) {
-    const { data, error } = await authClient.auth.signInWithPassword({ email, password });
-    if (error || !data.session || !data.user) {
-      throw new Error(`UAT user sign-in failed: ${error?.message ?? "unknown error"}`);
-    }
-    const deviceId = readEnvValue(["UAT_DEVICE_ID", "UAT_ANON_DEVICE_ID"]) ?? randomUUID();
-    return {
-      accessToken: data.session.access_token,
-      userId: data.user.id,
-      authMode: "user",
-      anonymousDeviceId: deviceId,
-      cleanup: null,
-    };
-  }
-
   const adminClient = createClient(params.supabaseUrl, params.serviceRoleKey, {
     auth: {
       persistSession: false,
@@ -819,16 +834,79 @@ async function createAuthSession(params: {
   if (error || !data.session || !data.user) {
     throw new Error(`Ephemeral user sign-in failed: ${error?.message ?? "unknown error"}`);
   }
-  const deviceId = readEnvValue(["UAT_DEVICE_ID", "UAT_ANON_DEVICE_ID"]) ?? randomUUID();
   return {
     accessToken: data.session.access_token,
     userId: data.user.id,
     authMode: "user",
-    anonymousDeviceId: deviceId,
+    anonymousDeviceId: params.deviceId,
     cleanup: async () => {
       await adminClient.auth.admin.deleteUser(createdUser.id);
     },
   };
+}
+
+async function createAuthSession(params: {
+  supabaseUrl: string;
+  supabaseAnonKey: string;
+  serviceRoleKey: string;
+}): Promise<AuthSession> {
+  const authClient = createClient(params.supabaseUrl, params.supabaseAnonKey, {
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+    },
+  });
+
+  const deviceId = readEnvValue(["UAT_DEVICE_ID", "UAT_ANON_DEVICE_ID"]) ?? randomUUID();
+  const email = readEnvValue(["UAT_USER_EMAIL"]);
+  const password = readEnvValue(["UAT_USER_PASSWORD"]);
+  if (email && password) {
+    const { data, error } = await authClient.auth.signInWithPassword({ email, password });
+    if (error || !data.session || !data.user) {
+      throw new Error(`UAT user sign-in failed: ${error?.message ?? "unknown error"}`);
+    }
+    return {
+      accessToken: data.session.access_token,
+      userId: data.user.id,
+      authMode: "user",
+      anonymousDeviceId: deviceId,
+      cleanup: null,
+    };
+  }
+
+  const allowEphemeralFallback = isTruthyEnvValue(readEnvValue(["UAT_ALLOW_EPHEMERAL_USER"]));
+  const preferEphemeralFallback = isTruthyEnvValue(readEnvValue(["UAT_PREFER_EPHEMERAL_USER"]));
+
+  if (!preferEphemeralFallback) {
+    const { data, error } = await authClient.auth.signInAnonymously();
+    if (!error && data.session && data.user) {
+      return {
+        accessToken: data.session.access_token,
+        userId: data.user.id,
+        authMode: "anonymous",
+        anonymousDeviceId: deviceId,
+        cleanup: null,
+      };
+    }
+
+    if (!allowEphemeralFallback) {
+      throw new Error(
+        `Anonymous sign-in failed: ${error?.message ?? "unknown error"}. Set UAT_ALLOW_EPHEMERAL_USER=1 to allow an ephemeral user fallback.`
+      );
+    }
+  } else if (!allowEphemeralFallback) {
+    throw new Error(
+      "UAT_PREFER_EPHEMERAL_USER=1 requires UAT_ALLOW_EPHEMERAL_USER=1."
+    );
+  }
+
+  return createEphemeralUserSession({
+    supabaseUrl: params.supabaseUrl,
+    supabaseAnonKey: params.supabaseAnonKey,
+    serviceRoleKey: params.serviceRoleKey,
+    deviceId,
+  });
 }
 
 function parseJson(text: string): unknown {
@@ -907,7 +985,7 @@ async function pollForJobCompletion(params: {
       body: {
         mode: "list",
         statuses: ["pending", "in_progress", "succeeded", "failed"],
-        limit: 100,
+        limit: 50,
       },
     });
 
