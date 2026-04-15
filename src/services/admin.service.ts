@@ -13,6 +13,7 @@ import type {
 } from "@/src/types";
 import { invokeEdgeFunction, mapFunctionError, mapProblem } from "@/src/services/edge-function.service";
 import { supabase } from "@/src/services/supabase";
+import { NARRATION_VOICE_IDS, PODCAST_VOICE_IDS } from "@/src/types/episode";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === "object";
@@ -38,34 +39,10 @@ function parseFiniteNumber(value: unknown): number | null {
 
 const ADMIN_CONFIG_ROW_ID = 1;
 
-// Lemonfox narration voices (for reading story text)
-const LEMONFOX_NARRATION_VOICES = [
-  "Heart",
-  "Aoede",
-  "Nova",
-  "River",
-  "Echo",
-  "Liam",
-  "Adam",
-] as const;
-
-// Legacy Gemini TTS voices (deprecated for narration, kept for backward compatibility)
-const LEGACY_GEMINI_VOICES = [
-  "Puck",
-  "Kore",
-  "Iapetus",
-  "Sulafat",
-  "Umbriel",
-  "Laomedeia",
-  "Leda",
-  "Pulcherrima",
-  "Zephyr",
-] as const;
-
 // All supported narration voice IDs (Lemonfox primary, legacy Gemini for backward compat)
 const SUPPORTED_VOICE_IDS = [
-  ...LEMONFOX_NARRATION_VOICES,
-  ...LEGACY_GEMINI_VOICES,
+  ...NARRATION_VOICE_IDS,
+  ...PODCAST_VOICE_IDS,
 ] as const;
 const SUPPORTED_VOICE_ID_BY_LOWER = new Map<string, (typeof SUPPORTED_VOICE_IDS)[number]>(
   SUPPORTED_VOICE_IDS.map((voiceId) => [voiceId.toLowerCase(), voiceId] as const)

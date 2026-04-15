@@ -613,13 +613,18 @@ function GenerationForm({
                     : previewPlayback.phase === "playing" && previewPlayback.voiceId === voiceConfig.id
                       ? "Stop"
                       : "Play";
+              const previewAccessibilityLabel = previewUnavailable
+                ? `${voiceConfig.label} preview unavailable`
+                : `${previewLabel} ${voiceConfig.label} preview`;
               return (
                 <Pressable
                   key={voiceConfig.id}
                   style={[
                     styles.narrationVoiceCard,
-                    narrationVoiceId === voiceConfig.id && styles.narrationVoiceCardSelected,
-                    { borderColor: palette.border }
+                    {
+                      borderColor: narrationVoiceId === voiceConfig.id ? palette.accent : palette.border,
+                      backgroundColor: narrationVoiceId === voiceConfig.id ? palette.accentMuted : palette.surfaceElevated,
+                    },
                   ]}
                   onPress={() => setNarrationVoice(voiceConfig.id)}
                   testID={`narration-voice-${voiceConfig.id}`}
@@ -638,6 +643,9 @@ function GenerationForm({
                       { borderColor: palette.border, backgroundColor: palette.surfaceElevated },
                       previewUnavailable ? styles.previewControlButtonDisabled : null,
                     ]}
+                    accessibilityRole="button"
+                    accessibilityLabel={previewAccessibilityLabel}
+                    accessibilityHint={previewUnavailable ? "Preview sample is not available for this voice yet." : "Plays or stops this voice sample."}
                     onPress={(event) => {
                       event.stopPropagation();
                       void onPreviewVoice(voiceConfig.id);
@@ -665,6 +673,33 @@ function GenerationForm({
       {generationMode === "podcast" && (
         <View style={{ marginTop: spacing.md }}>
           <Text style={ui.sectionTitle}>Podcast Voices</Text>
+          {(() => {
+            const hostPreviewUnavailable = getVoicePreviewSampleAsset(podcastHostVoiceId) === null;
+            const guestPreviewUnavailable = getVoicePreviewSampleAsset(podcastGuestVoiceId) === null;
+            const hostPreviewLabel =
+              hostPreviewUnavailable
+                ? "Unavailable"
+                : previewPlayback.phase === "starting" && previewPlayback.voiceId === podcastHostVoiceId
+                  ? "Loading..."
+                  : previewPlayback.phase === "playing" && previewPlayback.voiceId === podcastHostVoiceId
+                    ? "Stop"
+                    : "Play";
+            const guestPreviewLabel =
+              guestPreviewUnavailable
+                ? "Unavailable"
+                : previewPlayback.phase === "starting" && previewPlayback.voiceId === podcastGuestVoiceId
+                  ? "Loading..."
+                  : previewPlayback.phase === "playing" && previewPlayback.voiceId === podcastGuestVoiceId
+                    ? "Stop"
+                    : "Play";
+            const hostPreviewAccessibilityLabel = hostPreviewUnavailable
+              ? "Host voice preview unavailable"
+              : `${hostPreviewLabel} host voice preview`;
+            const guestPreviewAccessibilityLabel = guestPreviewUnavailable
+              ? "Speaker voice preview unavailable"
+              : `${guestPreviewLabel} speaker voice preview`;
+            return (
+              <>
           
           {/* Host Voice Selector */}
           <View style={styles.podcastSpeakerRow}>
@@ -688,18 +723,22 @@ function GenerationForm({
               <Text style={[styles.podcastVoicePickerText, { color: palette.accent }]}>Change</Text>
             </Pressable>
             <Pressable
-              style={[styles.previewControlButton, { borderColor: palette.border }]}
+              style={[
+                styles.previewControlButton,
+                { borderColor: palette.border },
+                hostPreviewUnavailable ? styles.previewControlButtonDisabled : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={hostPreviewAccessibilityLabel}
+              accessibilityHint={hostPreviewUnavailable ? "Preview sample is not available for this voice yet." : "Plays or stops this voice sample."}
+              disabled={hostPreviewUnavailable}
               onPress={() => {
                 void onPreviewVoice(podcastHostVoiceId);
               }}
               testID="podcast-host-preview"
             >
-              <Text style={[styles.previewControlText, { color: palette.accent }]}>
-                {previewPlayback.phase === "starting" && previewPlayback.voiceId === podcastHostVoiceId
-                  ? "Loading..."
-                  : previewPlayback.phase === "playing" && previewPlayback.voiceId === podcastHostVoiceId
-                    ? "Stop"
-                    : "Play"}
+              <Text style={[styles.previewControlText, { color: hostPreviewUnavailable ? palette.textMuted : palette.accent }]}>
+                {hostPreviewLabel}
               </Text>
             </Pressable>
           </View>
@@ -726,24 +765,31 @@ function GenerationForm({
               <Text style={[styles.podcastVoicePickerText, { color: palette.accent }]}>Change</Text>
             </Pressable>
             <Pressable
-              style={[styles.previewControlButton, { borderColor: palette.border }]}
+              style={[
+                styles.previewControlButton,
+                { borderColor: palette.border },
+                guestPreviewUnavailable ? styles.previewControlButtonDisabled : null,
+              ]}
+              accessibilityRole="button"
+              accessibilityLabel={guestPreviewAccessibilityLabel}
+              accessibilityHint={guestPreviewUnavailable ? "Preview sample is not available for this voice yet." : "Plays or stops this voice sample."}
+              disabled={guestPreviewUnavailable}
               onPress={() => {
                 void onPreviewVoice(podcastGuestVoiceId);
               }}
               testID="podcast-guest-preview"
             >
-              <Text style={[styles.previewControlText, { color: palette.accent }]}>
-                {previewPlayback.phase === "starting" && previewPlayback.voiceId === podcastGuestVoiceId
-                  ? "Loading..."
-                  : previewPlayback.phase === "playing" && previewPlayback.voiceId === podcastGuestVoiceId
-                    ? "Stop"
-                    : "Play"}
+              <Text style={[styles.previewControlText, { color: guestPreviewUnavailable ? palette.textMuted : palette.accent }]}>
+                {guestPreviewLabel}
               </Text>
             </Pressable>
           </View>
           {previewError ? (
             <Text style={[styles.previewErrorText, { color: palette.warning }]}>{previewError}</Text>
           ) : null}
+              </>
+            );
+          })()}
         </View>
       )}
 
@@ -967,10 +1013,6 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     position: "relative",
-  },
-  narrationVoiceCardSelected: {
-    borderColor: colors.dark.accent,
-    backgroundColor: colors.dark.accentMuted,
   },
   narrationVoiceLabel: {
     fontSize: 14,
