@@ -427,4 +427,158 @@ describe("AdminService", () => {
       error: null,
     });
   });
+
+  describe("Lemonfox voice config cleanup", () => {
+    it("accepts new Lemonfox narration voices in default_narration_voice_id", async () => {
+      const service = new AdminService();
+      const { configUpdateTable, configUpdateChain } = createSuccessfulSdkConfigWriteMocks();
+
+      const result = await service.updateAdminConfig({
+        key: "default_narration_voice_id",
+        value: "Heart",
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          default_voice_id: "Heart",
+          version: 4,
+        })
+      );
+      expect(result.error).toBeNull();
+      expect(result.data?.success).toBe(true);
+    });
+
+    it("maps default_narration_voice_id alias to default_voice_id storage", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      await service.updateAdminConfig({
+        key: "default_narration_voice_id",
+        value: "Aoede",
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          default_voice_id: "Aoede",
+        })
+      );
+    });
+
+    it("rejects invalid Lemonfox voices", async () => {
+      const service = new AdminService();
+
+      const result = await service.updateAdminConfig({
+        key: "default_narration_voice_id",
+        value: "InvalidVoice",
+      });
+
+      expect(result.error).not.toBeNull();
+      expect(result.error?.status).toBe(400);
+      expect(result.error?.detail).toContain("must be one of");
+    });
+
+    it("accepts premium_narration_voice_allowlist with Lemonfox voices", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      const result = await service.updateAdminConfig({
+        key: "premium_narration_voice_allowlist",
+        value: ["Heart", "Echo", "River"],
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          premium_voice_allowlist: ["Heart", "Echo", "River"],
+        })
+      );
+      expect(result.error).toBeNull();
+    });
+
+    it("maps premium_narration_voice_allowlist alias to premium_voice_allowlist storage", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      await service.updateAdminConfig({
+        key: "premium_narration_voice_allowlist",
+        value: ["Nova", "Liam"],
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          premium_voice_allowlist: ["Nova", "Liam"],
+        })
+      );
+    });
+
+    it("accepts podcast_text_model as a distinct Gemini model config", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      const result = await service.updateAdminConfig({
+        key: "podcast_text_model",
+        value: "gemini-2.0-flash-experimental",
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          gemini_text_model: "gemini-2.0-flash-experimental",
+        })
+      );
+      expect(result.error).toBeNull();
+    });
+
+    it("accepts podcast_tts_model as a distinct Gemini model config", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      const result = await service.updateAdminConfig({
+        key: "podcast_tts_model",
+        value: "gemini-2.5-flash-preview-tts",
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          gemini_tts_model: "gemini-2.5-flash-preview-tts",
+        })
+      );
+      expect(result.error).toBeNull();
+    });
+
+    it("preserves legacy Gemini voices for backward compatibility", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      // Legacy 'Puck' voice should still be accepted for backward compat
+      const result = await service.updateAdminConfig({
+        key: "default_narration_voice_id",
+        value: "Puck",
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          default_voice_id: "Puck",
+        })
+      );
+      expect(result.error).toBeNull();
+    });
+
+    it("deduplicates premium_narration_voice_allowlist entries", async () => {
+      const service = new AdminService();
+      const { configUpdateTable } = createSuccessfulSdkConfigWriteMocks();
+
+      await service.updateAdminConfig({
+        key: "premium_narration_voice_allowlist",
+        value: ["Heart", "Echo", "Heart", "Echo"],
+      });
+
+      expect(configUpdateTable.update).toHaveBeenCalledWith(
+        expect.objectContaining({
+          premium_voice_allowlist: expect.arrayContaining(["Heart", "Echo"]),
+        })
+      );
+      // Verify the array was deduplicated (should have length 2)
+      const call = configUpdateTable.update.mock.calls[0][0];
+      expect(call.premium_voice_allowlist.length).toBe(2);
+    });
+  });
 });
