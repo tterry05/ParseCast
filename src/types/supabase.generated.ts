@@ -544,6 +544,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "downloaded_episodes_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes_public"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "downloaded_episodes_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
@@ -592,6 +599,13 @@ export type Database = {
             columns: ["episode_id"]
             isOneToOne: false
             referencedRelation: "episodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "episode_likes_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes_public"
             referencedColumns: ["id"]
           },
           {
@@ -836,6 +850,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "generation_events_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes_public"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "generation_events_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
@@ -930,6 +951,13 @@ export type Database = {
             referencedColumns: ["id"]
           },
           {
+            foreignKeyName: "generation_jobs_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes_public"
+            referencedColumns: ["id"]
+          },
+          {
             foreignKeyName: "generation_jobs_user_id_fkey"
             columns: ["user_id"]
             isOneToOne: false
@@ -1016,6 +1044,13 @@ export type Database = {
             columns: ["episode_id"]
             isOneToOne: false
             referencedRelation: "episodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "playlist_items_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes_public"
             referencedColumns: ["id"]
           },
           {
@@ -1237,6 +1272,33 @@ export type Database = {
           },
         ]
       }
+      security_audit_issues: {
+        Row: {
+          created_at: string | null
+          detail: string | null
+          id: string
+          remediated: boolean | null
+          severity: string
+          summary: string
+        }
+        Insert: {
+          created_at?: string | null
+          detail?: string | null
+          id?: string
+          remediated?: boolean | null
+          severity: string
+          summary: string
+        }
+        Update: {
+          created_at?: string | null
+          detail?: string | null
+          id?: string
+          remediated?: boolean | null
+          severity?: string
+          summary?: string
+        }
+        Relationships: []
+      }
       user_library: {
         Row: {
           episode_id: string
@@ -1259,6 +1321,13 @@ export type Database = {
             columns: ["episode_id"]
             isOneToOne: false
             referencedRelation: "episodes"
+            referencedColumns: ["id"]
+          },
+          {
+            foreignKeyName: "user_library_episode_id_fkey"
+            columns: ["episode_id"]
+            isOneToOne: false
+            referencedRelation: "episodes_public"
             referencedColumns: ["id"]
           },
           {
@@ -1320,7 +1389,45 @@ export type Database = {
       }
     }
     Views: {
-      [_ in never]: never
+      episodes_public: {
+        Row: {
+          audio_mime_type: string | null
+          audio_url: string | null
+          created_at: string | null
+          duration_seconds: number | null
+          id: string | null
+          is_public: boolean | null
+          reddit_url: string | null
+          reddit_url_hash: string | null
+          subreddit: string | null
+          title: string | null
+        }
+        Insert: {
+          audio_mime_type?: string | null
+          audio_url?: string | null
+          created_at?: string | null
+          duration_seconds?: number | null
+          id?: string | null
+          is_public?: boolean | null
+          reddit_url?: string | null
+          reddit_url_hash?: string | null
+          subreddit?: string | null
+          title?: string | null
+        }
+        Update: {
+          audio_mime_type?: string | null
+          audio_url?: string | null
+          created_at?: string | null
+          duration_seconds?: number | null
+          id?: string | null
+          is_public?: boolean | null
+          reddit_url?: string | null
+          reddit_url_hash?: string | null
+          subreddit?: string | null
+          title?: string | null
+        }
+        Relationships: []
+      }
     }
     Functions: {
       _configured_generation_char_limit: {
