@@ -2530,11 +2530,11 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         path: storagePath,
       });
 
-      const { data: publicUrlData } = authContext.serviceClient.storage.from(generationStorageBucket).getPublicUrl(storagePath);
+      const { data: publicUrlData, error: publicUrlError } = await authContext.serviceClient.storage.from(generationStorageBucket).createSignedUrl(storagePath ?? "", 60);
       logger.debug("storage-public-url-created", {
         bucket: generationStorageBucket,
         path: storagePath,
-        publicUrl: sanitizeUrl(publicUrlData.publicUrl),
+        publicUrl: sanitizeUrl(publicUrlData?.signedUrl ?? publicUrlData?.publicUrl),
       });
 
       const canonicalUrlForResponse = redditPost.canonicalUrl;
@@ -2546,7 +2546,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
         title: redditPost.title,
         source_post_id: redditPost.sourcePostId,
         source_author: redditPost.author,
-        audio_url: publicUrlData.publicUrl,
+        audio_url: publicUrlData?.signedUrl ?? publicUrlData?.publicUrl,
         audio_mime_type: postProcessedAudio.mimeType,
         duration_seconds: null,
         voice_id: effectiveVoiceId,
@@ -2588,7 +2588,7 @@ async function handleGenerateAudioRequestInternal(request: Request): Promise<Res
           title: redditPost.title,
           source_post_id: redditPost.sourcePostId,
           source_author: redditPost.author,
-          audio_url: publicUrlData.publicUrl,
+          audio_url: publicUrlData?.signedUrl ?? publicUrlData?.publicUrl,
           audio_mime_type: postProcessedAudio.mimeType,
           duration_seconds: null,
           voice_id: effectiveVoiceId,

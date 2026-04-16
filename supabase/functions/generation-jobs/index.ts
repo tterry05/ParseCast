@@ -2111,9 +2111,9 @@ async function executeGenerationJob(params: {
         throw new GenerationJobFailure(`Storage upload failed: ${uploadError.message}`, true);
       }
 
-      const { data: publicUrlData } = params.authContext.serviceClient.storage
+      const { data: publicUrlData, error: publicUrlError } = await params.authContext.serviceClient.storage
         .from(generationStorageBucket)
-        .getPublicUrl(storagePath);
+        .createSignedUrl(storagePath ?? "", 60);
 
       const generationProvenance: CacheProvenance = cache.hadExistingStory
         ? "variant_generated"
@@ -2125,7 +2125,7 @@ async function executeGenerationJob(params: {
         title: input.redditPost.title,
         source_post_id: params.redditPayload.sourcePostId,
         source_author: input.redditPost.author,
-        audio_url: publicUrlData.publicUrl,
+        audio_url: publicUrlData?.signedUrl ?? publicUrlData?.publicUrl,
         audio_mime_type: postProcessedAudio.mimeType,
         duration_seconds: null,
         voice_id: selectedVoiceId,
@@ -2160,7 +2160,7 @@ async function executeGenerationJob(params: {
           title: input.redditPost.title,
           source_post_id: params.redditPayload.sourcePostId,
           source_author: input.redditPost.author,
-          audio_url: publicUrlData.publicUrl,
+          audio_url: publicUrlData?.signedUrl ?? publicUrlData?.publicUrl,
           audio_mime_type: postProcessedAudio.mimeType,
           duration_seconds: null,
           voice_id: selectedVoiceId,
